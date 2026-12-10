@@ -29,6 +29,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_AGREE_DIS
   NAV_TURN_MARGIN, NAV_TURN_MAX_DECEL, NAV_TURN_NEAR_CRAWL_DISTANCE, NAV_TURN_REPULSE_TIME, NAV_TURN_SPEED, NAV_TURN_STEER_DISTANCE, \
   NAV_TURN_STOCK_FAR_SPEED, NAV_TURN_STOCK_NEAR_SPEED, NAV_TURN_TRIGGER_TIME, OUTER_LANE_TIME, ManeuverTracker, NavDesireController, NavInputs, \
   active_lane, fresh_nav_instruction, nav_inputs, normalize_direction, outer_lanes, time_to_steer, turn_speed_limit
+import itertools
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 TURN_DESIRES = (log.Desire.turnLeft, log.Desire.turnRight)
@@ -913,7 +914,7 @@ class TestKeepAlive(OpenpilotTestCase):
     assert c.lined_up and len(pulses(frames)) == 1
     starts = [i for i, (output, prev) in enumerate(zip([w[0] for w in waiting], [frames[-1][0]] + [w[0] for w in waiting[:-1]], strict=True))
               if output in TURN_DIRECTIONS and output != prev]
-    assert len(starts) >= 3 and all(abs((b - a) * DT_MDL - NAV_TURN_REPULSE_TIME) < 0.1 for a, b in zip(starts, starts[1:], strict=False))
+    assert len(starts) >= 3 and all(abs((b - a) * DT_MDL - NAV_TURN_REPULSE_TIME) < 0.1 for a, b in itertools.pairwise(starts))
 
   def test_no_refresh_off_the_route(self):
     # navd's instruction gone for longer than its grace: the turn desire holds, but no fresh pulse goes out for it
@@ -1395,7 +1396,7 @@ class TestNavSpeedLimit(OpenpilotTestCase):
     frames, baseline = run(True), run(False)
     edges = pulses(frames, TURN_DESIRES)
     changing = [v for desire, _, v, _ in frames if desire == log.Desire.laneChangeRight]
-    assert len(changing) > round(2. / DT_MDL) and all(later <= earlier + 1e-6 for earlier, later in zip(changing, changing[1:], strict=False))
+    assert len(changing) > round(2. / DT_MDL) and all(later <= earlier + 1e-6 for earlier, later in itertools.pairwise(changing))
     assert len(edges) == 1 and abs(edges[0] - pulses(baseline, TURN_DESIRES)[0]) < 3.
     assert all(v <= NAV_TURN_SPEED + 0.6 for _, d, v, _ in frames if 0. <= d <= NAV_TURN_STEER_DISTANCE)
 
@@ -1658,7 +1659,7 @@ class TestAutoExits(OpenpilotTestCase):
     # the first as the split comes within the keep distance, then again every EXIT_REFRESH_TIME, none in the last
     # EXIT_REFRESH_LEAD before it
     assert abs(edges[0] - window(v)) <= v * DT_MDL + 1e-6, edges
-    assert len(edges) >= 2 and all(abs(a - b - v * EXIT_REFRESH_TIME) <= v * DT_MDL + 1e-6 for a, b in zip(edges, edges[1:], strict=False))
+    assert len(edges) >= 2 and all(abs(a - b - v * EXIT_REFRESH_TIME) <= v * DT_MDL + 1e-6 for a, b in itertools.pairwise(edges))
     assert all(distance > v * EXIT_REFRESH_LEAD for distance in edges[1:])
     # Taking Exit from the first to the split, and the desire never before the window or past the split
     assert all(f[2] for f in frames if 0. <= f[1] <= edges[0])
@@ -2173,7 +2174,7 @@ class TestRouteBlinkerHandOff(OpenpilotTestCase):
     # the lane turn desire's own pulse, and again only as DesireHelper repeats any held lane turn desire, every turn_repulse
     # frames: the route takes nothing over, which would pulse at its own times
     assert edges[0] > 38. and dh.route_blinker_side is None
-    assert all(abs(a - b - 4. * DT_MDL * dh.turn_repulse) < 4. * DT_MDL / 2 for a, b in zip(edges, edges[1:], strict=False)), edges
+    assert all(abs(a - b - 4. * DT_MDL * dh.turn_repulse) < 4. * DT_MDL / 2 for a, b in itertools.pairwise(edges)), edges
 
   def test_new_blinker_after_the_route_let_go(self):
     # switched off and on again, the blinker is the driver's again: a lane change blinker, nudgeless if set so

@@ -813,11 +813,11 @@ class TestFarDesireHelper(OpenpilotTestCase):
 
   def test_painted_bay(self):
     # no curb beside the bay: no turn by itself, and it asks for the blinker
-    dh, frames, prompts = self.bay(curb=False)
+    _dh, frames, prompts = self.bay(curb=False)
     assert not pulses(frames, TURN_DESIRES) and any(prompts)
 
   def test_setting_off(self):
-    dh, frames, prompts = self.bay(far=False)
+    _dh, frames, prompts = self.bay(far=False)
     assert not pulses(frames, TURN_DESIRES) and not any(prompts)  # as before: the blinker went off, so the turn waits for it
 
   def test_blinker_kept_on(self):
@@ -827,7 +827,7 @@ class TestFarDesireHelper(OpenpilotTestCase):
   def test_with_lane_turn_desire(self):
     # Lane Turn Desire stays quiet while the route has the turns, so the blinker below 20 mph adds no turn of its own
     for cancel in (True, False):
-      dh, frames, prompts = self.bay(cancel=cancel, lane_turns=True)
+      _dh, frames, _prompts = self.bay(cancel=cancel, lane_turns=True)
       edges = pulses(frames, TURN_DESIRES)
       assert len(edges) == 1 and edges[0] > NAV_TURN_STEER_DISTANCE and pulses(frames, (log.Desire.turnLeft,)) == edges, cancel
 

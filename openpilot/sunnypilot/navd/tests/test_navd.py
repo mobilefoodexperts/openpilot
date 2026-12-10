@@ -16,6 +16,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.navigation.navd import MAX_FIX_AGE, RECOMPUTE_HOLD, REROUTE_COUNTER_MIN, RouteEngine, set_banner
 from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE
+import itertools
 
 
 def route_engine(values, sm=None, pm=None):
@@ -133,7 +134,7 @@ class TestGpsLoss(OpenpilotTestCase):
 def step(points, banner_type, modifier):
   """A Mapbox step along planar points, its banner the maneuver at its end."""
   coordinates = [[degrees(x), degrees(y)] for x, y in points]
-  distance = sum(math.dist(a, b) for a, b in zip(points[:-1], points[1:], strict=True))
+  distance = sum(math.dist(a, b) for a, b in itertools.pairwise(points))
   banners = [{'distanceAlongGeometry': 200, 'primary': {'text': 'Main St', 'type': banner_type, 'modifier': modifier}}] if banner_type else []
   return {'geometry': {'coordinates': coordinates}, 'distance': distance, 'duration': 10, 'bannerInstructions': banners}
 

@@ -716,7 +716,7 @@ class TestTurnLaneEnds(OpenpilotTestCase):
 
   def test_blind_spot_after_the_car_moved(self):
     # once the car has moved toward the turn lane, it goes on: the lane change, and the turn from the turn lane
-    frames, start = self.run_and_end(lambda s: {'rightBlindspot': 1.2 <= since_move(s) < 2.})
+    frames, _start = self.run_and_end(lambda s: {'rightBlindspot': 1.2 <= since_move(s) < 2.})
     assert any(f['carry'] is not None for f in frames) and len(rises(frames, TURN_DESIRES)) == 1
 
   @parameterized.expand([
