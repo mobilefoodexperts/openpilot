@@ -118,6 +118,7 @@ class Plant:
     # does not predict slowdown
     position = log.XYZTData.new_message()
     position.x = [float(x) for x in (self.speed + 0.5) * np.array(ModelConstants.T_IDXS)]
+    position.t = [float(t) for t in ModelConstants.T_IDXS]  # the planner's acceleration boost divides by its horizon
     model.modelV2.position = position
     model.modelV2.action.desiredAcceleration = float(self.acceleration + 0.5)
     velocity = log.XYZTData.new_message()
@@ -153,7 +154,8 @@ class Plant:
                          'carStateSP': car_state_sp.carStateSP,
                          'liveMapDataSP': live_map_data_sp.liveMapDataSP,
                          'gpsLocation': gps_data.gpsLocation,
-                         'modelDataV2SP': model_sp.modelDataV2SP})
+                         'modelDataV2SP': model_sp.modelDataV2SP,
+                         'vehicleParameters': messaging.new_message('vehicleParameters').vehicleParameters})
     self.planner.update(sm)
     self.acceleration = self.planner.output_a_target
     if self.planner.output_should_stop:
