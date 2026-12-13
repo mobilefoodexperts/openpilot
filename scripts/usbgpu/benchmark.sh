@@ -2,7 +2,7 @@
 set -e
 
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
-cd $DIR/../../tinygrad_repo
+cd "$DIR/../../tinygrad_repo"
 
 GREEN='\033[0;32m'
 NC='\033[0m'
