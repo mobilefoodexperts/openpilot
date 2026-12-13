@@ -1,8 +1,9 @@
+from typing import Any
 
 
 def generate_openapi_schema(host: str = "localhost", port: int = 8700, dbc=None) -> dict:
   base_path = f"http://{host}:{port}"
-  schema = {
+  schema: dict[str, Any] = {
     "openapi": "3.0.3",
     "info": {
       "title": "openpilot CAN API",
@@ -96,7 +97,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 8700, dbc=None)
   if dbc is not None:
     for msg in dbc.msgs.values():
       path = f"/api/v1/signals/{msg.name}"
-      sig_props = {}
+      sig_props: dict[str, dict[str, Any]] = {}
       for sig in msg.sigs.values():
         sig_type = "number"
         if sig.type != 0 or not sig.is_signed:
