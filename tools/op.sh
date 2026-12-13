@@ -14,9 +14,9 @@ UNDERLINE='\033[4m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-SHELL_NAME="$(basename ${SHELL})"
-RC_FILE="${HOME}/.$(basename ${SHELL})rc"
-if [ "$(uname)" == "Darwin" ] && [ $SHELL == "/bin/bash" ]; then
+SHELL_NAME="$(basename "${SHELL}")"
+RC_FILE="${HOME}/.$(basename "${SHELL}")rc"
+if [ "$(uname)" == "Darwin" ] && [ "$SHELL" == "/bin/bash" ]; then
   RC_FILE="$HOME/.bash_profile"
 fi
 
@@ -55,7 +55,7 @@ function op_ensure_forks_dir() {
   fi
   echo -e "Fork directory /data/$FORKS_DIR does not exist."
   echo -e "This will be used to store all fork repositories."
-  read -p "Create /data/$FORKS_DIR? [Y/n] " confirm
+  read -r -p "Create /data/$FORKS_DIR? [Y/n] " confirm
   case "$confirm" in
     n|N|no|NO) echo -e " ↳ [${RED}✗${NC}] Aborted. Edit tools/forks.conf or create /data/$FORKS_DIR manually."; return 1 ;;
     *) op_run_command mkdir -p "/data/$FORKS_DIR" ;;
@@ -91,7 +91,7 @@ function retry() {
 }
 
 function op_run_command() {
-  CMD="$@"
+  CMD="$*"
 
   echo -e "${BOLD}Running command →${NC} $CMD │"
   local i
@@ -129,11 +129,11 @@ function op_get_openpilot_dir() {
 
 function op_install_post_commit() {
   op_get_openpilot_dir
-  if [[ ! -d $OPENPILOT_ROOT/.git/hooks/post-commit.d ]]; then
-    mkdir $OPENPILOT_ROOT/.git/hooks/post-commit.d
-    mv $OPENPILOT_ROOT/.git/hooks/post-commit $OPENPILOT_ROOT/.git/hooks/post-commit.d 2>/dev/null || true
+  if [[ ! -d "$OPENPILOT_ROOT/.git/hooks/post-commit.d" ]]; then
+    mkdir "$OPENPILOT_ROOT/.git/hooks/post-commit.d"
+    mv "$OPENPILOT_ROOT/.git/hooks/post-commit" "$OPENPILOT_ROOT/.git/hooks/post-commit.d" 2>/dev/null || true
   fi
-  cd $OPENPILOT_ROOT/.git/hooks
+  cd "$OPENPILOT_ROOT/.git/hooks"
   ln -sf ../../scripts/post-commit post-commit
 }
 
@@ -159,7 +159,7 @@ function op_check_git() {
   fi
 
   echo "Checking for git lfs files..."
-  if [[ $(file -b $OPENPILOT_ROOT/openpilot/selfdrive/modeld/models/dmonitoring_model.onnx) == "data" ]]; then
+  if [[ $(file -b "$OPENPILOT_ROOT/openpilot/selfdrive/modeld/models/dmonitoring_model.onnx") == "data" ]]; then
     echo -e " ↳ [${GREEN}✔${NC}] git lfs files found."
   else
     echo -e " ↳ [${RED}✗${NC}] git lfs files not found! Run 'git lfs pull'"
@@ -168,7 +168,7 @@ function op_check_git() {
 
   echo "Checking for git submodules..."
   for name in $(git config --file .gitmodules --get-regexp path | awk '{ print $2 }' | tr '\n' ' '); do
-    if [[ -z $(ls $OPENPILOT_ROOT/$name) ]]; then
+    if [[ -z $(ls "$OPENPILOT_ROOT/$name") ]]; then
       echo -e " ↳ [${RED}✗${NC}] git submodule $name not found! Run 'git submodule update --init --recursive'"
       return 1
     fi
@@ -179,23 +179,7 @@ function op_check_git() {
 function op_check_os() {
   echo "Checking for compatible os version..."
   if [[ "$OSTYPE" == "linux-gnu"* ]]; then
-
-    if [ -f "/etc/os-release" ]; then
-      source /etc/os-release
-      case "$VERSION_CODENAME" in
-        "jammy" | "kinetic" | "noble" | "focal")
-          echo -e " ↳ [${GREEN}✔${NC}] Ubuntu $VERSION_CODENAME detected."
-          ;;
-        * )
-          echo -e " ↳ [${RED}✗${NC}] Incompatible Ubuntu version $VERSION_CODENAME detected!"
-          return 1
-          ;;
-      esac
-    else
-      echo -e " ↳ [${RED}✗${NC}] No /etc/os-release on your system. Make sure you're running on Ubuntu, or similar!"
-      return 1
-    fi
-
+    echo -e " ↳ [${GREEN}✔${NC}] Linux detected."
   elif [[ "$OSTYPE" == "darwin"* ]]; then
     echo -e " ↳ [${GREEN}✔${NC}] macOS detected."
   else
@@ -206,10 +190,10 @@ function op_check_os() {
 
 function op_check_venv() {
   echo "Checking for venv..."
-  if [[ -f $OPENPILOT_ROOT/.venv/bin/activate ]]; then
+  if [[ -f "$OPENPILOT_ROOT/.venv/bin/activate" ]]; then
     echo -e " ↳ [${GREEN}✔${NC}] venv detected."
   else
-    echo -e " ↳ [${RED}✗${NC}] Can't activate venv in $OPENPILOT_ROOT. Assuming global env!"
+    echo -e " ↳ [${RED}✗${NC}] Can't activate venv in '$OPENPILOT_ROOT'. Assuming global env!"
   fi
 }
 
@@ -219,7 +203,7 @@ function op_before_cmd() {
   fi
 
   op_get_openpilot_dir
-  cd $OPENPILOT_ROOT
+  cd "$OPENPILOT_ROOT"
 
   result="$((op_check_openpilot_dir ) 2>&1)" || (echo -e "$result" && return 1)
   result="${result}\n$(( op_check_git ) 2>&1)" || (echo -e "$result" && return 1)
@@ -248,7 +232,7 @@ EOF
   echo -e " ↳ [${GREEN}✔${NC}] op installed successfully. Open a new shell to use it."
 
   op_get_openpilot_dir
-  cd $OPENPILOT_ROOT
+  cd "$OPENPILOT_ROOT"
 
   op_check_openpilot_dir
   op_check_os
@@ -267,7 +251,7 @@ EOF
   echo "Installing dependencies..."
   st="$(date +%s)"
   SETUP_SCRIPT="tools/setup_dependencies.sh"
-  if ! $OPENPILOT_ROOT/$SETUP_SCRIPT; then
+  if ! "$OPENPILOT_ROOT/$SETUP_SCRIPT"; then
     echo -e " ↳ [${RED}✗${NC}] Dependencies installation failed!"
     return 1
   fi
@@ -278,6 +262,12 @@ EOF
 
   echo "Pulling git lfs files..."
   st="$(date +%s)"
+  git config --local filter.lfs.clean ".venv/bin/git-lfs clean -- %f"
+  git config --local filter.lfs.smudge ".venv/bin/git-lfs smudge -- %f"
+  git config --local filter.lfs.process ".venv/bin/git-lfs filter-process"
+  git config --local filter.lfs.required true
+  printf '#!/bin/sh\nexec .venv/bin/git-lfs pre-push "$@"\n' > "$(git rev-parse --git-path hooks)/pre-push"
+  chmod +x "$(git rev-parse --git-path hooks)/pre-push"
   if ! retry 3 git lfs pull; then
     echo -e " ↳ [${RED}✗${NC}] Pulling git lfs files failed!"
     return 1
@@ -296,7 +286,7 @@ function op_auth() {
 function op_activate_venv() {
   # bash 3.2 can't handle this without the 'set +e'
   set +e
-  source $OPENPILOT_ROOT/.venv/bin/activate &> /dev/null || true
+  source "$OPENPILOT_ROOT/.venv/bin/activate" &> /dev/null || true
   set -e
 
   # persist venv on PATH across GitHub Actions steps
@@ -308,18 +298,18 @@ function op_activate_venv() {
 function op_venv() {
   op_before_cmd
 
-  if [[ ! -f $OPENPILOT_ROOT/.venv/bin/activate ]]; then
-    echo -e "No venv found in $OPENPILOT_ROOT"
+  if [[ ! -f "$OPENPILOT_ROOT/.venv/bin/activate" ]]; then
+    echo -e "No venv found in '$OPENPILOT_ROOT'"
     return 1
   fi
 
   case $SHELL_NAME in
     "zsh")
       ZSHRC_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'tmp_zsh')
-      echo "source $RC_FILE; source $OPENPILOT_ROOT/.venv/bin/activate" >> $ZSHRC_DIR/.zshrc
+      echo "source \"$RC_FILE\"; source \"$OPENPILOT_ROOT/.venv/bin/activate\"" >> "$ZSHRC_DIR/.zshrc"
       ZDOTDIR=$ZSHRC_DIR zsh ;;
     *)
-      bash --rcfile <(echo "source $RC_FILE; source $OPENPILOT_ROOT/.venv/bin/activate") ;;
+      bash --rcfile <(echo "source \"$RC_FILE\"; source \"$OPENPILOT_ROOT/.venv/bin/activate\"") ;;
   esac
 }
 
@@ -405,6 +395,11 @@ function op_clip() {
   op_run_command openpilot/tools/clip/run.py "$@"
 }
 
+function op_docs() {
+  op_before_cmd
+  op_run_command python docs/serve.py "$@"
+}
+
 function op_check_agnos_update() {
   if [[ ! -f "/AGNOS" ]]; then
     return 0
@@ -439,15 +434,15 @@ function op_repo_key() {
 }
 
 function op_repo_path() {
-  echo "/data/${FORKS_DIR}/$(op_repo_key $1)"
+  echo "/data/${FORKS_DIR}/$(op_repo_key "$1")"
 }
 
 function op_detect_active() {
   if [ -L /data/openpilot ]; then
     local target
     target=$(readlink /data/openpilot)
-    for i in $(seq 1 $FORK_COUNT); do
-      local rp=$(op_repo_path $i)
+    for i in $(seq 1 "$FORK_COUNT"); do
+      local rp=$(op_repo_path "$i")
       if [ "$rp" = "$target" ]; then
         local cur_branch
         cur_branch=$(git -C "$rp" branch --show-current 2>/dev/null || true)
@@ -462,11 +457,11 @@ function op_update_fork() {
   local i=$1 rp branch
 
   if [ "$i" = "all" ]; then
-    for n in $(seq 1 $FORK_COUNT); do
-      op_repo_downloaded $n && op_update_fork $n
+    for n in $(seq 1 "$FORK_COUNT"); do
+      op_repo_downloaded "$n" && op_update_fork "$n"
     done
     op_scan_undeclared
-    for u in $(seq 1 $UNDECLARED_COUNT); do
+    for u in $(seq 1 "$UNDECLARED_COUNT"); do
       op_update_fork "U$u"
     done
     return
@@ -479,7 +474,7 @@ function op_update_fork() {
     rp="/data/${FORKS_DIR}/${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
+    rp=$(op_repo_path "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -500,7 +495,7 @@ function op_fork_ahead_behind() {
     rp="/data/${FORKS_DIR}/${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
+    rp=$(op_repo_path "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -531,8 +526,8 @@ function op_info_fork() {
     key="${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
-    key=$(op_repo_key $i)
+    rp=$(op_repo_path "$i")
+    key=$(op_repo_key "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -567,8 +562,8 @@ function op_purge_fork() {
     key="${UNDECLARED_KEYS[$idx]}"
     branch="${UNDECLARED_BRANCHES[$idx]}"
   else
-    rp=$(op_repo_path $i)
-    key=$(op_repo_key $i)
+    rp=$(op_repo_path "$i")
+    key=$(op_repo_key "$i")
     branch="${BRANCHES[$i]}"
   fi
 
@@ -583,8 +578,8 @@ function op_purge_fork() {
     [ "$same_repo" -le 1 ] && do_rmrf=1
   else
     local shared=0
-    for j in $(seq 1 $FORK_COUNT); do
-      [ "$(op_repo_key $j)" = "$key" ] && shared=$((shared + 1))
+    for j in $(seq 1 "$FORK_COUNT"); do
+      [ "$(op_repo_key "$j")" = "$key" ] && shared=$((shared + 1))
     done
     [ "$shared" -le 1 ] && do_rmrf=1
   fi
@@ -595,7 +590,7 @@ function op_purge_fork() {
   fi
 
   echo "Purge $(echo "$key" | tr '_' '/'):$branch?"
-  read -p "Are you sure? [y/N] " confirm
+  read -r -p "Are you sure? [y/N] " confirm
   case "$confirm" in
     y|Y|yes|YES) ;;
     *) echo "Aborted."; return ;;
@@ -609,17 +604,17 @@ function op_purge_fork() {
 }
 
 function op_repo_downloaded() {
-  local rp=$(op_repo_path $1)
+  local rp=$(op_repo_path "$1")
   [ -d "$rp" ] && git -C "$rp" rev-parse -q --verify "${BRANCHES[$1]}" >/dev/null 2>&1 && return 0
   return 1
 }
 
 function op_list_forks() {
   local active=$(op_detect_active)
-  for i in $(seq 1 $FORK_COUNT); do
+  for i in $(seq 1 "$FORK_COUNT"); do
     local mark="" status="" note=""
     [ "$active" = "$i" ] && mark=" ${GREEN}<-- ACTIVE${NC}"
-    if op_repo_downloaded $i; then
+    if op_repo_downloaded "$i"; then
       status=" (downloaded)"
     else
       status=" (not downloaded)"
@@ -644,11 +639,11 @@ function op_list_forks() {
 
 function op_fork_status() {
   local active=$(op_detect_active)
-  for i in $(seq 1 $FORK_COUNT); do
+  for i in $(seq 1 "$FORK_COUNT"); do
     local mark="" diff="" note=""
     [ "$active" = "$i" ] && mark=" ${GREEN}<-- ACTIVE${NC}"
-    if op_repo_downloaded $i; then
-      diff=$(op_fork_ahead_behind $i)
+    if op_repo_downloaded "$i"; then
+      diff=$(op_fork_ahead_behind "$i")
       [ -n "$diff" ] && diff=" ${RED}($diff)${NC}" || diff=" (up to date)"
     else
       diff=" (not downloaded)"
@@ -687,8 +682,8 @@ function op_scan_undeclared() {
 
   # Build lookup of declared branches per repo_key
   declare -A decl_branches
-  for i in $(seq 1 $FORK_COUNT); do
-    local key=$(op_repo_key $i)
+  for i in $(seq 1 "$FORK_COUNT"); do
+    local key=$(op_repo_key "$i")
     decl_branches[$key]="${decl_branches[$key]:+${decl_branches[$key]} }${BRANCHES[$i]}"
   done
 
@@ -756,7 +751,7 @@ function op_use_fork() {
     op_run_command git checkout -f "$branch"
     op_submodule_update
   else
-    rp=$(op_repo_path $i)
+    rp=$(op_repo_path "$i")
     mkdir -p "/data/${FORKS_DIR}"
     if [ ! -d "$rp" ]; then
       op_run_command git clone -b "${BRANCHES[$i]}" --depth 1 --single-branch \
@@ -781,7 +776,7 @@ function op_use_fork() {
       echo -e "${RED}Warning: OS will be updated from $current_agnos to $target_agnos${NC}"
     fi
   fi
-  read -p "Proceed with switch and reboot? [y/N] " confirm
+  read -r -p "Proceed with switch and reboot? [y/N] " confirm
   case "$confirm" in
     y|Y|yes|YES) ;;
     *) echo "Aborted."; return ;;
@@ -795,7 +790,7 @@ function op_use_fork() {
     if [ -n "$existing_url" ] && [ -n "$existing_branch" ]; then
       existing_repo=$(echo "$existing_url" | sed 's|.*/\([^/]*/[^.]*\)\.git|\1|' | tr '/' '_')
       existing_path="/data/${FORKS_DIR}/${existing_repo}"
-      read -p "Migrate existing /data/openpilot ($existing_repo/$existing_branch) to $existing_path? [y/N] " confirm
+      read -r -p "Migrate existing /data/openpilot ($existing_repo/$existing_branch) to $existing_path? [y/N] " confirm
       case "$confirm" in
         y|Y|yes|YES) ;;
         *) echo "Aborted."; return ;;
@@ -808,7 +803,7 @@ function op_use_fork() {
       rmdir /data/openpilot || echo "Warning: could not remove /data/openpilot (running process?), symlinking over it"
     else
       local bak="/data/openpilot.orig.$(date +%s)"
-      read -p "Migrate unknown /data/openpilot to $bak? [y/N] " confirm
+      read -r -p "Migrate unknown /data/openpilot to $bak? [y/N] " confirm
       case "$confirm" in
         y|Y|yes|YES) ;;
         *) echo "Aborted."; return ;;
@@ -840,7 +835,7 @@ function op_use_fork() {
         "$py" -c "from Crypto.Hash import SHA512" 2>/dev/null && break
         py=""
       done
-      PYTHONPATH=$(pwd) "${py:-python3}" system/hardware/tici/agnos.py system/hardware/tici/agnos.json --swap || true
+      PYTHONPATH=$(pwd) "${py:-python3}" openpilot/common/hardware/comma/agnos.py openpilot/system/hardware/comma/agnos.json --swap || true
     fi
   fi
   echo ""
@@ -877,21 +872,21 @@ function op_fork_from_url() {
 
   # Check if already declared in forks.conf (exact owner+repo+branch match)
   local n found_n=0 repo_known=0
-  for n in $(seq 1 $FORK_COUNT); do
+  for n in $(seq 1 "$FORK_COUNT"); do
     if [ "${FORKS[$n]}" = "$owner" ] && [ "${REPOS[$n]}" = "$repo" ]; then
       repo_known=1
       if [ "${BRANCHES[$n]}" = "$branch" ]; then found_n=$n; break; fi
     fi
   done
-  if [ $found_n -gt 0 ]; then
+  if [ "$found_n" -gt 0 ]; then
     echo "Already in forks.conf as entry #${found_n}: ${owner}/${repo} @ ${branch}"
-    op_use_fork $found_n
+    op_use_fork "$found_n"
     return
   fi
 
   # Unknown fork (or known repo, new branch) — propose saving
   echo ""
-  if [ $repo_known -eq 1 ]; then
+  if [ "$repo_known" -eq 1 ]; then
     echo "  Known repo, new branch: ${owner}/${repo} @ ${branch}"
     echo "  (Repo entry exists in forks.conf at a different branch — will fetch new branch on switch)"
   else
@@ -899,16 +894,16 @@ function op_fork_from_url() {
     echo "  Clone URL:    https://github.com/${owner}/${repo}.git"
   fi
   echo ""
-  read -p "Save to forks.conf as a new entry? [y/N] " save_ans
+  read -r -p "Save to forks.conf as a new entry? [y/N] " save_ans
   if [[ "$save_ans" =~ ^[yY] ]]; then
     local new_n=$((FORK_COUNT + 1))
     echo "${new_n} ${owner}/${repo} ${branch}" >> "$FORKS_CONF" || { echo "Failed to write to $FORKS_CONF"; return 1; }
     echo "Saved as entry #${new_n}."
     op_load_fork_config
-    op_use_fork $new_n
+    op_use_fork "$new_n"
   else
     # Switch ad-hoc without saving
-    read -p "Switch to ${owner}/${repo} (${branch}) without saving? [y/N] " adhoc_ans
+    read -r -p "Switch to ${owner}/${repo} (${branch}) without saving? [y/N] " adhoc_ans
     [[ "$adhoc_ans" =~ ^[yY] ]] || return
     local rp="/data/${FORKS_DIR}/${owner}_${repo}"
     mkdir -p "/data/${FORKS_DIR}"
@@ -932,7 +927,7 @@ function op_fork_from_url() {
 }
 
 function op_fork() {
-  if [ $FORK_COUNT -eq 0 ]; then
+  if [ "$FORK_COUNT" -eq 0 ]; then
     echo -e "[${RED}✗${NC}] No forks configured. Edit tools/forks.conf."
     return
   fi
@@ -965,7 +960,7 @@ function op_fork() {
     [0-9]*|U[0-9]*)
       if [[ "$1" =~ ^U[0-9]+$ ]]; then
         op_use_fork "$1"
-      elif [ "$1" -ge 1 ] && [ "$1" -le $FORK_COUNT ] 2>/dev/null; then
+      elif [ "$1" -ge 1 ] && [ "$1" -le "$FORK_COUNT" ] 2>/dev/null; then
         op_use_fork "$1"
       else
         echo "Invalid fork number. Use 1-$FORK_COUNT or U<N>."
@@ -978,7 +973,7 @@ function op_fork() {
 
   # interactive menu (no args or unmatched)
   op_fork_menu
-  read -p "Select: " opt arg
+  read -r -p "Select: " opt arg
   case $opt in
     e|E|exit|quit) return ;;
     u|U)    [ -n "$arg" ] && op_update_fork "$arg" || echo "Usage: u <N|UN|all>" ;;
@@ -1026,14 +1021,14 @@ function op_start() {
   if [[ -f "/AGNOS" ]]; then
     op_before_cmd
     op_check_agnos_update
-    op_run_command sudo systemctl restart comma $@
+    op_run_command sudo systemctl restart comma "$@"
   fi
 }
 
 function op_stop() {
   if [[ -f "/AGNOS" ]]; then
     op_before_cmd
-    op_run_command sudo systemctl stop comma $@
+    op_run_command sudo systemctl stop comma "$@"
   fi
 }
 
@@ -1065,6 +1060,7 @@ function op_default() {
   echo -e "  ${BOLD}replay${NC}       Run Replay"
   echo -e "  ${BOLD}cabana${NC}       Run Cabana"
   echo -e "  ${BOLD}clip${NC}         Run clip (linux only)"
+  echo -e "  ${BOLD}docs${NC}         Build or serve the openpilot documentation"
   echo -e "  ${BOLD}adb${NC}          Run adb shell"
   echo -e "  ${BOLD}ssh${NC}          comma prime SSH helper"
   echo ""
@@ -1120,6 +1116,7 @@ function _op() {
     test )          shift 1; op_test "$@" ;;
     replay )        shift 1; op_replay "$@" ;;
     clip )          shift 1; op_clip "$@" ;;
+    docs )          shift 1; op_docs "$@" ;;
     sim )           shift 1; op_sim "$@" ;;
     install )       shift 1; op_install "$@" ;;
     switch )        shift 1; op_switch "$@" ;;

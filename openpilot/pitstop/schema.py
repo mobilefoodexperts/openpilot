@@ -1,9 +1,9 @@
-from opendbc.can.dbc import DBC
+from typing import Any, cast
 
 
 def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -> dict:
   base_url = f"http://{host}" if port == 80 else f"http://{host}:{port}"
-  schema = {
+  schema: dict[str, Any] = {
     "openapi": "3.0.3",
     "info": {
       "title": "openpilot PitStop API",
@@ -282,7 +282,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
         "get": {
           "tags": ["models"],
           "summary": "List available model bundles",
-          "responses": {"200": {"description": "List of bundles; a chestnut-sourced bundle that's "
+          "responses": {"200": {"description": "List of bundles; a chestnut-sourced bundle that's " +
                                                 "currently unselectable carries an unavailableReason string"}},
         }
       },
@@ -290,13 +290,8 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
         "get": {
           "tags": ["models"],
           "summary": "Get the active model bundle",
-          "responses": {"200": {"description": "Active bundle, plus activeSource ('chestnut'/'qcom', from "
-                                                "deviceState.chestnutPresent - the same VID/PID-only signal the "
-                                                "model manager daemon itself uses), chestnutHardwareState/-Label/"
-                                                "-Available when relevant (chestnutAvailable mirrors the same "
-                                                "CHESTNUT_USABLE_STATES gate used for per-bundle selectability), "
-                                                "and staticProvisioning (outcome of the post-update default-model "
-                                                "self-heal, if any)"}},
+          "responses": {"200": {"description": "Active bundle, plus activeSource ('chestnut'/'qcom', from deviceState.chestnutPresent) " +
+                                                "and chestnutHardwareState/-Label/-Available when relevant"}},
         }
       },
       "/api/models/{name}": {
@@ -481,7 +476,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
   if dbc is not None:
     for msg in dbc.msgs.values():
       path = f"/api/v1/signals/{msg.name}"
-      sig_props = {}
+      sig_props: dict[str, dict[str, Any]] = {}
       for sig in msg.sigs.values():
         sig_type = "number"
         if sig.type != 0 or not sig.is_signed:
@@ -494,7 +489,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
           sig_props[sig.name]["minimum"] = (0 - sig.offset) / sig.factor
           sig_props[sig.name]["maximum"] = ((1 << sig.size) - 1 - sig.offset) / sig.factor if sig.size < 64 else 0
 
-      schema["paths"][path] = {
+      cast(dict[str, Any], schema["paths"])[path] = {
         "post": {
           "summary": f"Send {msg.name} (0x{msg.address:X})",
           "tags": ["signals"],

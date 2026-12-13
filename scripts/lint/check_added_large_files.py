@@ -20,9 +20,13 @@ def lfs_files(filenames: list[str]) -> set[str]:
   return {fields[i] for i in range(0, len(fields), 3) if fields[i + 2] == "lfs"}
 
 
+# Fork only: PitStop's bundled web UI (the original HW1 fork's add-on) is one built file.
+FORK_ALLOWED = {"openpilot/pitstop/static/app.js"}
+
+
 def check_added_large_files(filenames: list[str], max_kb: int) -> int:
   failed = False
-  ignored = lfs_files(filenames)
+  ignored = lfs_files(filenames) | FORK_ALLOWED
   for filename in filenames:
     if filename in ignored:
       continue

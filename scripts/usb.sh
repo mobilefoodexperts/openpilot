@@ -3,7 +3,7 @@
 # testing the GPU box
 
 export XDG_CACHE_HOME=/data/tinycache
-mkdir -p $XDG_CACHE_HOME
+mkdir -p "$XDG_CACHE_HOME"
 
 cd /data/openpilot/tinygrad_repo/examples
 while true; do
