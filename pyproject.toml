@@ -193,6 +193,7 @@ include = [
 invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
 no-matching-overload = "ignore"
+unused-ignore-comment = "ignore"  # helpers.py keeps upstream's own ty: ignore comments
 
 [tool.uv]
 python-preference = "only-managed"

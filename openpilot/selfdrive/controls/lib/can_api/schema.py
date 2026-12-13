@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 
 def generate_openapi_schema(host: str = "localhost", port: int = 8700, dbc=None) -> dict:
@@ -110,7 +110,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 8700, dbc=None)
           sig_props[sig.name]["minimum"] = (0 - sig.offset) / sig.factor
           sig_props[sig.name]["maximum"] = ((1 << sig.size) - 1 - sig.offset) / sig.factor if sig.size < 64 else 0
 
-      schema["paths"][path] = {
+      cast(dict[str, Any], schema["paths"])[path] = {
         "post": {
           "summary": f"Send {msg.name} (0x{msg.address:X})",
           "tags": ["signals"],
