@@ -24,9 +24,10 @@ def main() -> int:
   """
   failed = False
   for name, value, limit in (
-    ("Direct dependencies (all extras)", direct, 39),
-    ("Total dependencies", len(packages), 84),
-    ("Venv size (MiB)", size / 1024**2, 570),
+    # Fork only: +1 direct / +8 total / +7 MiB for aiohttp, which PitStop (the HW1 fork's web UI) needs.
+    ("Direct dependencies (all extras)", direct, 39 + 1),
+    ("Total dependencies", len(packages), 84 + 8),
+    ("Venv size (MiB)", size / 1024**2, 570 + 7),
   ):
     print(f"{name}: {value:g} (limit: {limit})")
     failed |= value > limit

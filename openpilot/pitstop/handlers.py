@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+from typing import Any
 
 from aiohttp import web
 
@@ -212,8 +213,8 @@ class HandlerMixin:
 
   async def handle_telemetry(self, request):
     ds = self._device_state
-    cs = None
-    cp = None
+    cs: Any = None  # car state is not wired into PitStop telemetry yet
+    cp: Any = None
     try:
       gear = str(cs.gearShifter) if cs is not None else None
       if gear and '.' in gear:

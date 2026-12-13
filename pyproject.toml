@@ -175,6 +175,26 @@ exclude = [
 unresolved-import = "ignore"  # Cython-compiled modules (.pyx)
 unresolved-attribute = "ignore"  # many from capnp and Cython modules
 
+# Fork only: these files are unchanged from sunnypilot 6732fcc52, where ty 0.0.80 already
+# reported these errors. Upstream fixed them with the ty 0.0.112 / 1.1 upgrades and their
+# code changes. Remove this block at the next sync with upstream.
+[[tool.ty.overrides]]
+include = [
+  "openpilot/selfdrive/car/card.py",
+  "openpilot/selfdrive/modeld/modeld.py",
+  "openpilot/selfdrive/test/process_replay/migration.py",
+  "openpilot/sunnypilot/modeld_v2/compile_modeld.py",
+  "openpilot/sunnypilot/modeld_v2/convert_upstream_pkl.py",
+  "openpilot/sunnypilot/modeld_v2/helpers.py",
+  "openpilot/sunnypilot/modeld_v2/model_adapters.py",
+  "openpilot/system/webrtc/webrtcd.py",
+]
+[tool.ty.overrides.rules]
+invalid-argument-type = "ignore"
+invalid-assignment = "ignore"
+no-matching-overload = "ignore"
+unused-ignore-comment = "ignore"  # helpers.py keeps upstream's own ty: ignore comments
+
 [tool.uv]
 python-preference = "only-managed"
 default-groups = ["standalone"]
