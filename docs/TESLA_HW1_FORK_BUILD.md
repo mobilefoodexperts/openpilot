@@ -1,6 +1,6 @@
 # Tesla HW1 fork: build and update checklist
 
-How this fork (`mobilefoodexperts/openpilot`, branch `sunnypilot-nov-2026` and later) is kept current with sunnypilot, and what must stay true so a **comma 4** can install it.
+How this fork (`mobilefoodexperts/openpilot`, branches `sunnypilot-nov-2026`, `sunnypilot-dec-2026` and later) is kept current with sunnypilot, and what must stay true so a **comma 4** can install it.
 
 ## Where things live
 
@@ -29,7 +29,8 @@ The HW1 changes that must survive every update are listed in `opendbc/car/tesla/
 
 The fork's history isn't linked to sunnypilot's by real merges, so a plain `git merge` sees no common base. Use a three-way merge with an explicit base:
 
-1. Note the sunnypilot commit the fork last synced to (`BASE`). The Nov 2026 build merged sunnypilot master `6732fcc52`, so that is `BASE` for the next update (that build itself used `94ed0608e`).
+1. Note the sunnypilot commit the fork last synced to (`BASE`). History: the Nov 2026 build (`sunnypilot-nov-2026`) used `94ed0608e` and merged sunnypilot master `6732fcc52`. The Dec 2026 build (`sunnypilot-dec-2026`) used `6732fcc52` and merged `ae20d7e30` = sunnypilot master `3c60e59e0` (Dec 14) + comma openpilot 1.0 `5df3948e3` (Dec 15), kept on branch `sync/sp-3c60e59e0-comma-1.0`; that commit is `BASE` for the next update.
+   - To bring in a comma release sunnypilot hasn't synced yet: `git merge commaai/openpilot master` into sunnypilot master first (sunnypilot's sync merges are real merges, so git finds the base). Keep sunnypilot's `.lfsconfig`, README and LFS model files (comma's new LFS objects aren't in sunnypilot's store; check with the Hugging Face LFS batch API).
 2. `git commit-tree <fork-tree> -p BASE -p <fork-head>` to make a commit that sits on top of `BASE`, check it out, then `git merge upstream/master` (fetch with `--shallow-since` a few days before `BASE` so git can see the base).
 3. Conflict policy:
    - Model code (`selfdrive/modeld`, `sunnypilot/modeld_v2`, `sunnypilot/models`, chestnut, model UI), tinygrad, panda, AGNOS, CI, tools: take **sunnypilot's**. Models are compiled for a specific tinygrad and selector version; mixing breaks them.
