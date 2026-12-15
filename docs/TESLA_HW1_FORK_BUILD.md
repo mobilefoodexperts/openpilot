@@ -1,6 +1,6 @@
 # Tesla HW1 fork: build and update checklist
 
-How this fork (`mobilefoodexperts/openpilot`, branch `sunnypilot-nov-2026` and later) is kept current with sunnypilot, and what must stay true so a **comma 4** can install it.
+How this fork (`mobilefoodexperts/openpilot`, branches `sunnypilot-nov-2026`, `sunnypilot-dec-2026` and later) is kept current with sunnypilot, and what must stay true so a **comma 4** can install it.
 
 ## Where things live
 
@@ -29,7 +29,8 @@ The HW1 changes that must survive every update are listed in `opendbc/car/tesla/
 
 The fork's history isn't linked to sunnypilot's by real merges, so a plain `git merge` sees no common base. Use a three-way merge with an explicit base:
 
-1. Note the sunnypilot commit the fork last synced to (`BASE`). The Nov 2026 build merged sunnypilot master `6732fcc52`, so that is `BASE` for the next update (that build itself used `94ed0608e`).
+1. Note the sunnypilot commit the fork last synced to (`BASE`). History: the Nov 2026 build (`sunnypilot-nov-2026`) used `94ed0608e` and merged sunnypilot master `6732fcc52`. The Dec 2026 build (`sunnypilot-dec-2026`) used `6732fcc52` and merged `ae20d7e30` = sunnypilot master `3c60e59e0` (Dec 14) + comma openpilot 1.0 `5df3948e3` (Dec 15), kept on branch `sync/sp-3c60e59e0-comma-1.0`; that commit is `BASE` for the next update.
+   - To bring in a comma release sunnypilot hasn't synced yet: `git merge commaai/openpilot master` into sunnypilot master first (sunnypilot's sync merges are real merges, so git finds the base). Keep sunnypilot's `.lfsconfig`, README and LFS model files (comma's new LFS objects aren't in sunnypilot's store; check with the Hugging Face LFS batch API).
 2. `git commit-tree <fork-tree> -p BASE -p <fork-head>` to make a commit that sits on top of `BASE`, check it out, then `git merge upstream/master` (fetch with `--shallow-since` a few days before `BASE` so git can see the base).
 3. Conflict policy:
    - Model code (`selfdrive/modeld`, `sunnypilot/modeld_v2`, `sunnypilot/models`, chestnut, model UI), tinygrad, panda, AGNOS, CI, tools: take **sunnypilot's**. Models are compiled for a specific tinygrad and selector version; mixing breaks them.
@@ -117,7 +118,8 @@ Nothing on community.sunnypilot.ai covers HW1/AP1 S/X; these are the general les
 
 - **Cruise set speed:** `carstate.py` reads `DI_digitalSpeed` (bit 48) as the set speed; the DBC note and `todo_HW1.md` #5 say the Unity and xnor layouts disagree on which of bit 32/48 is the set speed. Set cruise to e.g. 60 and check that openpilot's MAX shows 60 (not the current speed). If it follows the speedometer, switch to `DI_cruiseSet`.
 - **Radar:** HW1 is configured with the Bosch radar on bus 1 (`radarUnavailable` is only set for S HW2). If the comma shows a radar error that blocks engaging, the radar bus isn't reaching the panda; then make `radarUnavailable` depend on the radar messages being present.
-- **Brake:** the panda treats `driverBrakeStatus` 0/3 (undefined/SNA) as pressed, openpilot only 2. A "controls mismatch" right after engaging points here.
+- **Brake:** fixed in the Dec 2026 build: openpilot and the panda both treat `driverBrakeStatus` 0/2/3 as pressed and only 1 as released. If the comma shows "brake pressed" while you are off the pedal, the car is sending 0 or 3 (undefined/SNA) - look at the brake signal in the logs.
 - **Ignition / offroad:** see the 0x201 note above (park check).
 - Fixed Nov 25 2026: door-open was never detected (DBC values are lowercase `"open"`).
+- Fixed Dec 15 2026 (pre-drive review of the Dec build): the Bosch radar's last frame was repeated forever when the radar went quiet (now a radar CAN error, and 20 Hz instead of 100 Hz); the panda reads `DI_cruiseState` as 4 bits (8-15 never engage); GTW_status ignition keeps one counter per bus. The 0x201 (SDM1) ignition rule is unchanged: check the park/offroad behavior on the first drive.
 - Static analysis: ruff passes; `ty` still reports ~16 type-only errors (PitStop/CAN-API schema dicts and type ripple from the fork's opendbc). Not runtime problems.

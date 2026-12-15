@@ -7,11 +7,12 @@ from aiohttp import web
 
 from openpilot.common.basedir import BASEDIR
 from openpilot.cereal import messaging, log
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class DiagnosticMixin:
+class DiagnosticMixin(PitStopBase):
 
   def _get_car_list(self) -> dict:
     car_list_path = os.path.join(BASEDIR, "sunnypilot", "selfdrive", "car", "car_list.json")
@@ -443,7 +444,7 @@ class DiagnosticMixin:
     if has_cache and source:
       cached_historical = {
         "note": "This fingerprint was obtained from a PREVIOUS boot's full fingerprinting flow",
-        "source_step": f"Step {source == 'fw' and 3 or source == 'can' and 4 or source == 'fixed' and 1}",
+        "source_step": f"Step {(source == 'fw' and 3) or (source == 'can' and 4) or (source == 'fixed' and 1)}",
         "source": source, "fingerprint": fingerprint, "vin": vin,
         "ecus": car_fw_count, "fuzzy": fuzzy_match,
       }

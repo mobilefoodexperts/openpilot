@@ -22,8 +22,11 @@
 On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter:
 
 ```
-mobilefoodexperts/sunnypilot-nov-2026
+mobilefoodexperts/sunnypilot-dec-2026
 ```
+
+This is the Dec 2026 build: sunnypilot master (Dec 14) + comma openpilot 1.0 (Dec 15). The Nov 2026 build stays available as `mobilefoodexperts/sunnypilot-nov-2026`.
+Driving models (comma's and sunnypilot's) are switched in **Settings → Models** or the sunnylink app while the car is off; comma's 1.0 model "Scarab" is the same model as **Crumbly Cheddar** in that list.
 
 Keep the comma on car power while it builds the first time (about 10-15 minutes). Then:
 
@@ -42,7 +45,7 @@ Generate an SSH key (`ssh-keygen -t ed25519`), add it to GitHub, then on the dev
 
 ```bash
 cd /data && rm -rf openpilot
-git clone --depth 1 --shallow-submodules --recurse-submodules -b sunnypilot-nov-2026 https://github.com/mobilefoodexperts/openpilot.git openpilot
+git clone --depth 1 --shallow-submodules --recurse-submodules -b sunnypilot-dec-2026 https://github.com/mobilefoodexperts/openpilot.git openpilot
 cd openpilot
 op setup
 op build -j2 2>&1 | tee /data/build.log
@@ -70,7 +73,7 @@ If AGNOS versions differ, `op fork <N>` updates the OS automatically before rebo
 |---|---|
 | **Driving models** | sunnypilot's current lists (`driving_models_v25`, `driving_models_chestnut_v28`, selector 21). New models appear automatically. |
 | **sunnylink** | Unchanged from sunnypilot: pairing, settings, backup, switching models from the app. |
-| **Tesla HW1 car code** | [`mobilefoodexperts/opendbc`](https://github.com/mobilefoodexperts/opendbc/tree/sunnypilot-nov-2026): HW1 platforms and `teslaLegacy` panda safety, merged with sunnypilot's opendbc. |
+| **Tesla HW1 car code** | [`mobilefoodexperts/opendbc`](https://github.com/mobilefoodexperts/opendbc/tree/sunnypilot-dec-2026): HW1 platforms and `teslaLegacy` panda safety, merged with sunnypilot's opendbc. |
 | **Chestnut** | sunnypilot's big-model support. The original fork's Chestnut add-ons are being ported on [`sunnypilot-nov-2026-chestnut`](https://github.com/mobilefoodexperts/openpilot/tree/sunnypilot-nov-2026-chestnut). |
 | **PitStop** | Local web UI on the comma (port 8082); changes only allowed while the car is off. |
 | **`op fork`** | Switch between forks from the command line. |

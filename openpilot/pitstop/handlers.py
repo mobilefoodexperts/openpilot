@@ -22,6 +22,7 @@ from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import genera
 from openpilot.pitstop.schema import generate_openapi_schema
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
@@ -49,7 +50,7 @@ SwaggerUIBundle({
 </html>"""
 
 
-class HandlerMixin:
+class HandlerMixin(PitStopBase):
 
   async def handle_diag(self, request):
     if self._diag is None:
