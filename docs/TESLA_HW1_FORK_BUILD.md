@@ -118,7 +118,8 @@ Nothing on community.sunnypilot.ai covers HW1/AP1 S/X; these are the general les
 
 - **Cruise set speed:** `carstate.py` reads `DI_digitalSpeed` (bit 48) as the set speed; the DBC note and `todo_HW1.md` #5 say the Unity and xnor layouts disagree on which of bit 32/48 is the set speed. Set cruise to e.g. 60 and check that openpilot's MAX shows 60 (not the current speed). If it follows the speedometer, switch to `DI_cruiseSet`.
 - **Radar:** HW1 is configured with the Bosch radar on bus 1 (`radarUnavailable` is only set for S HW2). If the comma shows a radar error that blocks engaging, the radar bus isn't reaching the panda; then make `radarUnavailable` depend on the radar messages being present.
-- **Brake:** the panda treats `driverBrakeStatus` 0/3 (undefined/SNA) as pressed, openpilot only 2. A "controls mismatch" right after engaging points here.
+- **Brake:** fixed in the Dec 2026 build: openpilot and the panda both treat `driverBrakeStatus` 0/2/3 as pressed and only 1 as released. If the comma shows "brake pressed" while you are off the pedal, the car is sending 0 or 3 (undefined/SNA) - look at the brake signal in the logs.
 - **Ignition / offroad:** see the 0x201 note above (park check).
 - Fixed Nov 25 2026: door-open was never detected (DBC values are lowercase `"open"`).
+- Fixed Dec 15 2026 (pre-drive review of the Dec build): the Bosch radar's last frame was repeated forever when the radar went quiet (now a radar CAN error, and 20 Hz instead of 100 Hz); the panda reads `DI_cruiseState` as 4 bits (8-15 never engage); GTW_status ignition keeps one counter per bus. The 0x201 (SDM1) ignition rule is unchanged: check the park/offroad behavior on the first drive.
 - Static analysis: ruff passes; `ty` still reports ~16 type-only errors (PitStop/CAN-API schema dicts and type ripple from the fork's opendbc). Not runtime problems.
