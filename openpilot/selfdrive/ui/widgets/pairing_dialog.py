@@ -24,11 +24,15 @@ class PairingDialog(Widget):
     self._close_btn = IconButton(gui_app.texture("icons/close.png", 80, 80))
     self._close_btn.set_click_callback(gui_app.pop_widget)
 
+  def _get_pairing_url(self) -> str:
+    # sunnypilot's sunnylink pairing dialog overrides this with its own URL
+    return ui_state.prime_state.get_pairing_url()
+
   def _generate_qr_code(self) -> None:
     try:
       if self.qr_texture and self.qr_texture.id != 0:
         rl.unload_texture(self.qr_texture)
-      self.qr_texture = make_texture(ui_state.prime_state.get_pairing_url())
+      self.qr_texture = make_texture(self._get_pairing_url())
     except Exception:
       cloudlog.exception("QR code generation failed")
       self.qr_texture = None

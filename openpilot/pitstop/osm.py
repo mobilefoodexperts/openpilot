@@ -8,11 +8,12 @@ from aiohttp import web
 from openpilot.common.hardware.hw import Paths
 
 from .constants import PITSTOP_DATA_DIR
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class OsmMixin:
+class OsmMixin(PitStopBase):
 
   def _osm_get_cache_path(self, name: str) -> str:
     return os.path.join(PITSTOP_DATA_DIR, f"osm_{name}.json")

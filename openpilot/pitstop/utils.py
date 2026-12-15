@@ -6,11 +6,12 @@ import os
 from openpilot.common.params import ParamKeyType
 
 from .constants import STATIC_DIR
+from .base import PitStopBase
 
 logger = logging.getLogger("pitstop")
 
 
-class UtilMixin:
+class UtilMixin(PitStopBase):
 
   @staticmethod
   def _hash_static():
