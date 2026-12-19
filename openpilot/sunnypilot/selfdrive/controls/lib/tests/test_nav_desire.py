@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import ast
 import dataclasses
 import importlib.util
 import math
@@ -16,6 +17,7 @@ import numpy as np
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log, custom
+from openpilot.common.basedir import BASEDIR
 from openpilot.common.parameterized import parameterized
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
@@ -2183,6 +2185,87 @@ class TestRouteBlinkerHandOff(OpenpilotTestCase):
     drive(dh, 250., 11.2, 1., carstate=car(vEgo=11.2), position=600.)
     drive(dh, 239., 11.2, 1., carstate=car(vEgo=11.2, rightBlinker=True), position=600.)
     assert dh.route_blinker_side is None and dh.lane_change_state == LaneChangeState.laneChangeStarting
+
+
+def modeld_v2_turn_clear() -> tuple:
+  """modeld_v2's own expressions that drop a stale turn desire from the model's history, read from its source (importing it
+  needs compiled pieces): turn_active before DesireHelper's update, turn_clear_pending after it, and the clear's condition."""
+  tree = ast.parse(Path(BASEDIR, 'openpilot', 'sunnypilot', 'modeld_v2', 'modeld.py').read_text())
+  main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'main')
+
+  def assigned(name):
+    return [node.value for node in ast.walk(main) if isinstance(node, ast.Assign) and not isinstance(node.value, ast.Constant)
+            and [getattr(target, 'id', None) for target in node.targets] == [name]]
+
+  (turn_active,), (pending,) = assigned('turn_active'), assigned('turn_clear_pending')
+  clear = next(node for node in ast.walk(main) if isinstance(node, ast.If)
+               and {'turn_clear_pending', 'desire_state'} <= {name.id for name in ast.walk(node.test) if isinstance(name, ast.Name)})
+  assert any(getattr(call.func, 'attr', None) == 'clear_turn_desire' for call in ast.walk(clear) if isinstance(call, ast.Call))
+  return tuple(compile(ast.Expression(expr), 'modeld_v2', 'eval') for expr in (turn_active, pending, clear.test))
+
+
+def run_modeld_v2(dh, steps, turn_state):
+  """Run DesireHelper as modeld_v2 does, with its stale turn desire clear. steps: each frame's (carstate, nav inputs);
+  turn_state(frames) the model's turn desire state given the frames so far. Returns each frame's (desire, cleared)."""
+  turn_active_expr, pending_expr, clear_expr = modeld_v2_turn_clear()
+  pending, frames = False, []
+  for carstate, inputs in steps:
+    desire_state = [0.] * 8
+    desire_state[log.Desire.turnRight] = turn_state(frames)
+    scope = {'DH': dh, 'log': log, 'desire_state': desire_state, 'turn_clear_pending': pending}
+    scope['turn_active'] = eval(turn_active_expr, scope)
+    dh.update(carstate, True, 1.0, False, False, inputs)
+    scope['turn_clear_pending'] = pending = bool(eval(pending_expr, scope))
+    cleared = bool(eval(clear_expr, scope))
+    pending = pending and not cleared
+    frames.append((dh.desire, cleared))
+  return frames
+
+
+class TestTurnHistoryClear(OpenpilotTestCase):
+  """modeld_v2 drops the turn desire from the model's history once a lane turn ended and the model finished it, so a
+  re-pulse sent late in that turn does not read as another turn coming. A turn desire held again by then keeps its pulse:
+  a route turn's holds turn_frames at 0, so it counts as held, as a new lane turn's would."""
+
+  def test_a_lane_turn_is_dropped_once_the_model_finished_it(self):
+    # the blinker on at 4 m/s with no route for 3 s, then off: the model still turning for 1 s, then done
+    dh = desire_helper(lane_turns=True)
+    steps = [(car_state(vEgo=4., rightBlinker=i < 60), NavInputs()) for i in range(100)]
+    frames = run_modeld_v2(dh, steps, lambda frames: 0.6 if len(frames) < 80 else 0.05)
+    assert [i for i, (_, cleared) in enumerate(frames) if cleared] == [80]
+
+  @parameterized.expand([('after_the_route_pulse', True), ('before_the_route_pulse', False)])
+  def test_a_route_turn_after_a_lane_turn(self, _, dip_after_pulse):
+    # a lane turn in a route gap (the GPS fix lost), the blinker off, then the route back and its turn signaled. The model's
+    # turn state dips below 0.1 once the route's pulse went out, or before it: after it, the route's pulse stays in the
+    # history; before it, only the lane turn's goes, the route's own pulse still going out after it
+    dh = desire_helper(lane_turns=True)
+    steps = []
+    distance = 60.
+    for i in range(round(16. / DT_MDL)):
+      t = i * DT_MDL
+      gap = 2. <= t < 6.
+      inputs = NavInputs() if gap else route(distance=distance)
+      steps.append((car_state(vEgo=4., rightBlinker=(5. <= t < 6.) or t >= 7.), inputs))
+      distance -= 4. * DT_MDL
+
+    def edges(frames):
+      return pulses([(desire, i) for i, (desire, _) in enumerate(frames)], TURN_DESIRES) if frames else []
+
+    def turn_state(frames):
+      route_pulse = edges(frames)[1:2]
+      if dip_after_pulse:
+        return 0.05 if route_pulse else 0.6
+      return 0.05 if len(frames) * DT_MDL >= 8. and not route_pulse else 0.6
+
+    frames = run_modeld_v2(dh, steps, turn_state)
+    edges = edges(frames)
+    clears = [i for i, (_, cleared) in enumerate(frames) if cleared]
+    assert len(edges) == 2 and edges[0] < round(6. / DT_MDL) <= round(7. / DT_MDL) < edges[1], edges
+    if dip_after_pulse:
+      assert not clears, clears
+    else:
+      assert len(clears) == 1 and round(8. / DT_MDL) <= clears[0] < edges[1], (clears, edges)
 
 
 def run_once(dh, carstate, inputs, frames=1):
