@@ -2189,19 +2189,28 @@ class TestRouteBlinkerHandOff(OpenpilotTestCase):
 
 def modeld_v2_turn_clear() -> tuple:
   """modeld_v2's own expressions that drop a stale turn desire from the model's history, read from its source (importing it
-  needs compiled pieces): turn_active before DesireHelper's update, turn_clear_pending after it, and the clear's condition."""
+  needs compiled pieces): turn_active before DesireHelper's update, turn_clear_pending after it, and the clear's condition.
+  run_modeld_v2 runs them in that order, so main() must too, in one block."""
   tree = ast.parse(Path(BASEDIR, 'openpilot', 'sunnypilot', 'modeld_v2', 'modeld.py').read_text())
   main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'main')
 
   def assigned(name):
-    return [node.value for node in ast.walk(main) if isinstance(node, ast.Assign) and not isinstance(node.value, ast.Constant)
+    return [node for node in ast.walk(main) if isinstance(node, ast.Assign) and not isinstance(node.value, ast.Constant)
             and [getattr(target, 'id', None) for target in node.targets] == [name]]
 
   (turn_active,), (pending,) = assigned('turn_active'), assigned('turn_clear_pending')
+  (update,) = [node for node in ast.walk(main) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+               and isinstance(node.value.func, ast.Attribute) and node.value.func.attr == 'update'
+               and getattr(node.value.func.value, 'id', None) == 'DH']
   clear = next(node for node in ast.walk(main) if isinstance(node, ast.If)
                and {'turn_clear_pending', 'desire_state'} <= {name.id for name in ast.walk(node.test) if isinstance(name, ast.Name)})
   assert any(getattr(call.func, 'attr', None) == 'clear_turn_desire' for call in ast.walk(clear) if isinstance(call, ast.Call))
-  return tuple(compile(ast.Expression(expr), 'modeld_v2', 'eval') for expr in (turn_active, pending, clear.test))
+  block = next(stmts for node in ast.walk(main) for field in ('body', 'orelse', 'finalbody')
+               for stmts in (getattr(node, field, None),) if isinstance(stmts, list) and any(stmt is turn_active for stmt in stmts))
+  positions = [[i for i, stmt in enumerate(block) if stmt is node] for node in (turn_active, update, pending, clear)]
+  assert all(len(position) == 1 for position in positions), positions
+  assert [position[0] for position in positions] == sorted(position[0] for position in positions), positions
+  return tuple(compile(ast.Expression(expr), 'modeld_v2', 'eval') for expr in (turn_active.value, pending.value, clear.test))
 
 
 def run_modeld_v2(dh, steps, turn_state):
