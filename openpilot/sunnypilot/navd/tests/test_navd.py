@@ -876,3 +876,32 @@ class TestDestinationChange(OpenpilotTestCase):
       # the error's type is logged, never the URL or its token
       logged = repr(log.mock_calls)
       assert error in repr(log.error.call_args_list) and 'device-token' not in logged and 'directions' not in logged, error
+
+
+class TestStartBearing(OpenpilotTestCase):
+  """Mapbox starts the route along the bearing navd sends, so navd sends one only from a moving car's course: a parked
+  car's is noise, or the phone's 0 for north on its first fix."""
+
+  @staticmethod
+  def request(fixes):
+    """The options of navd's route request for a destination set after these fixes, each (bearing, speed), in one place."""
+    values = {}
+    sm = GpsSubMaster()
+    engine = route_engine(values, sm)
+    response = MagicMock(status_code=200)
+    response.json.return_value = {'routes': []}
+    with patch('requests.get', return_value=response) as get:
+      for bearing, speed in fixes:
+        sm.fix(0., 0., bearing, speed)
+        engine.update()
+      values['NavDestination'] = {'longitude': degrees(100.), 'latitude': degrees(100.)}
+      engine.update()
+    get.assert_called_once()
+    return get.call_args.kwargs['params']
+
+  def test_parked(self):
+    assert 'bearings' not in self.request([(0., 0.)])
+
+  def test_kept_through_a_stop(self):
+    # stopped at a light, the car still faces the way it drove
+    assert self.request([(170., 5.), (0., 0.)])['bearings'] == '170,90;'

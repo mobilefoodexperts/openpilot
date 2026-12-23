@@ -451,7 +451,9 @@ Its limits:
   `navTurnSpeed` as a target in `LongitudinalPlannerSP` (source `navTurn`) and a deceleration candidate (at most 1.5 m/s²)
   in the longitudinal planner, and raises the alert once per approach.
 - `openpilot/selfdrive/navigation/navd.py`: `MapboxToken` param, lane guidance in `navInstruction`, access token kept out of
-  logs. Progress along a step is measured on its nearest segment, so the car's offset beside the road counts for nothing,
+  logs. The route request's start bearing is the course of the last fix at 2 m/s or faster since navd started, kept
+  through stops; before the car has moved there is none, as a parked car's course is noise or the phone's 0 for north.
+  Progress along a step is measured on its nearest segment, so the car's offset beside the road counts for nothing,
   and the published distances count the car's travel since the fix (up to 1.5 s). The step moves on once the car has come
   within 15 m (or 1.5 s) of the maneuver point and heads along the route after it, checked every 2 m between fixes so that
   short steps at speed are followed; past a split, only once the car is clearly on the branch, judged at a fix, never on the

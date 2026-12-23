@@ -291,8 +291,14 @@ class TestRouteEngine(unittest.TestCase):
     return get
 
   def test_request_and_instruction(self):
+    # the start bearing comes from a moving car's course, here kept through a stop before the destination was set
+    destination = self.values.pop('NavDestination')
+    for speed in (5., 0.):
+      self.sm.__getitem__.return_value = gps_fix(0, 0, 90, speed)
+      self.engine.update()
+    self.values['NavDestination'] = destination
     get = self.load_route()
-    self.assertEqual(get.call_args.args[0], 'https://api.commadotai.com/v1/nav/directions/v5/mapbox/driving-traffic/0,0;0.002,0')
+    self.assertEqual(get.call_args.args[0], 'https://api.commadotai.com/v1/nav/directions/v5/mapbox/driving-traffic/0.0,0.0;0.002,0')
     options = get.call_args.kwargs['params']
     self.assertEqual((options['access_token'], options['bearings'], options['language']), ('test-token', '90,90;', 'en'))
     self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 5)

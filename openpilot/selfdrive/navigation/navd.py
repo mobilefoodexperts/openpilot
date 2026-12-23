@@ -181,6 +181,10 @@ class RouteEngine:
     self.last_bearing = None
     self.last_bearing_accuracy = 0.  # deg the receiver reports for its course, 0 when it reports none
     self.last_speed = 0.  # m/s
+    # Mapbox starts the route along the bearing it is sent, so it is sent only from a moving car's course: a parked car's is
+    # noise, or the phone's 0 for north on its first fix, and either can start the route off the other way. The last course
+    # at HEADING_MIN_SPEED or faster stays through a stop, as at a light, where the car still faces that way.
+    self.moving_bearing = None  # deg
     self.fix_time = None  # monotonic s the last fix was published
     self.fix_delay = 0.  # s it was taken before that
     self.max_fix_age = MAX_FIX_AGE  # s since then its age counts up to, by its source
@@ -235,6 +239,8 @@ class RouteEngine:
       gps = self.sm[source]
       self.last_position, self.last_bearing, self.last_speed = (gps.longitude, gps.latitude), gps.bearingDeg, gps.speed
       self.last_bearing_accuracy = gps.bearingAccuracyDeg
+      if gps.speed >= HEADING_MIN_SPEED:
+        self.moving_bearing = gps.bearingDeg
       self.fix_time, self.fix_delay = self.sm.logMonoTime[source] * 1e-9, fix_delay(self.sm, source)
       self.max_fix_age = PHONE_MAX_FIX_AGE if gps.source == PHONE else MAX_FIX_AGE
       fix_id = (source, self.sm.logMonoTime[source])
@@ -307,8 +313,8 @@ class RouteEngine:
       'alternatives': 'false',
       'language': lang,
     }
-    if self.last_bearing is not None:
-      params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
+    if self.moving_bearing is not None:
+      params['bearings'] = f"{(self.moving_bearing + 360) % 360:.0f},90;"
 
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
     url = host + '/directions/v5/mapbox/driving-traffic/' + coords_str
