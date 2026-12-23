@@ -397,7 +397,8 @@ Its limits:
   middle of a turn comes from openpilot's driving model, from a car it sees, or from openpilot switching off.
 - **If the way is clear, press the gas lightly:** the car carries on through the turn with steering still on. Braking, or
   gripping the wheel firmly, turns openpilot off, steering too (see *Tesla notes*): then finish the turn yourself. The
-  model remembers a turn for about 5 seconds, so after a longer stop in the turn, be ready to steer the rest yourself.
+  car repeats the turn command only before it starts turning, and the model keeps it about 5 seconds, until about when
+  the car reaches the corner: after any stop in the turn, be ready to steer the rest yourself.
 - **Signal left turns yourself** at the usual point, about 8 seconds ahead (about 15 seconds on roads faster than 45
   mph, from the lane you'll turn from), rather than waiting for **Signal for Route Turn**: most left turns wait for your
   blinker anyway, and that prompt comes only about 5 seconds before the turn. Not earlier: the comma 4 shows the next
