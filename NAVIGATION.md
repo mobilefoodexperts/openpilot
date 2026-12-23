@@ -396,9 +396,13 @@ Its limits:
 - **Navigation never stops the car.** The slowest it asks for is turning speed, about 10 mph (16 km/h). A stop in the
   middle of a turn comes from openpilot's driving model, from a car it sees, or from openpilot switching off.
 - **If the way is clear, press the gas lightly:** the car carries on through the turn with steering still on. Braking, or
-  gripping the wheel firmly, turns openpilot off, steering too (see *Tesla notes*): then finish the turn yourself.
-- **Signal left turns yourself** as soon as the comma 4 shows the turn, rather than waiting for **Signal for Route
-  Turn**: most left turns wait for your blinker anyway, and that prompt comes only about 5 seconds before the turn.
+  gripping the wheel firmly, turns openpilot off, steering too (see *Tesla notes*): then finish the turn yourself. The
+  model remembers a turn for about 5 seconds, so after a longer stop in the turn, be ready to steer the rest yourself.
+- **Signal left turns yourself** at the usual point, about 8 seconds ahead (about 15 seconds on roads faster than 45
+  mph, from the lane you'll turn from), rather than waiting for **Signal for Route Turn**: most left turns wait for your
+  blinker anyway, and that prompt comes only about 5 seconds before the turn. Not earlier: the comma 4 shows the next
+  turn long before you reach it, and a blinker more than about 20 seconds ahead can start a lane change, as your Auto
+  Lane Change setting has it.
 - **Smart Cruise Control - Vision**, if it is on, slows the car for the curve the camera sees ahead, and in a route turn
   that can be well below 10 mph. If turns crawl or stop, switch it off, in the sunnylink app under Cruise → Smart Cruise
   Control → Vision.

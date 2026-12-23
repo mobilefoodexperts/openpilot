@@ -326,7 +326,10 @@ class RouteEngine:
 
       r = resp.json()
       if len(r['routes']):
-        self.route = r['routes'][0]['legs'][0]['steps']
+        steps = r['routes'][0]['legs'][0]['steps']
+        if not steps:
+          raise ValueError  # a route without a step, read as no route: send_route has no geometry to join
+        self.route = steps
         self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
         self.step_idx = 0
         self.reset_progress()

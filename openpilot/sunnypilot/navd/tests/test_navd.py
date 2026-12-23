@@ -863,9 +863,11 @@ class TestDestinationChange(OpenpilotTestCase):
     assert [r['requests'] for r in records] == [0] * (RECOMPUTE_HOLD - 1) + [1]
 
   def test_reply_without_a_route(self):
-    # Mapbox's 200 for a place it can't route to, with no routes in it, or a route without legs, as navd can't read: the
-    # old route's turns must not go on toward the new destination. No route, and navd asks again once the hold ends.
-    for reply, error in (({'code': 'NoRoute', 'message': 'No route found'}, 'KeyError'), ({'routes': [{'legs': []}]}, 'IndexError')):
+    # Mapbox's 200 for a place it can't route to, with no routes in it, or a route without legs or steps, as navd can't read:
+    # the old route's turns must not go on toward the new destination. No route, and navd asks again once the hold ends.
+    replies = (({'code': 'NoRoute', 'message': 'No route found'}, 'KeyError'), ({'routes': [{'legs': []}]}, 'IndexError'),
+               ({'routes': [{'legs': [{'steps': []}]}]}, 'ValueError'))
+    for reply, error in replies:
       drive = Drive(ROUTE, (0., 100.))
       assert drive.fixes([(0., 100., 0., 10.)])[0]['valid']
       drive.values['NavDestination'] = {'longitude': degrees(-300.), 'latitude': degrees(100.)}
