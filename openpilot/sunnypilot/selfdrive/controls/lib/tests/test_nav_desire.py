@@ -2218,15 +2218,22 @@ def modeld_v2_turn_clear() -> tuple:
   stmts = block(turn_active)
   order = [position(stmts, node) for node in (turn_active, update, pending, clear)]
   assert order == sorted(order), order
+  assert any(isinstance(stmt, ast.Assign) and getattr(stmt.value, 'value', None) is False
+             and [getattr(target, 'id', None) for target in stmt.targets] == ['turn_clear_pending'] for stmt in clear.body)
   if not calls(clear, 'clear_turn_desire'):
     (due,) = [target.id for stmt in clear.body if isinstance(stmt, ast.Assign) and getattr(stmt.value, 'value', None) is True
               for target in stmt.targets if isinstance(target, ast.Name)]
     (run_due,) = [node for node in ast.walk(main) if isinstance(node, ast.If) and getattr(node.test, 'id', None) == due]
     assert calls(run_due, 'clear_turn_desire')
+    # left due, it runs once, at the next model run, and nothing holds it back
+    assert any(isinstance(stmt, ast.Assign) and getattr(stmt.value, 'value', None) is False
+               and [getattr(target, 'id', None) for target in stmt.targets] == [due] for stmt in run_due.body)
+    assert not any(isinstance(node, (ast.If, ast.IfExp, ast.While)) for stmt in run_due.body for node in ast.walk(stmt))
     due_stmts = block(run_due)
     runs = [i for i, stmt in enumerate(due_stmts) if calls(stmt, 'run', 'model')]
     assert runs and position(due_stmts, run_due) < runs[0], runs
   return tuple(compile(ast.Expression(expr), 'modeld_v2', 'eval') for expr in (turn_active.value, pending.value, clear.test))
+
 
 def run_modeld_v2(dh, steps, turn_state):
   """Run DesireHelper as modeld_v2 does, with its stale turn desire clear. steps: each frame's (carstate, nav inputs);
