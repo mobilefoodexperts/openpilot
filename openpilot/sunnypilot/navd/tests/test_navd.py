@@ -95,13 +95,13 @@ def degrees(meters):
   return meters / METERS_PER_DEGREE
 
 
-def gps_fix(x, y, bearing, speed, accuracy=0.):
+def gps_fix(x, y, bearing, speed, accuracy=0., service='gpsLocationExternal'):
   """A GPS fix at planar meters (x east, y north) near the equator, as navd reads it, with the course accuracy the receiver
-  reports (0: none)."""
-  msg = messaging.new_message('gpsLocationExternal', valid=True)
-  msg.gpsLocationExternal = {'hasFix': True, 'longitude': float(degrees(x)), 'latitude': float(degrees(y)), 'bearingDeg': float(bearing % 360),
-                             'speed': float(speed), 'bearingAccuracyDeg': float(accuracy)}
-  return messaging.log_from_bytes(msg.to_bytes()).gpsLocationExternal
+  reports (0: none): the u-blox's, or on gpsLocation the phone's, as phonegpsd publishes it."""
+  msg = messaging.new_message(service, valid=True)
+  setattr(msg, service, {'hasFix': True, 'longitude': float(degrees(x)), 'latitude': float(degrees(y)), 'bearingDeg': float(bearing % 360),
+                         'speed': float(speed), 'bearingAccuracyDeg': float(accuracy)} | ({'source': 'iOS'} if service == 'gpsLocation' else {}))
+  return getattr(messaging.log_from_bytes(msg.to_bytes()), service)
 
 
 class TestGpsLoss(OpenpilotTestCase):
@@ -238,7 +238,8 @@ class TestManeuverProgress(OpenpilotTestCase):
 
 
 class GpsSubMaster:
-  """navd's GPS inputs, with one real gpsLocationExternal fix at a time, as from the u-blox."""
+  """navd's GPS inputs, with one real fix at a time from each service: gpsLocationExternal from the u-blox, and once one came
+  from the phone, gpsLocation from phonegpsd."""
 
   def __init__(self):
     self.frame = 0
@@ -253,12 +254,13 @@ class GpsSubMaster:
   def __getitem__(self, service):
     return self.fixes[service]
 
-  def fix(self, x, y, bearing, speed, age=0., accuracy=0.):
+  def fix(self, x, y, bearing, speed, age=0., accuracy=0., service='gpsLocationExternal'):
     """A new fix, published age seconds ago."""
     now = time.monotonic()
-    self.fixes['gpsLocationExternal'] = gps_fix(x, y, bearing, speed, accuracy)
-    self.recv_time['gpsLocationExternal'] = now
-    self.logMonoTime['gpsLocationExternal'] = int((now - age) * 1e9)
+    self.fixes[service] = gps_fix(x, y, bearing, speed, accuracy, service)
+    self.valid[service] = True
+    self.recv_time[service] = now
+    self.logMonoTime[service] = int((now - age) * 1e9)
 
 
 class Path:
@@ -319,15 +321,17 @@ class Drive:
         s += speed
     return records
 
-  def fixes(self, fixes, accuracy=0.):
-    """Feeds fixes of (x, y, bearing, speed), once a second, a stop or a turnaround too, each reporting a course accuracy.
-    Per fix: whether the instruction was valid, and how many routes navd asked for so far."""
+  def fixes(self, fixes, accuracy=0., reads=1):
+    """Feeds fixes of (x, y, bearing, speed), once a second, a stop or a turnaround too, each reporting a course accuracy,
+    and each read on `reads` updates, as navd reads a fix again when the next is late. Per fix, as its last update left it:
+    whether the instruction was valid, and how many routes navd asked for so far."""
     records = []
     with patch('requests.get', return_value=MagicMock(status_code=200)) as get:
       for x, y, bearing, speed in fixes:
         self.sm.fix(x, y, bearing, speed, accuracy=accuracy)
-        self.pm.reset_mock()
-        self.engine.update()
+        for _ in range(reads):
+          self.pm.reset_mock()
+          self.engine.update()
         msg = next(call.args[1] for call in self.pm.send.call_args_list if call.args[0] == 'navInstruction')
         records.append({'x': x, 'y': y, 'step': self.engine.step_idx, 'valid': msg.valid, 'type': str(msg.navInstruction.maneuverType),
                         'requests': get.call_count})
@@ -745,6 +749,56 @@ class TestLeavingTheRoute(OpenpilotTestCase):
     fixes[31] = (fixes[31][0], fixes[31][1], 22., 3.5)
     records = Drive(self.route(), fixes[0][:2]).fixes(fixes, accuracy=8.)
     assert any(not r['valid'] for r in records) and records[-1]['requests'] > 0
+
+
+class TestFixReadAgain(OpenpilotTestCase):
+  """navd updates once a second whatever the GPS does, so it reads the phone's fix, which comes once a second too, again
+  whenever the next one is late. Its rules count fixes, not updates; the instruction still goes out at every update."""
+
+  def test_a_bad_course(self):
+    # one fix with its course 60 degrees off the road, a glitch, read on one update or two: one fix. The next fix still that
+    # far off is the second in a row, so the car heads the wrong way.
+    for reads in (1, 2):
+      drive = Drive(ROUTE, (0., 0.))
+      drive.fixes([(0., 0., 0., 10.), (0., 10., 0., 10.), (0., 20., 0., 10.)])
+      first = drive.fixes([(0., 30., 60., 10.)], reads=reads)[0]
+      assert drive.engine.wrong_heading_fixes == 1 and first['valid'], reads
+      second = drive.fixes([(0., 40., 60., 10.)], reads=reads)[0]
+      assert drive.engine.wrong_way and not second['valid'], reads
+
+  def test_reroute_after_as_many_fixes(self):
+    fixes = [(0., 200. - 10. * i, 180., 10.) for i in range(REROUTE_COUNTER_MIN + 4)]  # heading back the way the route came
+    for reads in (1, 2):
+      records = Drive(ROUTE, fixes[0][:2]).fixes(fixes, reads=reads)
+      assert next(i for i, r in enumerate(records) if r['requests']) == 1 + REROUTE_COUNTER_MIN + 1, reads
+
+  def test_leaving_the_route(self):
+    # A branch at 20 degrees, taken 50 m up the route's first road: each fix read again, the car leaves the route at the same
+    # fix as without, about 7 m from it, not only once it is 25 m off it
+    a = math.radians(20.)
+    fixes = [(0., y, 0., 10.) for y in range(0, 60, 10)]
+    fixes += [(10. * i * math.sin(a), 50. + 10. * i * math.cos(a), 20., 10.) for i in range(1, 13)]
+    gone = [next(i for i, r in enumerate(Drive(ROUTE, (0., 0.)).fixes(fixes, reads=reads)) if not r['valid']) for reads in (1, 2)]
+    assert gone[0] == gone[1] and fixes[gone[1]][0] < 8., gone
+
+  def test_the_other_service_is_another_fix(self):
+    # the phone's fix, read on two updates, then the u-blox's once the phone's went stale, here published at the same
+    # moment: two fixes, both heading the wrong way
+    drive = Drive(ROUTE, (0., 0.))
+    drive.fixes([(0., 0., 0., 10.), (0., 10., 0., 10.)])
+    drive.sm.fix(0., 20., 60., 10., service='gpsLocation')
+    with patch('requests.get') as get:
+      for _ in range(2):
+        drive.engine.update()
+      assert drive.engine.fix_id[0] == 'gpsLocation' and drive.engine.wrong_heading_fixes == 1 and not drive.engine.wrong_way
+      drive.sm.fix(0., 30., 60., 10.)
+      drive.sm.logMonoTime['gpsLocationExternal'] = drive.sm.logMonoTime['gpsLocation']
+      drive.sm.recv_time['gpsLocation'] -= 3.
+      drive.pm.reset_mock()
+      drive.engine.update()
+    get.assert_not_called()
+    assert drive.engine.fix_id[0] == 'gpsLocationExternal' and drive.engine.wrong_way
+    assert not next(call.args[1] for call in drive.pm.send.call_args_list if call.args[0] == 'navInstruction').valid
 
 
 class TestArrival(OpenpilotTestCase):

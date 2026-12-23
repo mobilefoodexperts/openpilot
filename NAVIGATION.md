@@ -463,7 +463,9 @@ Its limits:
   route's direction over 10–40 m behind or ahead of the car, which a map line rejoining the centerline at a median's end is
   not, each 1 m or more farther from it, while the maneuver is over 25 m ahead; back after two fixes within 6° and within
   4 m of the earlier offset, or on a new step), or having no fresh GPS fix makes the instruction invalid, and all but no fix
-  count toward a reroute; a missed maneuver reroutes right away. A new destination gets its route at once; a reroute waits
+  count toward a reroute; a missed maneuver reroutes right away. Those rules count fixes, each once: navd updates once a
+  second and reads a fix again when the next is late, as the phone's often is (`new_fix`, by service and `logMonoTime`),
+  while the instruction still goes out at every update. A new destination gets its route at once; a reroute waits
   10 s after the last request. Arrival latches within 25 m of the destination or the route's end, on the route's last road
   step or past it; from then on there is no reroute, and once the car is more than 25 m from both, navigation ends: the
   destination is removed, unless the driver set another one meanwhile. Where the receiver rates its course

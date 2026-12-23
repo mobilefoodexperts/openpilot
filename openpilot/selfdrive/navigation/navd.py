@@ -184,6 +184,11 @@ class RouteEngine:
     self.fix_time = None  # monotonic s the last fix was published
     self.fix_delay = 0.  # s it was taken before that
     self.max_fix_age = MAX_FIX_AGE  # s since then its age counts up to, by its source
+    # navd updates once a second whatever the GPS does, so it reads the phone's fix, which comes once a second too, again
+    # whenever the next one is late. The rules that count fixes in a row count each fix once: a fix is one service's message
+    # at one publish time, so the other service's is another fix, whatever its time.
+    self.fix_id: tuple[str, int] | None = None  # (service, logMonoTime) of the last fix read
+    self.new_fix = True  # the last fix read is one those rules have not counted yet
 
     self.nav_destination = None  # the destination of the route
     self.requested_destination = None  # the destination of the last route request, also when it failed
@@ -225,12 +230,15 @@ class RouteEngine:
     self.sm.update(0)
 
     source = latest_gps_source(self.sm)
+    self.new_fix = False
     if source is not None:
       gps = self.sm[source]
       self.last_position, self.last_bearing, self.last_speed = (gps.longitude, gps.latitude), gps.bearingDeg, gps.speed
       self.last_bearing_accuracy = gps.bearingAccuracyDeg
       self.fix_time, self.fix_delay = self.sm.logMonoTime[source] * 1e-9, fix_delay(self.sm, source)
       self.max_fix_age = PHONE_MAX_FIX_AGE if gps.source == PHONE else MAX_FIX_AGE
+      fix_id = (source, self.sm.logMonoTime[source])
+      self.new_fix, self.fix_id = fix_id != self.fix_id, fix_id
     # without a fresh fix the distance to the maneuver is frozen, so the instruction is not valid for steering on
     self.gps_ok = source is not None
     route = self.route
@@ -344,11 +352,14 @@ class RouteEngine:
     # gone off along another road. The last maneuver, the arrival, keeps the distance rule.
     road_ahead = self.step_idx + 2 < len(self.route)
     self.missed_maneuver = road_ahead and self.missed(distance_to_maneuver)
-    # the course tells only while the car moves, and far from the maneuver, where turning in early is not why it is off
+    # the course tells only while the car moves, and far from the maneuver, where turning in early is not why it is off.
+    # These count fixes in a row: a fix read again would count twice toward heading the wrong way, and as no move away
+    # from the step it would end the count of a car leaving it.
     course_off = angle_between(self.last_bearing, direction)
     course_counts = self.last_speed >= WRONG_HEADING_SPEED and distance_to_maneuver > WRONG_HEADING_DISTANCE
-    self.wrong_heading_fixes = self.wrong_heading_fixes + 1 if course_counts and course_off > HEADING_TOLERANCE else 0
-    self.follow_leaving(along, off_route, course_off, course_counts)
+    if self.new_fix:
+      self.wrong_heading_fixes = self.wrong_heading_fixes + 1 if course_counts and course_off > HEADING_TOLERANCE else 0
+      self.follow_leaving(along, off_route, course_off, course_counts)
     msg.valid = not self.missed_maneuver and not self.wrong_way and not self.left_route and off_route <= REROUTE_DISTANCE
 
     # Banner instructions are for the following maneuver step, don't use empty last step
@@ -584,12 +595,14 @@ class RouteEngine:
     if self.missed_maneuver:
       return True
 
-    # off the route, heading the wrong way along it, or gone off along another road
-    off_route = project_onto_path(self.route_geometry[self.step_idx], self.last_position, extend=True)[1] > REROUTE_DISTANCE
-    if off_route or self.wrong_way or self.left_route:
-      self.reroute_counter += 1
-    else:
-      self.reroute_counter = 0
+    # off the route, heading the wrong way along it, or gone off along another road, at fix after fix: a fix read again
+    # leaves the count as it is
+    if self.new_fix:
+      off_route = project_onto_path(self.route_geometry[self.step_idx], self.last_position, extend=True)[1] > REROUTE_DISTANCE
+      if off_route or self.wrong_way or self.left_route:
+        self.reroute_counter += 1
+      else:
+        self.reroute_counter = 0
     return self.reroute_counter > REROUTE_COUNTER_MIN
 
 
