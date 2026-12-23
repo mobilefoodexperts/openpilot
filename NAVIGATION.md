@@ -391,6 +391,19 @@ Its limits:
   cancels the signal at the end of an openpilot lane change into the curb lane, or with *auto left turns* into a curbed
   bay, can the turn still start by itself (see *Automatic left turns*).
 
+## When a turn crawls or stops
+
+- **Navigation never stops the car.** The slowest it asks for is turning speed, about 10 mph (16 km/h). A stop in the
+  middle of a turn comes from openpilot's driving model, from a car it sees, or from openpilot switching off.
+- **If the way is clear, press the gas lightly:** the car carries on through the turn with steering still on. Braking, or
+  gripping the wheel firmly, turns openpilot off, steering too (see *Tesla notes*): then finish the turn yourself.
+- **Signal left turns yourself** as soon as the comma 4 shows the turn, rather than waiting for **Signal for Route
+  Turn**: most left turns wait for your blinker anyway, and that prompt comes only about 5 seconds before the turn.
+- **Smart Cruise Control - Vision**, if it is on, slows the car for the curve the camera sees ahead, and in a route turn
+  that can be well below 10 mph. If turns crawl or stop, switch it off, in the sunnylink app under Cruise → Smart Cruise
+  Control → Vision.
+- **Roundabouts and U-turns:** navigation does nothing at them, no slowdown and no turn, so drive them yourself.
+
 ## First drives
 
 1. Start in an empty parking lot or on quiet streets, at low speed, hands on the wheel.
@@ -419,6 +432,7 @@ Its limits:
 | Auto turn waits for the blinker | it's a left turn (those wait unless auto left turns is on: see the next row); alpha longitudinal is engaged and you didn't press the gas, disengage, or switch off a blinker you had on for the turn on the approach (a short signal that stops by itself counts too); the car is at 16 mph or less; no blind-spot warning; the model has seen the car in the curb lane for a full second, after any lane change |
 | Signal for Route Turn / auto left turn waits | auto route turns and auto left turns are both on, and were on while the car last stood still; the car is in the lane right beside a raised median or curb on the left, not a painted turn lane, a center turn lane or a two-way street; the model has seen that curb for the last 10 m and 1.5 s, with no lane change and no car in the left blind spot since; the route's lane guidance doesn't put the turn in another lane; it's a plain left turn, not a sharp one or the end of a road; the posted limit is known and 45 mph or less over the last 150 m; driver monitoring isn't warning; the car didn't stop within about 30 m of the turn; you didn't switch off a left blinker, press the gas or signal right on the approach; no hazard lights; the turn could start at least 2 seconds before the car steers across, with the curb seen for the last 10 m by then. Once **Signal for Route Turn** has shown, that turn waits for your blinker; it also shows when a started left turn is handed back to you |
 | No move into the turn lane | it's a right turn (left where traffic keeps left): it never moves for a left turn; auto turn lanes and auto route turns are on, and were on while the car last stood still; the model saw the car in the curb lane for a second and 10 m before the turn lane opened, for this turn, with no lane change and steering on since; the car came within 150 m of the turn no more than 50 m after it last had the curb beside it; the turn lane is at least 2.6 m wide, still open 30 m ahead, with a clear lane line before it and none beyond; it opened by about 70 m (20 mph) or 80 m (25-30 mph) before the turn; the car was between 6 and 33 mph; no blinker, no blind-spot warning, no road-edge block, and no driver monitoring warning in the last 3 seconds; lane guidance has the turn from the outermost lane; Auto Lane Change by Blinker isn't Off; it hasn't already moved, or been stopped, for that turn |
+| Car crawls or stops in a turn | navigation never asks for less than about 10 mph: see *When a turn crawls or stops*; nothing is in the way; openpilot is still engaged; Smart Cruise Control - Vision is off |
 | Navigation goes on after you arrived | the car came within about 25 m (80 ft) of the destination; if you stopped farther away, clear the destination on the page |
 
 ## For developers
@@ -446,7 +460,13 @@ Its limits:
   last three residuals: in at up to 5 m/s, out at 1 m/s past a 3 m deadband, or out at once when navd's distance is over
   15 m longer (within 60 m of the maneuver, only by what navd pulled in lately). Once the turn started, it only comes in,
   and no turn starts while navd's distance is more than 8 m longer. A maneuver is its type, direction and distance to the
-  destination (`distanceRemaining - maneuverDistance`), which a GPS jump doesn't move.
+  destination (`distanceRemaining - maneuverDistance`), which a GPS jump doesn't move. Each turn command goes to the log
+  as the cloudlog event `nav_turn_pulse` (`first`, `keep_alive` or `restart`; the maneuver's type and modifier, side,
+  blinker or automatic, the tracker's distance, nearest distance and residual, speed, time to the steering point, time
+  since the pulse before and degrees turned; never a position), and once each, `nav_turn_lapsed` for a turn the route
+  still has 5 s after its last pulse, and `nav_turn_skipped`, with what held it back, for a turn that reached its steering
+  point without starting (a crawl start short of the point may still follow it). Logging never raises or changes the
+  outputs.
 - `openpilot/sunnypilot/selfdrive/controls/lib/nav_turn_speed.py`: plannerd's side of the slowdown: it follows
   `navTurnSpeed` as a target in `LongitudinalPlannerSP` (source `navTurn`) and a deceleration candidate (at most 1.5 m/s²)
   in the longitudinal planner, and raises the alert once per approach.

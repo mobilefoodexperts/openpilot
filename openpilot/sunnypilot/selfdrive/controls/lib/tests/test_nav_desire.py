@@ -12,6 +12,7 @@ import time
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -28,7 +29,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import EXIT_LANE_TIM
   EXIT_REFRESH_TIME, EXIT_SEEN_TIME, EXIT_START_LEAD, NAV_KEEP_DISTANCE_V, NAV_KEEP_SPEED_BP, exit_lanes
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_AGREE_DISTANCE, NAV_INSTRUCTION_GRACE, NAV_INSTRUCTION_MAX_AGE, \
   NAV_MAX_PULL_IN, NAV_NEAR_DISTANCE, NAV_PUSH_DEADBAND, NAV_RESEED_DISTANCE, NAV_TURN_CRAWL_SPEED, NAV_TURN_DECEL, NAV_TURN_HOLD, NAV_TURN_LINED_UP, \
-  NAV_TURN_MARGIN, NAV_TURN_MAX_DECEL, NAV_TURN_NEAR_CRAWL_DISTANCE, NAV_TURN_REPULSE_TIME, NAV_TURN_SPEED, NAV_TURN_STEER_DISTANCE, \
+  NAV_TURN_MARGIN, NAV_TURN_MEMORY, NAV_TURN_MAX_DECEL, NAV_TURN_NEAR_CRAWL_DISTANCE, NAV_TURN_REPULSE_TIME, NAV_TURN_SPEED, NAV_TURN_STEER_DISTANCE, \
   NAV_TURN_STOCK_FAR_SPEED, NAV_TURN_STOCK_NEAR_SPEED, NAV_TURN_TRIGGER_TIME, OUTER_LANE_TIME, ManeuverTracker, NavDesireController, NavInputs, \
   active_lane, fresh_nav_instruction, nav_inputs, normalize_direction, outer_lanes, time_to_steer, turn_speed_limit
 import itertools
@@ -1075,6 +1076,90 @@ class TestKeepAlive(OpenpilotTestCase):
     frames += drive(c, 6., 0.5, 4., inputs=route, carstate=car_state(vEgo=0.5, **blinker))
     frames += drive(c, 4., 0., 10., inputs=route, carstate=car_state(vEgo=0., standstill=True, **blinker))
     assert pulses(frames) == [6.]
+
+
+def turn_log(name):
+  """Patches the controller's cloudlog: the fields of each `name` event it logged."""
+  cloudlog = patch('openpilot.sunnypilot.selfdrive.controls.lib.nav_desire.cloudlog').start()
+  return lambda: [call.kwargs for call in cloudlog.event.call_args_list if call.args[0] == name]
+
+
+class TestTurnLog(OpenpilotTestCase):
+  """Each turn command, a rising edge of the turn desire, is logged once, as are a turn the route still has whose last
+  pulse the model's desire history no longer holds, and a turn that passed its steering point without starting."""
+
+  def tearDown(self):
+    patch.stopall()
+
+  @staticmethod
+  def red_light(c, observe=None):
+    """Signaled 100 m out, the car stops about 12 m out at a red light, red for 15 s from 20 m out, then pulls away into the turn."""
+    state = {'red': round(15. / DT_MDL)}
+
+    def light(d):
+      if d <= 20.:
+        state['red'] -= 1
+      return 0. if d <= 20. and state['red'] > 0 else 99.
+    return closed_loop(c, 120., 11.2, 45., model_speed=light, observe=observe,
+                       carstate=lambda d, v: car(vEgo=v, standstill=v < 0.01, rightBlinker=d <= 100.))
+
+  def test_each_turn_command(self):
+    # the first pulse and each keep-alive at the light log one command each, on the frame it goes out
+    pulses_logged = turn_log('nav_turn_pulse')
+    frames = self.red_light(controller(), observe=lambda c: len(pulses_logged()))
+    outputs, counts = [f[0] for f in frames], [0] + [f[4] for f in frames]
+    rises = [i for i, (out, prev) in enumerate(zip(outputs, [None, *outputs[:-1]], strict=True)) if out in TURN_DIRECTIONS and out != prev]
+    logged = [i for i in range(len(frames)) if counts[i + 1] > counts[i]]
+    events = pulses_logged()
+    assert len(rises) >= 3 and logged == rises and len(events) == len(rises)
+    assert [e['pulse'] for e in events] == ['first'] + ['keep_alive'] * (len(rises) - 1)
+    for e in events:
+      assert (e['maneuver_type'], e['modifier'], e['side'], e['by']) == ('turn', 'right', 'right', 'blinker')
+      assert all(math.isfinite(value) for value in e.values() if isinstance(value, float)), e
+    assert all(abs(e['since_pulse'] - NAV_TURN_REPULSE_TIME) < 0.1 for e in events[1:])
+
+  def test_a_failing_log_changes_nothing(self):
+    # the log runs inside DesireHelper's try, where an error would drop the route turn
+    cloudlog = patch('openpilot.sunnypilot.selfdrive.controls.lib.nav_desire.cloudlog').start()
+    frames = self.red_light(controller())
+    logged = cloudlog.event.call_count
+    cloudlog.event.side_effect = RuntimeError
+    assert self.red_light(controller()) == frames and cloudlog.event.call_count == 2 * logged > 0
+
+  def test_a_lapse(self):
+    # the turn pulsed at the stop line, 6 m out; the car creeps on into the intersection behind a car, then waits there:
+    # no keep-alive goes out from inside it, so the model forgets the turn 5 s after its pulse, logged once however long
+    # the wait
+    lapses = turn_log('nav_turn_lapsed')
+    c = controller()
+    blinker = {'rightBlinker': True}
+    frames = drive(c, 6., 0., 1., inputs=route, carstate=car_state(vEgo=0., standstill=True, **blinker))
+    frames += drive(c, 6., 0.5, 4., inputs=route, carstate=car_state(vEgo=0.5, **blinker))
+    frames += drive(c, 4., 0., 20., inputs=route, carstate=car_state(vEgo=0., standstill=True, **blinker))
+    assert pulses(frames) == [6.]
+    assert len(lapses()) == 1 and lapses()[0]['since_pulse'] == NAV_TURN_MEMORY and lapses()[0]['holding']
+
+  def test_no_lapse_while_it_is_kept_alive(self):
+    lapses = turn_log('nav_turn_lapsed')
+    frames = self.red_light(controller())
+    stop = next(i for i, f in enumerate(frames) if f[2] < 0.01)
+    go = next(i for i, f in enumerate(frames) if i > stop and f[2] > 1.)
+    assert go - stop > round(10. / DT_MDL) and not lapses()
+
+  def test_a_skip(self):
+    # signaled too late, 3.5 s before the turn at 30 mph: no turn desire, the car goes straight, which is logged once as it
+    # passes the steering point, with what held the turn back. Signaled in time, it turns, and nothing is logged.
+    v_set = 13.4
+    for signal_at, skipped in ((3.5 * v_set, True), (100., False)):
+      skips = turn_log('nav_turn_skipped')
+      frames = closed_loop(controller(), 150., v_set, 30., carstate=lambda d, v, at=signal_at: car(vEgo=v, rightBlinker=d <= at))
+      assert len(pulses(frames)) == int(not skipped) and len(skips()) == int(skipped), signal_at
+      if skipped:
+        event = skips()[0]
+        assert (event['maneuver_type'], event['modifier'], event['blinker'], event['latched']) == ('turn', 'right', 'right', 'right')
+        assert event['distance'] <= NAV_TURN_STEER_DISTANCE and event['v_ego'] > NAV_TURN_SPEED + 0.5
+        assert all(math.isfinite(value) for value in event.values() if isinstance(value, float)), event
+      patch.stopall()
 
 
 class TestStaleBlinker(OpenpilotTestCase):

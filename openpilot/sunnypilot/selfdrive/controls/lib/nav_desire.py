@@ -32,6 +32,7 @@ import numpy as np
 from openpilot.cereal import log, custom
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
+from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import EDGE_PROB, NEARSIDE_PROB
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
@@ -47,6 +48,7 @@ NAV_TURN_TRIGGER_TIME = 3.0  # s
 NAV_TURN_STEER_DISTANCE = 8.0  # m before the maneuver point where steering into an intersection turn starts
 NAV_TURN_TRIGGER_MIN_SPEED = 0.5  # m/s; a car stopped short of the turn waits, one stopped at it fires
 NAV_TURN_REPULSE_TIME = 4.0  # s
+NAV_TURN_MEMORY = 5.0  # s the model's desire history covers: the turn log notes a turn whose last pulse got this old
 NAV_TURN_REFRESH_LEAD = 2.0  # s a moving car is still from the steering point when its turn desire is refreshed, at least
 NAV_TURN_MAX_SPEED = 9.0  # m/s (20 mph); openpilot's lateral acceleration cap leaves faster turns running wide
 AUTO_TURN_MAX_SPEED = 7.0  # m/s; an automatic turn, with no blinker to confirm it, also waits for turning speed
@@ -744,6 +746,10 @@ class NavDesireController:
     self.asked_maneuver: int | None = None
     # the maneuver a lane change into its turn lane started for: never a second one, whatever reset() forgets
     self.lane_move_maneuver: int | None = None
+    # the turn log, which nothing else reads: the frame a turn pulse last went out (the start, before any), which a
+    # keep-alive's pulse_frame, set the frame before, does not tell, and the maneuver whose turn was logged as skipped
+    self.pulse_sent = 0
+    self.skip_logged: int | None = None
     self.reset()
 
   def reset(self) -> None:
@@ -1005,6 +1011,7 @@ class NavDesireController:
     self.turn_across = self.turning is not None and not self.turn_by_blinker and self.turning == nav.right_hand_traffic
 
     self._update_speed_limit(carstate, pending, turn)
+    self._log_turns(carstate, nav, lateral_active, v_ego, pending)
 
     if (self.exit_enabled and self.turning is None and nav.instruction is not None and self.tracker.maneuver is not None and lateral_active
         and self.tracker.maneuver[0] in SPLIT_TYPES and self.tracker.maneuver[1] in LEFT_DIRECTIONS + RIGHT_DIRECTIONS):
@@ -1096,7 +1103,8 @@ class NavDesireController:
     # the model already has this turn: a blinker latched again, or a start after reset(), only pulses it again as a
     # keep-alive would, the blinker's if it has the turn, else an automatic one's. Else the latch stays, and with it the
     # slowdown, but the desire does not resume: that would be a new rising edge, a second turn command.
-    if self.pulsed_maneuver == self.maneuver_id and not self._may_pulse_again(carstate, nav, v_ego, left, self.route_blinker == left):
+    first = self.pulsed_maneuver != self.maneuver_id
+    if not first and not self._may_pulse_again(carstate, nav, v_ego, left, self.route_blinker == left):
       return
 
     if self.route_blinker == left and not self.blinker_turned and self._can_make_turn(carstate, nav, v_ego, left, NAV_TURN_MAX_SPEED):
@@ -1110,6 +1118,7 @@ class NavDesireController:
     self.handed_back = False
     self._pin()
     self.turn_direction = TurnDirection.turnLeft if left else TurnDirection.turnRight
+    self._log_pulse('first' if first else 'restart', nav, v_ego, left)
 
   def _hold_turn(self, carstate, nav: NavInputs, lateral_active: bool, v_ego: float) -> None:
     left = self.turning
@@ -1130,6 +1139,51 @@ class NavDesireController:
       self.pulse_frame = self.frame + 1  # no desire for this frame, so the next one is a new rising edge
       return
     self.turn_direction = TurnDirection.turnLeft if left else TurnDirection.turnRight
+    if self.frame == self.pulse_frame:
+      self._log_pulse('keep_alive', nav, v_ego, left)
+
+  # The turn log: every rising edge of the turn desire is a new turn command to the model, which keeps it for
+  # NAV_TURN_MEMORY, so each one is logged with what the car and the route were doing, as are a turn the route still has
+  # whose last pulse the model no longer holds, and a turn that passed its steering point without starting, once each.
+  # Distances and speeds only, never a position. Logging never raises nor changes what the outputs depend on: this runs
+  # inside DesireHelper's try, whose fallback would drop the route turn.
+  def _turn_fields(self, nav: NavInputs, v_ego: float) -> dict[str, Any]:
+    maneuver_type, modifier = self.tracker.maneuver or ('', '')
+    return {'maneuver_type': maneuver_type, 'modifier': modifier, 'distance': round(self.tracker.distance, 1),
+            'nearest': round(self.tracker.nearest, 1), 'residual': round(self.tracker.residual, 1), 'v_ego': round(v_ego, 2),
+            'time_to_steer': round(self._time_to_steer(nav, self.tracker.distance, v_ego), 2),
+            'since_pulse': round((self.frame - self.pulse_sent) * DT_MDL, 2), 'turned': round(self.turned, 1)}
+
+  def _log_pulse(self, pulse: str, nav: NavInputs, v_ego: float, left: bool) -> None:
+    """A turn desire's pulse: the maneuver's 'first', a 'keep_alive', or a 'restart' (a blinker latched again, or a start
+    after reset(), which pulses only as a keep-alive would). since_pulse is the time since the pulse before, of any maneuver."""
+    try:
+      cloudlog.event('nav_turn_pulse', pulse=pulse, side='left' if left else 'right', by='blinker' if self.turn_by_blinker else 'auto',
+                     **self._turn_fields(nav, v_ego))
+    except Exception:
+      pass
+    self.pulse_sent = self.frame
+
+  def _log_turns(self, carstate, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool) -> None:
+    """A turn the route still has whose last pulse just got NAV_TURN_MEMORY old, and a turn that reached its steering
+    point without ever pulsing, each logged once. Such a turn may still start at a crawl short of its point, as when the
+    driver signals at the stop line: its pulse's log then follows."""
+    try:
+      if (self.frame - self.pulse_sent == round(NAV_TURN_MEMORY / DT_MDL) and self.pulsed_maneuver == self.maneuver_id
+          and self.owns_turn_desire and not self.tracker.passed):
+        cloudlog.event('nav_turn_lapsed', holding=self.turning is not None, by='blinker' if self.turn_by_blinker else 'auto',
+                       lined_up=self.lined_up, standstill=bool(carstate.standstill), lateral_active=bool(lateral_active),
+                       **self._turn_fields(nav, v_ego))
+      if (pending and self.pulsed_maneuver != self.maneuver_id and self.skip_logged != self.maneuver_id
+          and self.tracker.distance <= NAV_TURN_STEER_DISTANCE):
+        self.skip_logged = self.maneuver_id
+        side = {None: 'none', True: 'left', False: 'right'}
+        cloudlog.event('nav_turn_skipped', blinker=side[blinker_side(carstate)], latched=side[self.route_blinker],
+                       auto=self.auto_enabled, far=self.far_enabled, called_off=self.called_off, auto_off=self.auto_off,
+                       slowing=self.slowing, lined_up=self.lined_up, lateral_active=bool(lateral_active),
+                       long_active=bool(nav.long_active), gap=round(self.gap, 2), **self._turn_fields(nav, v_ego))
+    except Exception:
+      pass
 
   def _auto_turn_allowed(self, carstate, nav: NavInputs, v_ego: float, left: bool) -> bool:
     side = 0 if left else 1
