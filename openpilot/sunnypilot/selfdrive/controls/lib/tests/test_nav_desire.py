@@ -141,7 +141,7 @@ def slowed_trigger_distance(v_ego):
 
 
 def closed_loop(target, start, v_set, seconds, inputs=auto_nav, carstate=None, lateral_active=True, navd_period=1., model_speed=None,
-                lane_change_prob=1.0, v0=None, accel_max=1., delay=0., gas=None, **kwargs):
+                lane_change_prob=1.0, v0=None, accel_max=1., delay=0., gas=None, observe=None, **kwargs):
   """Drive toward the maneuver from `start` meters at a set speed, the car slowing for the route turn's speed limit as
   plannerd does (the profile's deceleration and a correction toward it, at most NAV_TURN_MAX_DECEL, more braking only at
   its jerk limit from the planner's last output, through `delay` s of actuator delay and a 0.3 s lag) while openpilot
@@ -151,7 +151,7 @@ def closed_loop(target, start, v_set, seconds, inputs=auto_nav, carstate=None, l
   function of the distance, lateral_active whether steering is on, or a function of the distance, gas(distance, v) the
   driver's acceleration on the gas pedal, or None: openpilot does not control the speed meanwhile. The car starts at v0,
   or the set speed. Returns each frame's (output, distance, speed, speed limit): the turn direction of a controller, or
-  the desire of a DesireHelper."""
+  the desire of a DesireHelper, and with observe(controller), what it returns that frame."""
   c = target.nav_desire if isinstance(target, DesireHelper) else target
   frames, distance, v, a, a_plan = [], start, v_set if v0 is None else v0, 0., 0.
   message, sent = None, 0.
@@ -173,6 +173,8 @@ def closed_loop(target, start, v_set, seconds, inputs=auto_nav, carstate=None, l
     else:
       target.update(carstate_now, active, nav_now)
       frames.append((target.turn_direction, distance, v, c.speed_limit))
+    if observe is not None:
+      frames[-1] += (observe(c),)
     wanted = [float(np.clip(v_set - v, -0.5, accel_max))]
     if model_speed is not None:
       wanted.append(float(np.clip(model_speed(distance) - v, -2., accel_max)))
@@ -1807,6 +1809,24 @@ class TestAutoExits(OpenpilotTestCase):
     frames = approach(exit_controller(), 400., 25., 17., lanes=lanes, modifier='slight left', right_hand_traffic=False, exit_lanes=(True, False))
     assert keep_pulses(frames, log.Desire.keepLeft) and not keep_pulses(frames)
 
+  @parameterized.expand([
+    # (type, modifier, the route's lane's direction as navd gives it, whether the car keeps right by itself)
+    ('off ramp', 'slight right', 'slightRight', True),
+    ('fork', 'slight right', 'slightRight', True),
+    ('off ramp', 'right', 'right', False),
+    ('fork', 'sharp right', 'right', False),
+    ('fork', 'slight left', 'slightRight', False),  # gentle, but the route's branch is the other way
+  ])
+  def test_only_at_a_gentle_split(self, maneuver_type, modifier, direction, automatic):
+    # Nothing slows the car for an exit: at 60 mph a sharper one waits for the nudge, which still keeps right
+    v = 27.
+    lanes = (lane('straight'), lane('straight'), lane(direction, active_direction=direction))
+    frames = approach(exit_controller(), 400., v, 17., lanes=lanes, modifier=modifier, maneuver_type=maneuver_type)
+    assert bool(keep_pulses(frames)) == automatic and any(f[2] for f in frames) == automatic
+    c = exit_controller()
+    c.update(car(vEgo=v, **nudge()), True, exit_nav(100., lanes=lanes, modifier=modifier, maneuver_type=maneuver_type))
+    assert c.keep_desire == log.Desire.keepRight and not c.auto_exit
+
   def test_steering_left_calls_it_off(self):
     v = 25.
     def carstate(distance):
@@ -1869,6 +1889,72 @@ class TestAutoExits(OpenpilotTestCase):
     msg = messaging.new_message('modelDataV2SP')
     msg.modelDataV2SP.navExit = True
     assert msg.modelDataV2SP.navExit
+
+
+# Mapbox's maneuver types and banner modifiers, and navd's lane direction for each modifier
+MANEUVER_TYPES = ('turn', 'new name', 'depart', 'arrive', 'merge', 'on ramp', 'off ramp', 'fork', 'end of road', 'continue', 'roundabout',
+                  'rotary', 'roundabout turn', 'notification', 'exit roundabout', 'exit rotary')
+MODIFIERS = ('uturn', 'sharp right', 'right', 'slight right', 'straight', 'slight left', 'left', 'sharp left', '')
+LANE_DIRECTION = {'sharp left': 'left', 'left': 'left', 'slight left': 'slightLeft', 'straight': 'straight', 'slight right': 'slightRight',
+                  'right': 'right', 'sharp right': 'right'}
+# The maneuvers that are a route turn at an intersection; the left ones (across traffic, where traffic keeps right) that
+# start by themselves with automatic left turns, the others asking for the blinker; and those that get an automatic exit
+INTERSECTION_TURNS = {(kind, modifier) for kind in ('turn', 'on ramp', 'end of road', 'continue')
+                      for modifier in ('sharp right', 'right', 'left', 'sharp left')}
+AUTOMATIC_LEFT_TURNS = {('turn', 'left'), ('on ramp', 'left'), ('continue', 'left')}
+AUTOMATIC_EXITS = {('off ramp', 'slight right'), ('fork', 'slight right')}
+
+
+class TestManeuverCoverage(OpenpilotTestCase):
+  """What each of Mapbox's maneuver types gets with each modifier, where traffic keeps right, in a closed loop: a route turn
+  with the blinker, and by itself with automatic turns, automatic left turns included, each slowed for, and at 60 mph an
+  automatic exit with Taking Exit. Everything else, U-turns and roundabouts included, gets nothing from the route."""
+
+  @staticmethod
+  def drive(kind, modifier, setup):
+    """Drives up to the maneuver and past it with blinker turns ('blinker': signaling from 100 m out), automatic turns
+    ('automatic'), or at 60 mph with automatic turns and exits ('exit'), in the outermost lane on its side."""
+    left = 'left' in modifier or modifier == 'uturn'
+    outer = (left, not left)
+    c = controller(exits=setup == 'exit', auto=setup != 'blinker')
+    c.far_enabled, c.auto_exit_enabled = setup == 'automatic', setup == 'exit'
+    lanes = ()
+    if setup == 'exit' and modifier in LANE_DIRECTION:
+      route_lane = lane(LANE_DIRECTION[modifier], active_direction=LANE_DIRECTION[modifier])
+      lanes = (route_lane, lane('straight'), lane('straight')) if left else (lane('straight'), lane('straight'), route_lane)
+    signals = setup == 'blinker' and modifier not in ('straight', '')
+    start, v_set = (600., 27.) if setup == 'exit' else (200., 11.)
+    frames = closed_loop(c, start, v_set, 45., inputs=lambda distance: NavInputs(
+      maneuver(kind, modifier, distance, lanes), long_active=True, outer_lanes=outer, far_lanes=outer, exit_lanes=outer, speed_limit=15.6),
+      carstate=lambda d, v: car(vEgo=v, leftBlinker=signals and left and d <= 100., rightBlinker=signals and not left and d <= 100.),
+      observe=lambda c: (c.keep_desire, c.signal_prompt, c.turn_across, c.auto_exit))
+    keeps = [f[4][0] for f in frames]
+    return SimpleNamespace(turns=len(pulses(frames)), slowed=any(f[3] > 0. for f in frames), at_point=next(f[2] for f in frames if f[1] <= 0.),
+                           keeps=len([k for k, prev in zip(keeps, [log.Desire.none, *keeps[:-1]], strict=True) if k != log.Desire.none and k != prev]),
+                           prompt=any(f[4][1] for f in frames), across=any(f[4][2] for f in frames), taking_exit=any(f[4][3] for f in frames))
+
+  @parameterized.expand(itertools.product(MANEUVER_TYPES, MODIFIERS))
+  def test_maneuver(self, kind, modifier):
+    case = (kind, modifier)
+    turn = case in INTERSECTION_TURNS
+    left = modifier in ('left', 'sharp left')
+
+    # with the blinker: one turn command, slowed to turn speed by the corner
+    blinker = self.drive(kind, modifier, 'blinker')
+    assert (blinker.turns, blinker.slowed) == (int(turn), turn), case
+    assert abs(blinker.at_point - (NAV_TURN_SPEED if turn else 11.)) < 0.5, case
+
+    # by itself: right turns, and plain left turns, never at the end of a road; the other left turns ask for the blinker
+    automatic = turn and (not left or case in AUTOMATIC_LEFT_TURNS)
+    auto = self.drive(kind, modifier, 'automatic')
+    assert (auto.turns, auto.slowed, auto.across, auto.prompt) == (int(automatic), turn, automatic and left, turn and not automatic), case
+    assert abs(auto.at_point - (NAV_TURN_SPEED if turn else 11.)) < 0.5, case
+
+    # at 60 mph, an automatic exit only at a gentle split on the right, and a turn's slowdown
+    exit_ = case in AUTOMATIC_EXITS
+    highway = self.drive(kind, modifier, 'exit')
+    assert (bool(highway.keeps), highway.taking_exit, highway.slowed) == (exit_, exit_, turn), case
+    assert abs(highway.at_point - (NAV_TURN_SPEED if turn else 27.)) < 0.5, case
 
 
 class TestDesireHelperNavigation(OpenpilotTestCase):

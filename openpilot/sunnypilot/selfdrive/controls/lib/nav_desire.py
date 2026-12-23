@@ -211,12 +211,12 @@ NAV_KEEP_AMBIGUOUS_SPLIT_SCALE = 0.6
 NAV_KEEP_SMALL_SPLIT_MAX_OTHER_LANES = 2
 
 # Automatic exits (NavAutoExit): the keep desire toward an exit or fork on the near side goes out without the driver's nudge,
-# only from the outermost lane on that side, as the model sees it right then. On a highway the road edge lies beyond the
-# shoulder, so that lane is told by the car's own lane line on that side, surely seen, a sure road edge at most a shoulder
-# beyond it, and no lane line beyond that: from the lane beside, a whole lane lies between the line and the edge. The model
-# must have seen that for EXIT_LANE_TIME and EXIT_LANE_DISTANCE with no lane change and no car in that blind spot, and still
-# see it, but for EXIT_SEEN_TIME of misreading. A lane that joins or opens beside the car, a deceleration lane too, ends
-# that, so the exit then waits for the nudge.
+# only at a gentle split ('slight' toward that side), and only from the outermost lane on that side, as the model sees it
+# right then. On a highway the road edge lies beyond the shoulder, so that lane is told by the car's own lane line on that
+# side, surely seen, a sure road edge at most a shoulder beyond it, and no lane line beyond that: from the lane beside, a
+# whole lane lies between the line and the edge. The model must have seen that for EXIT_LANE_TIME and EXIT_LANE_DISTANCE
+# with no lane change and no car in that blind spot, and still see it, but for EXIT_SEEN_TIME of misreading. A lane that
+# joins or opens beside the car, a deceleration lane too, ends that, so the exit then waits for the nudge.
 EXIT_EDGE_MIN = 1.0  # m from the car's center; nearer, the edge would be under the car, a bad reading
 EXIT_EDGE_DISTANCE = 4.5  # m from the car's center, at most: half a lane and a shoulder
 EXIT_SHOULDER = 2.5  # m the edge may lie beyond the car's own lane line, at most
@@ -1329,16 +1329,20 @@ class NavDesireController:
     nudge = carstate.steeringPressed and (carstate.steeringTorque > 0 if left else carstate.steeringTorque < 0)
     away = carstate.steeringPressed and (carstate.steeringTorque < 0 if left else carstate.steeringTorque > 0)
     # Automatic exits: with no nudge, from the outermost lane on the near side only, while the model sees the car there,
-    # where the route's lane guidance has that lane take the split. Near the split (within the keep distance), either
-    # blinker, the gas or the car's own cruise control, driver monitoring warning, a car in that blind spot or the driver
-    # steering away from that side calls it off for this split, started or not. It starts only EXIT_START_LEAD or more before
-    # the split, on a frame reading the car in the outermost lane with few misreadings lately, and ends for this split once
-    # the misreadings pile up: no late pulse.
+    # where the route's lane guidance has that lane take the split, and only at a gentle split, one Mapbox calls slight
+    # toward that same side: nothing slows the car for an exit, so a sharper one, taken at highway speed, may be more than
+    # the car can follow, and the driver's nudge decides it.
+    # Near the split (within the keep distance), either blinker, the gas or the car's own cruise control, driver monitoring
+    # warning, a car in that blind spot or the driver steering away from that side calls it off for this split, started or
+    # not. It starts only EXIT_START_LEAD or more before the split, on a frame reading the car in the outermost lane with few
+    # misreadings lately, and ends for this split once the misreadings pile up: no late pulse.
     side = 0 if left else 1
     reading = nav.exit_lanes[side]
     if (opposite_blinker or away or carstate.leftBlinker or carstate.rightBlinker or not nav.long_active or nav.driver_alert or blindspot):
       self.exit_off_maneuver = self.maneuver_id
-    ready = bool(self.auto_exit_enabled and left != nav.right_hand_traffic and self.exit_confirmed[side] and far_turn_lane(lanes, left)
+    maneuver = self.tracker.maneuver
+    gentle = maneuver is not None and maneuver[1] == ('slightLeft' if left else 'slightRight')
+    ready = bool(self.auto_exit_enabled and gentle and left != nav.right_hand_traffic and self.exit_confirmed[side] and far_turn_lane(lanes, left)
                  and self.exit_off_maneuver != self.maneuver_id)
     started = self.exit_maneuver == self.maneuver_id
     if (not started and ready and reading and self.exit_misread[side] <= EXIT_START_MISREADS + 1e-6
