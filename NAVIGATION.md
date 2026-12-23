@@ -466,11 +466,12 @@ Its limits:
   count toward a reroute; a missed maneuver reroutes right away. Those rules count fixes, each once: navd updates once a
   second and reads a fix again when the next is late, as the phone's often is (`new_fix`, by service and `logMonoTime`),
   while the instruction still goes out at every update. A new destination gets its route at once; a reroute waits
-  10 s after the last request. Arrival latches within 25 m of the destination or the route's end, on the route's last road
-  step or past it; from then on there is no reroute, and once the car is more than 25 m from both, navigation ends: the
-  destination is removed, unless the driver set another one meanwhile. Where the receiver rates its course
-  (`bearingAccuracyDeg` above 0 and below 180), the first leaving fix and a split's turn-in must also exceed 2.5 times that
-  accuracy.
+  10 s after the last request. A reply without a route navd can read (no `routes`, or a route without legs) leaves no
+  route, as a failed request does, and is asked for again after those 10 s. Arrival latches within 25 m of the destination
+  or the route's end, on the route's last road step or past it; from then on there is no reroute, and once the car is more
+  than 25 m from both, navigation ends: the destination is removed, unless the driver set another one meanwhile. Where the
+  receiver rates its course (`bearingAccuracyDeg` above 0 and below 180), the first leaving fix and a split's turn-in must
+  also exceed 2.5 times that accuracy.
 - `openpilot/sunnypilot/navd/navweb.py`: the destination page (process `navweb`), with no authentication: it relies on a
   private Wi-Fi network. It answers only connections that arrive at 127.0.0.1 or at `wlan0`'s current IPv4 address, so
   never over the cellular link (a machine without `wlan0` answers on every address). At most 12 connections at a time,

@@ -321,12 +321,16 @@ class Drive:
         s += speed
     return records
 
-  def fixes(self, fixes, accuracy=0., reads=1):
+  def fixes(self, fixes, accuracy=0., reads=1, reply=None):
     """Feeds fixes of (x, y, bearing, speed), once a second, a stop or a turnaround too, each reporting a course accuracy,
-    and each read on `reads` updates, as navd reads a fix again when the next is late. Per fix, as its last update left it:
-    whether the instruction was valid, and how many routes navd asked for so far."""
+    and each read on `reads` updates, as navd reads a fix again when the next is late. Mapbox answers a route request with
+    `reply`, by default an empty list of routes. Per fix, as its last update left it: whether the instruction was valid,
+    and how many routes navd asked for so far."""
     records = []
-    with patch('requests.get', return_value=MagicMock(status_code=200)) as get:
+    response = MagicMock(status_code=200)
+    if reply is not None:
+      response.json.return_value = reply
+    with patch('requests.get', return_value=response) as get:
       for x, y, bearing, speed in fixes:
         self.sm.fix(x, y, bearing, speed, accuracy=accuracy)
         for _ in range(reads):
@@ -857,3 +861,18 @@ class TestDestinationChange(OpenpilotTestCase):
     # a failed request is tried again once the hold ends, not every second
     records = drive.fixes([(0., 120. + 10. * i, 0., 10.) for i in range(RECOMPUTE_HOLD)])
     assert [r['requests'] for r in records] == [0] * (RECOMPUTE_HOLD - 1) + [1]
+
+  def test_reply_without_a_route(self):
+    # Mapbox's 200 for a place it can't route to, with no routes in it, or a route without legs, as navd can't read: the
+    # old route's turns must not go on toward the new destination. No route, and navd asks again once the hold ends.
+    for reply, error in (({'code': 'NoRoute', 'message': 'No route found'}, 'KeyError'), ({'routes': [{'legs': []}]}, 'IndexError')):
+      drive = Drive(ROUTE, (0., 100.))
+      assert drive.fixes([(0., 100., 0., 10.)])[0]['valid']
+      drive.values['NavDestination'] = {'longitude': degrees(-300.), 'latitude': degrees(100.)}
+      with patch('openpilot.selfdrive.navigation.navd.cloudlog') as log:
+        records = drive.fixes([(0., 110. + 10. * i, 0., 10.) for i in range(RECOMPUTE_HOLD + 1)], reply=reply)
+      assert drive.engine.route is None and not any(r['valid'] for r in records), error
+      assert [r['requests'] for r in records] == [1] * RECOMPUTE_HOLD + [2], error
+      # the error's type is logged, never the URL or its token
+      logged = repr(log.mock_calls)
+      assert error in repr(log.error.call_args_list) and 'device-token' not in logged and 'directions' not in logged, error

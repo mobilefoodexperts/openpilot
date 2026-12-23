@@ -332,6 +332,12 @@ class RouteEngine:
       # requests exceptions contain the URL, and with it the access token; keep it out of logs
       cloudlog.error(f"failed to get route: {type(e).__name__}")
       self.clear_route()
+    except (KeyError, IndexError, TypeError, ValueError) as e:
+      # A reply without a route in it, as for a place Mapbox can't route to: the destination is already the new one, so the
+      # old route's turns would go on toward it. No route instead, and navd asks again after its hold. Only the error's
+      # type is logged, never the reply.
+      cloudlog.error(f"failed to read route: {type(e).__name__}")
+      self.clear_route()
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
