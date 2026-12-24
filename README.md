@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/sunnypilot/sunnypilot"><img alt="based on sunnypilot" src="https://img.shields.io/badge/based%20on-sunnypilot-ffb347?style=flat-square"></a>
-  <img alt="sunnypilot master Nov 25 2026" src="https://img.shields.io/badge/sunnypilot-Nov%2025%202026-ffb347?style=flat-square">
+  <img alt="sunnypilot master Dec 14 2026" src="https://img.shields.io/badge/sunnypilot-Dec%2014%202026-ffb347?style=flat-square">
   <img alt="driving models v25, chestnut v28" src="https://img.shields.io/badge/models-v25%20%C2%B7%20chestnut%20v28-3cf0a8?style=flat-square">
   <img alt="comma 3X and comma 4" src="https://img.shields.io/badge/device-comma%203X%20%C2%B7%20comma%204-5b6cff?style=flat-square">
   <img alt="status experimental" src="https://img.shields.io/badge/status-experimental-c4643a?style=flat-square">
