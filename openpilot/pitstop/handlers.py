@@ -1069,6 +1069,9 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.json_response({"status": "checking"})
 
   async def handle_system_reboot(self, request):
+    # PitStop has no login: nobody on the same Wi-Fi may stop the steering while the car is on
+    if not self.params.get_bool("IsOffroad"):
+      raise web.HTTPConflict(text="Can't reboot while the car is on: openpilot would stop steering. Turn the car off first.")
     self.params.put_bool("DoReboot", True)
     logger.info("[SYSTEM] clean reboot requested via PitStop")
     return web.json_response({"status": "rebooting"})
