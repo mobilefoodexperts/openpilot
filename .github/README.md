@@ -37,7 +37,7 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - **Steering:** it takes the wheel more softly and gives it back on a firm or steady push. This follows the Cooperative Steering setting.
 - **Cruise stalk:** switches cruise and steering, and its dial sets the follow distance.
 - **Set speed can follow the speed limit** (optional).
-- **Blind spots** are read from the parking sensors.
+- **Blind spots on the Model S with HW1** are read from the parking sensors. The Model X and the newer cars have no blind-spot reading: always look before a lane change.
 - **The car's own Autopark** is let through.
 - **Auto Height** for air suspension (optional).
 - **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. It has no password, so use it on your own Wi-Fi or the comma's hotspot.
@@ -47,6 +47,7 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - A radar that goes quiet gives an error instead of repeating old positions.
 - The ignition signal is tracked separately on each of the car's networks.
 - PitStop can't reboot the comma while the car is on.
+- Cars without a blind-spot reading no longer count as having one.
 
 **Fixed from our earlier builds:** open doors were not detected in `sunnypilot-nov-2026` and in `sunnypilot-dec-2026` before Dec 27. Don't use the November build.
 

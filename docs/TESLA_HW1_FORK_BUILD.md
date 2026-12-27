@@ -10,10 +10,11 @@ To update: push their new commits as `sync/p6-<commit>` in both repos, `git merg
 
 What we add:
 - opendbc: brake rule same as the panda, a CAN error when the Bosch radar goes quiet, one GTW_status ignition counter per bus, and tests.
+- opendbc `has_bsm`: only the Model S HW1 claims blind-spot monitoring. Theirs reads the parking sensors on that car only (`BSM_CARS`) but claims it for every Tesla.
 - PitStop refuses a reboot while the car is on (theirs asks for a confirmation).
 - `.gitmodules` points opendbc to `mobilefoodexperts/opendbc`.
 
-Dropped because theirs replaces it: our PitStop launcher and venv sync (they bundle aiohttp), the offroad-only block on every PitStop change (theirs gates settings one by one and refuses CAN sends while the car is on), "no blind-spot sensors" (theirs reads the parking sensors).
+Dropped because theirs replaces it: our PitStop launcher and venv sync (they bundle aiohttp), the offroad-only block on every PitStop change (theirs gates settings one by one and refuses CAN sends while the car is on).
 
 On Dec 27 2026 `sunnypilot-dec-2026` was moved to this build. The old one is kept as `archive/sunnypilot-dec-2026-before-dec27`.
 
@@ -125,7 +126,7 @@ Nothing on community.sunnypilot.ai covers HW1/AP1 S/X; these are the general les
 
 - `updated.py` `sync_venv()` builds a **relocatable** `.venv` in the staging dir (a default uv venv hard-codes its path and breaks when the update is moved into place) and never fails an update: if uv is missing or the sync fails it removes `.venv`, and `launch_chffrplus.sh` uses AGNOS's `/usr/local/venv` like upstream. On a fresh install there is no `.venv`, so PitStop (needs `aiohttp`) may not start until the first update.
 - PitStop runs on port 8082 (copyparty owns 8080; :80 still redirects to PitStop), creates `/data/pitstop` itself, and starts through `pitstop/launcher.py`, which idles instead of crash-looping if PitStop can't start. It refuses every change (settings, backup restore, reboot, CAN send) unless `IsOffroad` is set, because it has no login and anyone on the same Wi-Fi can reach it.
-- Legacy Model S/X (HW1-3) report **no blind-spot sensors** (`has_bsm` in opendbc's `sunnypilot/car/interfaces.py`): `update_legacy` never fills blind-spot data, so BSM-gated lane-change features stay off.
+- Legacy Model S/X other than the Model S HW1 report **no blind-spot sensors** (`has_bsm` in opendbc's `sunnypilot/car/interfaces.py`): `update_legacy` never fills blind-spot data, so BSM-gated lane-change features stay off.
 - To confirm on the car: `safety/ignition.h` treats any `0x201` frame on bus 0/2 as ignition on (from the original fork). If HW1 sends 0x201 while parked, the comma would never go offroad (no updates, 12 V drain).
 - PitStop only sends CAN messages while the car is off (`selfdrive/controls/lib/can_api/handler.py`), so it can never compete with `card` for `sendcan` while driving.
 - The fork's static model `.pkl` self-heal and `chestnut_link.py` were removed in Nov 2026: sunnypilot removed model chunking (#38941), and they would have made every update fail.
