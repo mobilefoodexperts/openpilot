@@ -37,7 +37,7 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - **Steering:** it takes the wheel more softly and gives it back on a firm or steady push. This follows the Cooperative Steering setting.
 - **Cruise stalk:** switches cruise and steering, and its dial sets the follow distance.
 - **Set speed can follow the speed limit** (optional).
-- **Blind spots on the Model S with HW1** are read from the parking sensors. The Model X and the newer cars have no blind-spot reading: always look before a lane change.
+- **Blind spots on the Model S with HW1** are read from the parking sensors. We added the Model X with HW1, not yet checked against real traffic. The newer cars have no blind-spot reading. Always look before a lane change.
 - **The car's own Autopark** is let through.
 - **Auto Height** for air suspension (optional).
 - **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. It has no password, so use it on your own Wi-Fi or the comma's hotspot.
