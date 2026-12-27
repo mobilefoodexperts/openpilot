@@ -15,7 +15,9 @@ What we add:
 
 Dropped because theirs replaces it: our PitStop launcher and venv sync (they bundle aiohttp), the offroad-only block on every PitStop change (theirs gates settings one by one and refuses CAN sends while the car is on), "no blind-spot sensors" (theirs reads the parking sensors).
 
-**Door bug in our older builds:** the Nov 25 change to lowercase `"open"` was wrong. The DBC parser upper-cases value names, so `sunnypilot-nov-2026` and `sunnypilot-dec-2026` never detect an open door. This build does.
+On Dec 27 2026 `sunnypilot-dec-2026` was moved to this build. The old one is kept as `archive/sunnypilot-dec-2026-before-dec27`.
+
+**Door bug in our older builds:** the Nov 25 change to lowercase `"open"` was wrong. The DBC parser upper-cases value names, so `sunnypilot-nov-2026` and the old `sunnypilot-dec-2026` never detect an open door. This build does.
 
 ## Where things live
 
