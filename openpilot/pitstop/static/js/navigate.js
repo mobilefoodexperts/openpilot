@@ -770,6 +770,17 @@ function nvRenderTeslaBox() {
     const regions = (t.regions || ['global']).map(r => `<option value="${escHtml(r)}"${r === t.region ? ' selected' : ''}>${r === 'china' ? 'China' : 'Everywhere else'}</option>`).join('');
     box.innerHTML = `<p class="nv-muted nv-small">Link your Tesla account to send places to the car and to follow the destination set on its screen.
         The sign in stays on the comma.</p>
+      <p class="nv-small"><b>With Tessie</b> (tessie.com, a paid service with a free trial that Tesla has approved)</p>
+      <ol class="nv-steps nv-small">
+        <li>Make a Tessie account. You sign in to Tesla on Tesla's own page there.</li>
+        <li>Open <a class="nv-link" href="https://dash.tessie.com/settings/api" target="_blank" rel="noopener">Tessie's developer settings</a> and
+          choose <b>Generate Access Token</b>.</li>
+        <li>Paste it here. It is like a key to the car: never show it to anyone. PitStop only reads the address with it.</li>
+      </ol>
+      <input type="password" id="nv-tessie-token" class="nv-input" placeholder="Tessie token" autocomplete="off" spellcheck="false">
+      <button class="nv-btn nv-btn-big nv-btn-primary" onclick="nvTessieToken()">Link with Tessie</button>
+      <details class="nv-advanced">
+        <summary>Older ways. Tesla closed them in 2026</summary>
       <ol class="nv-steps nv-small">
         <li>Make a Tesla refresh token with a token app: <a class="nv-link" href="https://apps.apple.com/us/app/auth-app-for-tesla/id1552058613" target="_blank" rel="noopener">Auth App for Tesla</a> (iPhone),
           <a class="nv-link" href="https://play.google.com/store/apps/details?id=net.leveugle.teslatokens" target="_blank" rel="noopener">Tesla Tokens</a> (Android)
@@ -795,6 +806,7 @@ function nvRenderTeslaBox() {
           <input type="url" id="nv-login-url" class="nv-input" placeholder="https://auth.tesla.com/void/callback?code=…" autocomplete="off" spellcheck="false">
           <button class="nv-btn nv-btn-primary" onclick="nvTeslaFinish()">Finish linking</button>
         </div>
+      </details>
       </details>`;
     return;
   }
@@ -809,7 +821,7 @@ function nvRenderTeslaBox() {
     <div id="nv-car-list"></div>
     <label class="nv-toggle"><input type="checkbox" ${t.auto_follow ? 'checked' : ''} onchange="nvTeslaSetting('auto_follow', this.checked)">
       <span><b>Follow the car's destination</b><span class="nv-muted nv-small">While driving, a destination set on the car's screen is used here,
-        with the car's own route. Checked every 30 s (60 s on a metered hotspot); the car is never woken for it.</span></span></label>
+        with the car's own route. Checked every 10 s at the start of a drive, then every 30 s; the car is never woken for it.</span></span></label>
     <label class="nv-toggle"><input type="checkbox" ${t.also_send ? 'checked' : ''} ${t.send_supported ? '' : 'disabled'} onchange="nvTeslaSetting('also_send', this.checked)">
       <span><b>Also send places to the car</b><span class="nv-muted nv-small">A place picked here goes to the car's screen too.</span></span></label>
     <div class="nv-action-row">
@@ -844,6 +856,14 @@ async function nvTeslaFinish() {
   if (!r.ok) { toast(r.data.error || 'The sign in failed', 'error'); return; }
   NV.loginOpen = false;
   toast('Tesla account linked', 'success');
+  nvLinked(r.data);
+}
+
+async function nvTessieToken() {
+  const token = document.getElementById('nv-tessie-token').value.trim();
+  const r = await nvCall('/api/tesla/link', 'POST', { action: 'tessie', token });
+  if (!r.ok) { toast(r.data.error || 'That token did not work', 'error'); return; }
+  toast('Linked through Tessie', 'success');
   nvLinked(r.data);
 }
 

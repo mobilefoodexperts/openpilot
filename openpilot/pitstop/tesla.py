@@ -69,7 +69,8 @@ class TeslaMixin(PitStopBase):
     data = self._tesla_store.load()
     vehicle = data.get("vehicle")
     return {
-      "linked": bool(data.get("refresh_token")),
+      "linked": bool(data.get("refresh_token") or data.get("tessie_token")),
+      "through": "tessie" if data.get("tessie_token") else "tesla",
       "region": data.get("region", "global"),
       "regions": list(REGIONS),
       "vehicle": vehicle,
@@ -130,6 +131,11 @@ class TeslaMixin(PitStopBase):
         if len(token) < 20:
           raise TeslaError("That does not look like a refresh token")
         await loop.run_in_executor(None, self._tesla.import_refresh_token, region, token)
+      elif action == "tessie":
+        token = str(body.get("token") or "").strip()
+        if len(token) < 16 or any(c.isspace() for c in token):
+          raise TeslaError("That does not look like a Tessie token")
+        await loop.run_in_executor(None, self._tesla.link_tessie, token)
       elif action == "select":
         cars = await loop.run_in_executor(None, self._tesla.products)
         chosen = next((c for c in cars if str(c["id"]) == str(body.get("vehicle_id"))), None)
@@ -143,7 +149,7 @@ class TeslaMixin(PitStopBase):
         self._tesla_wake.set()
         return web.json_response({"success": 1, **self._tesla_status()})
       else:
-        raise web.HTTPBadRequest(text="action must be start, finish, token, select or settings")
+        raise web.HTTPBadRequest(text="action must be start, finish, token, tessie, select or settings")
 
       # signed in: list the cars, pick the only one
       cars = await loop.run_in_executor(None, self._tesla.products)
@@ -484,7 +490,7 @@ class TeslaMixin(PitStopBase):
           follow["since"] = time.monotonic()
         follow["onroad"] = True
         data = self._tesla_store.load()
-        if not data.get("refresh_token") or not data.get("vehicle"):
+        if not (data.get("refresh_token") or data.get("tessie_token")) or not data.get("vehicle"):
           continue
         self._tesla_answer_route_request(data["vehicle"]["id"])
         if not data.get("auto_follow", True):
