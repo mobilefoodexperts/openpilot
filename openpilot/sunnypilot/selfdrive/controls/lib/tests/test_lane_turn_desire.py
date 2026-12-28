@@ -1,4 +1,5 @@
 from openpilot.cereal import log, custom
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
@@ -89,6 +90,27 @@ def set_lane_turn_params():
   params.put("LaneTurnValue", 20.0)
 
 
+class TestTurnSpeed(OpenpilotTestCase):
+  @parameterized.expand([(20., 20., True), (20., 20.8, True), (20., 21.2, False), (19., 19.8, True), (12., 12.8, True), (12., 13.2, False),
+                         (30., 20.8, True), (30., 21.2, False)])  # never above 20, whatever the setting says
+  def test_turns_at_the_set_speed(self, setting, mph, turns):
+    params = Params()
+    params.put_bool("LaneTurnDesire", True, block=True)
+    params.put("LaneTurnValue", setting, block=True)
+    dh = DesireHelper()
+    v = mph * CV.MPH_TO_MS
+    dh.update(DummyCarState(vEgo=v), True, 1.)
+    dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGELESS
+    for _ in range(10):
+      dh.update(DummyCarState(vEgo=v, rightBlinker=True), True, 1.)
+    assert (dh.desire == log.Desire.turnRight) == turns
+    if turns:  # the same blinker never also starts a lane change
+      assert dh.lane_change_state == LaneChangeState.off
+
+  def test_default_is_20(self):
+    assert Params().get_default_value("LaneTurnValue") == 20.
+
+
 class TestDesireHelperIntegration(OpenpilotTestCase):
   @parameterized.expand([
     # Lane turn desire overrides lane change desire
@@ -97,12 +119,12 @@ class TestDesireHelperIntegration(OpenpilotTestCase):
     (DummyCarState(vEgo=7, leftBlinker=False, rightBlinker=True, leftBlindspot=False, rightBlindspot=False), True, 1.0,
      log.Desire.turnRight),
     # Lane change desire only (no turn desires)
-    (DummyCarState(vEgo=9, leftBlinker=True, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
+    (DummyCarState(vEgo=10, leftBlinker=True, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
                    steeringPressed=True, steeringTorque=1), True, 1.0, log.Desire.laneChangeLeft),
-    (DummyCarState(vEgo=9, leftBlinker=False, rightBlinker=True, leftBlindspot=False, rightBlindspot=False,
+    (DummyCarState(vEgo=10, leftBlinker=False, rightBlinker=True, leftBlindspot=False, rightBlindspot=False,
                    steeringPressed=True, steeringTorque=-1), True, 1.0, log.Desire.laneChangeRight),
     # No desire (inactive)
-    (DummyCarState(vEgo=9, leftBlinker=False, rightBlinker=False), False, 1.0, log.Desire.none),
+    (DummyCarState(vEgo=10, leftBlinker=False, rightBlinker=False), False, 1.0, log.Desire.none),
     (DummyCarState(vEgo=4, leftBlinker=False, rightBlinker=False), True, 1.0, log.Desire.none),  # No blinkers? no desire!
   ], names=["carstate", "lateral_active", "lane_change_prob", "expected_desire"])
   def test_desire_helper_integration(self, carstate, lateral_active, lane_change_prob, expected_desire, set_lane_turn_params):
