@@ -34,3 +34,8 @@ Always look yourself: the sensors reach about 10 ft and do not see fast cars com
 
 - **GPS:** without a fresh GPS fix, the map no longer slows the car for a curve or keeps an old speed limit. The age check compared two different clocks, so it never expired. From Nitrotito.
 - **Stops:** below 2 mph a braking plan never turns into throttle, so the car no longer creeps toward a stopped car. From EVPilot. Needs alpha longitudinal.
+
+## See how the turns went
+
+- **Drive report** (`100.100.0.1/report`): each signaled turn, made or not, the speed in the corner and why it wasn't made. Kept on the comma only. It says what happened, not whose mistake it was, and a blinker for pulling over counts as a turn not made.
+- **Tesla view** (`100.100.0.1/tesla`): the next turn on your route with its distance, and what to do or what the car does: signal now, slowing, turning, or too late. It is a web page on the car's big screen and sends nothing to the car. The display behind the wheel has no message for it.

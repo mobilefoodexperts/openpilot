@@ -17,6 +17,8 @@
   .both { background: #1f9d55; } .steering { background: #4a9cff; } .cruise { background: #ffb02e; }
   .key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 5px 0 12px; } .key i:first-child { margin-left: 0; }
   table { width: 100%; border-collapse: collapse; } td, th { padding: 9px 6px; border-bottom: 1px solid #2a313a; text-align: left; vertical-align: top; font-size: 16px; }
+  #versions { overflow-x: auto; }
+  @media (max-width: 520px) { td, th { padding: 8px 3px; font-size: 14px; } }
 </style>
 </head>
 <body><main>
@@ -50,12 +52,17 @@ function table(rows) {
   return t;
 }
 
+const TURN = { made: 'Made it', driver: 'You finished it', missed: "Didn't turn" };
+const made = turns => `${turns.filter(e => e.result === 'made').length} of ${turns.length}`;
+
 function drive(d) {
+  const turns = d.turns || [];  // drives saved before 0.1.31 have none
   const box = el('details'), s = el('summary');
   s.append(el('b', d.started ? new Date(d.started * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Time unknown'),
     el('span', `${Math.round(d.minutes)} min, ${dist(d.meters)}, top speed ${speed(d.top_speed)}, version ${d.version || 'unknown'}`, 'note'), bar(d),
     el('span', `Steering ${pct(d, 'both') + pct(d, 'steering')}% of the moving time, cruise ${pct(d, 'both') + pct(d, 'cruise')}%`, 'note'));
   box.append(s);
+  if (turns.length) box.append(el('h3', `Turns made: ${made(turns)}`), table(turns.map(e => [clock(e.t), e.side === 'left' ? 'Left' : 'Right', TURN[e.result], speed(e.v), e.why])));
   if (d.takeovers.length) box.append(el('h3', 'Asked you to take over', 'warn'), table(d.takeovers.map(e => [clock(e.t), e.why, speed(e.v)])));
   if (d.refused.length) box.append(el('h3', 'Would not start'), table(d.refused.map(e => [clock(e.t), e.why, speed(e.v)])));
   box.append(el('h3', 'What ended it'), d.ended.length ? table(d.ended.map(e => [clock(e.t), KIND[e.kind], e.why, speed(e.v)])) : el('p', 'Nothing: it was never ended while moving.', 'note'));
@@ -65,12 +72,12 @@ function drive(d) {
 function versions(drives) {
   const by = new Map();
   for (const d of drives) {
-    const v = by.get(d.version) || { n: 0, moving: 0, meters: 0, both: 0, cruise: 0, steering: 0, takeovers: 0 };
+    const v = by.get(d.version) || { n: 0, moving: 0, meters: 0, both: 0, cruise: 0, steering: 0, takeovers: 0, turns: [] };
     v.n++; for (const k of ['moving', 'meters', 'both', 'cruise', 'steering']) v[k] += d[k];
-    v.takeovers += d.takeovers.length; by.set(d.version, v);
+    v.takeovers += d.takeovers.length; v.turns.push(...(d.turns || [])); by.set(d.version, v);
   }
-  const head = el('tr'); for (const x of ['Version', 'Drives', 'Distance', 'Steering', 'Cruise', 'Take over']) head.append(el('th', x));
-  const t = table([...by].map(([name, v]) => [name || 'unknown', v.n, dist(v.meters), pct(v, 'both') + pct(v, 'steering') + '%', pct(v, 'both') + pct(v, 'cruise') + '%', v.takeovers]));
+  const head = el('tr'); for (const x of ['Version', 'Drives', 'Distance', 'Steering', 'Cruise', 'Turns', 'Take over']) head.append(el('th', x));
+  const t = table([...by].map(([name, v]) => [name || 'unknown', v.n, dist(v.meters), pct(v, 'both') + pct(v, 'steering') + '%', pct(v, 'both') + pct(v, 'cruise') + '%', v.turns.length ? made(v.turns) : '-', v.takeovers]));
   t.prepend(head); $('versions').append(el('h2', 'By version'), t);
 }
 
