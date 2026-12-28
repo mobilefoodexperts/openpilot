@@ -15,6 +15,8 @@ navigation page) and **PitStop**.
 
 This build also supports the RiView app for phones and tablets, see [RIVIEW.md](RIVIEW.md).
 
+On a phone: Settings > Developer > drive view on your phone (comma four) shows a QR code with the address.
+
 Why the hotspot: the Tesla's browser won't open home-network addresses such as `192.168.x.x`. The comma's hotspot uses `100.100.0.1`, which is
 not one of those, and PitStop answers the car's online check so it stays connected (`openpilot/pitstop/fathership.py`). While its hotspot
 is on, the comma is not on your home Wi-Fi.

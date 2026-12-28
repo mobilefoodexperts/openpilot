@@ -6,7 +6,8 @@ When a build changes, raise the number in `openpilot/sunnypilot/common/TESLA_VER
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.9 | Dec 28, 2026 | `tesla-route-turns` | 0.1.8 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
+| 0.1.10 | Dec 28, 2026 | `tesla-route-turns` | 0.1.9 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
+| 0.1.9 | Dec 28, 2026 | `tesla-maps` | 0.1.8 plus a QR code on the comma four that opens the drive view on a phone | No |
 | 0.1.8 | Dec 28, 2026 | `tesla-maps` | Everything so far: 0.1.7 plus Lane Guard, Set Speed Assist and the closer gap (all off by default), set speed always on the comma's screen, and maps around you | No |
 | 0.1.7 | Dec 28, 2026 | `tesla-screen` | **Install this one first.** 0.1.4 with smoother video (up to 20 pictures a second) and a clear message for why it won't start. Without the driving features of 0.1.5 and the maps of 0.1.6, which come back once this one drives well | No |
 | 0.1.6 | Dec 28, 2026 | `tesla-maps` | 0.1.5 plus your set speed always on the comma's screen, and offline maps for just the area around you | No |
