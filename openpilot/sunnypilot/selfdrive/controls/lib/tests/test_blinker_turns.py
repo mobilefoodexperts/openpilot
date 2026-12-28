@@ -199,9 +199,64 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
   def test_lets_go_as_the_wheel_unwinds(self, side, desire, held):
     dh = helper(slowdown=True)
     run(dh, 1., side)
-    for angle, limited in ((200., True), (320., True), (200., True), (140., True), (120., False), (60., False)):
-      run(dh, .3, side, angle=angle)
+    for angle, seconds, limited in ((200., .3, True), (320., 1.2, True), (200., .3, True), (140., .3, True), (120., .3, False), (60., .3, False)):
+      run(dh, seconds, side, angle=angle)
       assert (dh.turn_speed_limit[0] > 0.) == limited, angle
+
+  @parameterized.expand(SIDES)
+  def test_lining_up_while_it_waits_is_not_the_turn(self, side, desire, held):
+    dh = helper(slowdown=True)
+    run(dh, 1., side)
+    run(dh, 1., side, v=1., angle=160.)  # creeping, then easing the wheel back for a gap
+    for angle in (60., 320.):
+      run(dh, .5, side, v=1., angle=angle)
+      assert dh.turn_speed_limit[0] > 0.
+
+  @staticmethod
+  def corner(s, v, a, direction=TurnDirection.none, held=TurnDirection.none, radius=8.9, start=0., limit=6.7):
+    """One planner frame with a left corner in the plan, start m ahead."""
+    msg, model = messaging.new_message('modelDataV2SP').modelDataV2SP, messaging.new_message('modelV2').modelV2
+    msg.navTurnSpeed = msg.navTurnSpeedFinal = limit
+    msg.laneTurnDirection, msg.turnHeld = direction, held
+    model.orientationRate.t, model.velocity.x = [.25 * n for n in range(33)], [v] * 33
+    model.orientationRate.z = [-v / radius if radius and start <= .25 * n * v < start + 14. else 0. for n in range(33)]
+    sm = type('SM', (dict,), {'seen': {'modelDataV2SP': True, 'modelV2': True}, 'recv_time': {'modelDataV2SP': time.monotonic()}})
+    s.update(sm(modelDataV2SP=msg, modelV2=model), True, False, v, a, SimpleNamespace(add=lambda e: None))
+    return s.a_target
+
+  def test_something_beside_the_car_does_not_drop_the_braking(self):
+    s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
+    for _ in range(20):
+      a = self.corner(s, 8., a, TurnDirection.turnLeft, start=14.)
+    braking = a
+    for _ in range(8):  # held 0.4 s
+      a = self.corner(s, 8., a, held=TurnDirection.turnLeft, start=14.)
+      assert a <= braking + .1 < -1.
+    # and held from the start
+    s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
+    for _ in range(20):
+      a = self.corner(s, 8., a, held=TurnDirection.turnLeft, start=14.)
+    assert a < -1.
+
+  def test_route_turn_never_speeds_up_in_the_corner(self):
+    """A route turn's command ends at its maneuver point, in the corner; its speed limit goes on for 20 m."""
+    s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
+    for _ in range(40):
+      a = self.corner(s, 4.7, a, TurnDirection.turnLeft)
+    for _ in range(40):
+      a = self.corner(s, 4.7, a)
+      assert a < .3
+    for _ in range(40):  # the plan straightens
+      a = self.corner(s, 4.7, a, radius=None)
+    assert a > .9
+    self.corner(s, 4.7, a, limit=0.)
+    assert s.corner == s.corner_side == 0.  # nothing left for the next turn
+
+  def test_a_corner_far_ahead_does_not_slow_it_yet(self):
+    s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
+    for _ in range(20):
+      a = self.corner(s, 6.7, a, TurnDirection.turnLeft, start=24.)
+    assert a > -.2
 
   def test_a_little_too_fast_in_the_corner_brakes_gently(self):
     s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))

@@ -261,7 +261,7 @@ class DesireHelper:
     side = None
     if not route:
       side = held if self.lane_turn_direction == TurnDirection.none else self.lane_turn_direction == TurnDirection.turnLeft
-    self.blinker_turn_speed.update(side, signaled, self.turn_started, carstate)
+    self.blinker_turn_speed.update(side, signaled, self.turn_started, self.turn_heading, carstate)
 
   @property
   def turn_speed_limit(self) -> tuple[float, float]:

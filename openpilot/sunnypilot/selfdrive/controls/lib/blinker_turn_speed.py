@@ -9,12 +9,15 @@ holds it until the car comes out of the turn.
 Off by default, and only while openpilot controls the speed. The gas ends it for that turn, and so does switching the blinker off.
 It never makes the car go faster, and it never slows a car that is above turning speed: up there the blinker is a lane change.
 """
+import math
+
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_DECEL, NAV_TURN_FAR_SPEED
 
 STRAIGHT_ANGLE = 30.  # deg of steering wheel, below this after the turn started, the car is through it
-UNWIND_FRACTION = 0.4  # or below this much of the turn's largest angle: it is coming out, where a driver speeds up
+UNWIND_FRACTION = 0.4  # or below this much of the turn's largest angle: it is coming out, where a driver speeds up...
+UNWIND_HEADING = math.radians(45.)  # ...once it turned this far: a car lining up while it waits also moves the wheel back
 
 
 class BlinkerTurnSpeed:
@@ -33,9 +36,9 @@ class BlinkerTurnSpeed:
       self.enabled = self.params.get_bool("TurnSlowdown")
     self.param_read_counter += 1
 
-  def update(self, side: bool | None, signaled: bool | None, turn_started: bool, carstate) -> None:
+  def update(self, side: bool | None, signaled: bool | None, turn_started: bool, turn_heading: float, carstate) -> None:
     """side: the side (left) of the turn command out now, or held for something beside the car, None without one.
-    signaled: the blinker's side (left)."""
+    signaled: the blinker's side (left). turn_heading: rad turned toward it, roughly."""
     self.update_params()
     if signaled is None or signaled != self.side:
       self.side, self.done, self.limit, self.final = None, False, 0., 0.
@@ -43,7 +46,8 @@ class BlinkerTurnSpeed:
       self.side = side
     angle = abs(carstate.steeringAngleDeg)
     self.peak_angle = max(self.peak_angle, angle) if turn_started else 0.
-    through = turn_started and angle < max(STRAIGHT_ANGLE, UNWIND_FRACTION * self.peak_angle)
+    unwound = UNWIND_FRACTION * self.peak_angle if turn_heading > UNWIND_HEADING else 0.
+    through = turn_started and angle < max(STRAIGHT_ANGLE, unwound)
     self.done |= self.side is not None and (through or carstate.gasPressed)
     if not self.enabled or side is None or self.side is None or self.done:
       self.limit = self.final = 0.

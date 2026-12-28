@@ -65,6 +65,7 @@ class NavTurnSpeedController:
     self.active = False  # a route turn limits the speed
     self.alerted = False
     self.corner = 0.  # 1/m, the planned corner, low-passed
+    self.corner_side = 0.  # its side (+ right), kept until the limit ends
     self.free_time = math.inf  # s the limit has let the car speed up, or been off
 
   @staticmethod
@@ -77,24 +78,34 @@ class NavTurnSpeedController:
     limit = float(sm['modelDataV2SP'].navTurnSpeed)
     return limit if math.isfinite(limit) and limit > 0. else 0.
 
-  def update_corner(self, sm, limit: float, turn_speed: float, v_ego: float) -> tuple[float, float]:
-    """(turn_speed, or less where the corner the model plans is too tight for it, m/s^2 of braking it takes to be that slow there)."""
+  def update_corner(self, sm, limit: float, turn_speed: float, v_ego: float) -> tuple[float, float, float]:
+    """(turn_speed, or less where the corner the model plans is too tight for it, m/s the car may still have here to slow gently to
+    that, m/s^2 of braking it takes to be that slow there)."""
     k = distance = 0.
-    if limit > 0. and sm.seen.get('modelV2', False):
-      k, distance = planned_corner(sm['modelV2'], turn_sign(sm['modelDataV2SP'].laneTurnDirection))
-    self.corner = 0. if limit <= 0. else self.corner + DT_MDL / (CORNER_TAU + DT_MDL) * (k - self.corner)
+    if limit <= 0.:
+      self.corner = self.corner_side = 0.
+    elif sm.seen.get('modelV2', False):
+      # The turn command also pauses with the turn still ahead (something beside the car) and ends at a route turn's maneuver point,
+      # in the middle of the corner. The corner stays the same one, so its side is kept: its plan opens up by itself after it.
+      model_sp = sm['modelDataV2SP']
+      self.corner_side = turn_sign(model_sp.laneTurnDirection) or turn_sign(model_sp.turnHeld) or self.corner_side
+      k, distance = planned_corner(sm['modelV2'], self.corner_side)
+    if limit > 0.:
+      self.corner += DT_MDL / (CORNER_TAU + DT_MDL) * (k - self.corner)
     speed = min(turn_speed, max(math.sqrt(CORNER_LAT_ACCEL / max(self.corner, 1e-4)), NAV_TURN_SPEED))
+    room = max(distance - v_ego * CORNER_RESPONSE, 0.)
+    allowed = math.sqrt(speed ** 2 + 2. * NAV_TURN_DECEL * distance)
     if k <= 0. or v_ego <= speed:
-      return speed, 0.
-    room = max(distance - v_ego * CORNER_RESPONSE, CORNER_MIN_ROOM)
-    return speed, min((v_ego ** 2 - speed ** 2) / (2. * room), CORNER_MAX_DECEL)
+      return speed, allowed, 0.
+    return speed, allowed, min((v_ego ** 2 - speed ** 2) / (2. * max(room, CORNER_MIN_ROOM)), CORNER_MAX_DECEL)
 
   def update(self, sm, long_enabled: bool, long_override: bool, v_ego: float, a_prev: float, events_sp) -> None:
     limit = self.published_limit(sm)
     turn_speed = (float(sm['modelDataV2SP'].navTurnSpeedFinal) if limit > 0. else 0.) or NAV_TURN_SPEED
-    corner_speed, corner_decel = self.update_corner(sm, limit, turn_speed, v_ego)
+    corner_speed, corner_allowed, corner_decel = self.update_corner(sm, limit, turn_speed, v_ego)
+    slowing = limit > turn_speed + 1e-3 or corner_speed + 1e-3 < corner_allowed < limit  # the limit is still coming down
     if corner_speed < turn_speed:
-      limit = min(limit, corner_speed)
+      limit = min(limit, corner_allowed)
       turn_speed = corner_speed
     engaged = self.CP.openpilotLongitudinalControl and long_enabled and not long_override
     self.v_target = limit if engaged and limit > 0. else V_CRUISE_UNSET
@@ -103,7 +114,7 @@ class NavTurnSpeedController:
     if self.active:
       # follow the profile: its own deceleration plus a correction toward it. Only more braking is jerk limited, from the
       # planner's last output, so harder braking the planner had for something else never lingers here.
-      profile_decel = NAV_TURN_DECEL if self.v_target > turn_speed + 1e-3 else 0.
+      profile_decel = NAV_TURN_DECEL if slowing else 0.
       a_desired = float(np.clip(self.v_target - v_ego - profile_decel, -NAV_TURN_MAX_DECEL, ACCEL_MAX))
       jerk = NAV_TURN_JERK
       if corner_decel > max(-a_desired, NAV_TURN_DECEL):
