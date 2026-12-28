@@ -506,3 +506,61 @@ class TestWithTheOtherRouteTurns(OpenpilotTestCase):
       turn = RouteTurn(FakeNav(50.))
       turn.read_params()
       assert turn.route_elsewhere is other
+
+  def two_turns(self, gap, first, second, wait, lag, mph=30.):
+    """Two turns `gap` m apart. The lever goes back 8 m past the first, the driver signals again `wait` s later."""
+    params = Params()
+    params.put_bool("LaneTurnDesire", True, block=True)
+    params.put("LaneTurnValue", 20.0, block=True)
+    params.put_bool("RouteTurns", True, block=True)
+    params.put("AutoLaneChangeTimer", AutoLaneChangeMode.NUDGELESS, block=True)
+    helper = DesireHelper()
+    source = FakeNav(200., lag)
+    helper.route_turn.sm = source
+    x, v, a, t, off, desires, speeds = 0., mph * MPH, 0., 0., None, [], []
+    update = helper.route_turn.update
+    helper.route_turn.update = lambda left, right, v, _, gas=False: update(left, right, v, t, gas)
+    while x < 200. + gap + 5. and t < 90.:
+      source.updated = {"navInstruction": source.frame % 20 == 0, "roadAheadSP": False}
+      seen = x - lag * v  # navd is behind, and moves on 10 m past a turn
+      source.message = nav(200. - seen, modifier=first) if seen < 210. else nav(200. + gap - seen, modifier=second)
+      source.update = lambda _: None
+      source.frame += 1
+      if off is None and x > 208.:
+        off = t
+      side = first if 120. < x and off is None else second if off is not None and t - off >= wait else None
+      CS = SimpleNamespace(vEgo=v, leftBlinker=side == "left", rightBlinker=side == "right", leftBlindspot=False, rightBlindspot=False,
+                           steeringPressed=False, steeringTorque=0, brakePressed=False, gasPressed=False, standstill=False,
+                           steeringAngleDeg=0., cruiseState=SimpleNamespace(enabled=True, speed=mph * MPH))
+      helper.update(CS, True, 1.0)
+      a = get_cruise_accel(min(mph * MPH, helper.route_turn.speed(v)), v, a, a, DT_MDL,
+                           a_min=-helper.route_turn.decel_max() if helper.route_turn.speed(v) < v else A_CRUISE_MIN)
+      v = max(v + a * DT_MDL, 0.)
+      x += v * DT_MDL
+      t += DT_MDL
+      if x > 200. + gap - 15.:
+        desires.append(helper.desire)
+        speeds.append(v / MPH)
+    return desires, max(speeds)
+
+  def test_new_blinker_in_the_crossing_is_not_for_the_same_turn(self):
+    car = Car(1, route=(60., "turn", "left"), v=6.)
+    car.run((60. - car.driven) / 6., left=True)
+    car.run(1.)  # 6 m past the middle, the lever is back
+    turn = car.run(3., left=True)  # again to the left, navd still at the same turn
+    assert not turn.active
+    car.route = (car.driven + 50., "turn", "left")
+    assert car.run(.2, left=True).active
+
+  def test_two_turns_close_together(self):
+    wanted = {"left": log.Desire.turnLeft, "right": log.Desire.turnRight}
+    bad = []
+    for gap in (50., 60., 80., 100.):
+      for first, second in (("left", "left"), ("left", "right"), ("right", "left"), ("right", "right")):
+        for wait in (.2, .5, 1.5):
+          for lag in (0., 1.):
+            desires, speed = self.two_turns(gap, first, second, wait, lag)
+            # the command is repeated: one frame off now and then
+            if not set(desires) <= {wanted[second], log.Desire.none} or desires.count(wanted[second]) < .9 * len(desires) or speed > 18.8:
+              bad.append((gap, first, second, wait, lag, round(speed, 1)))
+    assert not bad, f"{len(bad)} of 96: {bad}"

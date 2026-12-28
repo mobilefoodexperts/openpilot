@@ -124,6 +124,7 @@ class RouteTurn:
     self.map_turn = False
     self.lane_ok = False  # in the lane that turns to that side
     self.may_slow = False
+    self.for_next = False  # it came on in the crossing of the turn before
     # slowing for it
     self.direction = NONE
     self.distance = math.inf
@@ -198,6 +199,7 @@ class RouteTurn:
       self.blinker = blinker
       self.hold = self.map_turn = False
       self.may_slow = blinker != NONE
+      self.for_next = blinker != NONE and self.direction != NONE and self.distance < AFTER_TURN
 
     if self.elsewhere:
       # a slowdown for a street on the map that is already under way finishes: a route that comes up in the middle of a turn must not
@@ -244,13 +246,13 @@ class RouteTurn:
 
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
     if self.direction == NONE and self.may_slow and self.lane_ok and blinker != NONE:
-      if nav_turn:
-        self.direction, self.distance, self.from_map = blinker, self.nav_distance, False
+      if nav_turn and not (self.for_next and self.nav_distance < IN_CROSSING):  # navd can still be at the turn before
+        self.direction, self.distance, self.from_map, self.for_next = blinker, self.nav_distance, False, False
       elif self.map_turn and road_ok and v_ego < (SINGLE_SPEED_MAX if no_lane else MULTI_SPEED_MAX):
         needed = max(v_ego ** 2 - self.turn_speed ** 2, 0.) / (2 * MAP_DECEL)
         street = next((d for d in self.streets[blinker] if d > needed), math.inf)
         if street < (WINDOW if no_lane else MULTI_WINDOW):
-          self.direction, self.distance, self.from_map, self.street_t = blinker, street, True, t
+          self.direction, self.distance, self.from_map, self.street_t, self.for_next = blinker, street, True, t, False
 
     # through the crossing without a blinker, or with the route already at the next maneuver
     if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed and not self.elsewhere:
@@ -260,7 +262,7 @@ class RouteTurn:
     if self.direction == NONE:
       return
     if self.distance < -AFTER_TURN:
-      self.may_slow = False  # not the next street too: that takes a new blinker
+      self.may_slow = self.for_next  # not the next street too: that takes a new blinker
       self._stop_slowing()
       return
     if self.from_map:
