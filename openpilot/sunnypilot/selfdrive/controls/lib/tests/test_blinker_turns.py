@@ -81,8 +81,8 @@ class TestBesideTheCar(OpenpilotTestCase):
 
   def test_route_turn_the_same_way(self):
     dh = helper(blinker_turns=False, route_turns=True)
-    assert set(run(dh, .5, 'right', beside=True, nav=RIGHT_ROUTE)) == {Desire.none} and dh.turn_held == TurnDirection.turnRight
-    assert Desire.turnRight in run(dh, .5, 'right', beside=True, push=1.5, nav=RIGHT_ROUTE)
+    assert set(run(dh, .5, 'right', v=4.5, beside=True, nav=RIGHT_ROUTE)) == {Desire.none} and dh.turn_held == TurnDirection.turnRight
+    assert Desire.turnRight in run(dh, .5, 'right', v=4.5, beside=True, push=1.5, nav=RIGHT_ROUTE)
 
   def test_nothing_said_without_a_turn(self):
     dh = helper()
@@ -236,8 +236,8 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     # and held from the start
     s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
     for _ in range(20):
-      a = self.corner(s, 8., a, held=TurnDirection.turnLeft, start=14.)
-    assert a < -1.
+      a = self.corner(s, 6.7, a, held=TurnDirection.turnLeft)
+    assert a < -.5  # at the turn speed, so only the corner slows it
 
   def test_route_turn_never_speeds_up_in_the_corner(self):
     """A route turn's command ends at its maneuver point, in the corner; its speed limit goes on for 20 m."""
@@ -250,8 +250,11 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     for _ in range(40):  # the plan straightens
       a = self.corner(s, 4.7, a, radius=None)
     assert a > .9
+    for _ in range(40):  # and a later bend to the same side is not this turn, with the next turn's limit already there
+      a = self.corner(s, 6.7, a, radius=12.)
+      assert a > -.1
     self.corner(s, 4.7, a, limit=0.)
-    assert s.corner == s.corner_side == 0.  # nothing left for the next turn
+    assert s.corner == s.corner_side == 0.
 
   def test_a_gentle_bend_never_brakes_hard(self):
     """Above a 12 mph turn speed with the road bending a little, as coming out of a right turn."""
@@ -266,7 +269,7 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
       a = self.corner(s, 6.7, a, TurnDirection.turnLeft, start=24.)
     assert a > -.2
 
-  def test_a_little_too_fast_in_the_corner_brakes_gently(self):
+  def test_a_little_too_late_in_the_corner_brakes_gently(self):
     s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))
     msg, model = messaging.new_message('modelDataV2SP').modelDataV2SP, messaging.new_message('modelV2').modelV2
     msg.navTurnSpeed = msg.navTurnSpeedFinal = 6.7
@@ -313,7 +316,7 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     assert dh.blinker_turn_speed.limit == 0. and dh.turn_speed_limit == (dh.nav_desire.speed_limit, dh.nav_desire.limit_turn_speed)
 
 
-class TestTooFastForARouteTurn(OpenpilotTestCase):
+class TestTooLateForARouteTurn(OpenpilotTestCase):
   @staticmethod
   def approach(mph, side='right', signal_at=60., turn_at=0., beside=False):
     """At a steady speed toward the route's right turn, 120 m ahead. The distances the alert showed at, and the turn commands."""
@@ -322,7 +325,7 @@ class TestTooFastForARouteTurn(OpenpilotTestCase):
       nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d, distanceRemaining=500. + d, lanes=[]),
                       long_active=True)
       out = run(dh, DT_MDL, side if d < signal_at else None, v=v, nav=nav, beside=beside)
-      shown += [d] * dh.nav_desire.too_fast
+      shown += [d] * dh.nav_desire.too_late
       turned += [d] * (out[0] == Desire.turnRight)
       d -= v * DT_MDL
     return shown, turned
@@ -339,10 +342,68 @@ class TestTooFastForARouteTurn(OpenpilotTestCase):
     assert not self.approach(30., side='left')[0]
     assert not self.approach(30., beside=True)[0]  # something beside the car has its own alert
 
+  @staticmethod
+  def at(dh, d, seconds, v, side='right', **kwargs):
+    """At v toward the route's right turn, from d m before it. The distance after, and whether it was reported and slowed each frame."""
+    late, limits = [], []
+    for _ in range(round(seconds / DT_MDL)):
+      nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d, distanceRemaining=500. + d, lanes=[]),
+                      long_active=not kwargs.get('gas', False), accel=kwargs.get('accel', 0.))
+      cs = SimpleNamespace(vEgo=v, standstill=False, steeringAngleDeg=0., leftBlinker=side == 'left', rightBlinker=side == 'right',
+                           leftBlindspot=False, rightBlindspot=False, steeringPressed=False, steeringTorque=0., brakePressed=False,
+                           gasPressed=kwargs.get('gas', False), cruiseState=SimpleNamespace(enabled=True, speed=20.))
+      dh.update(cs, True, 1., nav=nav)
+      late.append(dh.nav_desire.too_late)
+      limits.append(dh.turn_speed_limit[0])
+      d -= v * DT_MDL
+    return d, late, limits
+
+  def test_lets_go_of_the_brakes(self):
+    # 40 mph, signaled 45 m before: no way to make it, so it never brakes on through the intersection
+    dh = helper(route_turns=True)
+    self.at(dh, 80., 1.5, 17.9, side=None)
+    _, late, limits = self.at(dh, 45., 3.5, 17.9)
+    assert late[6] and not any(limits[6:])
+
+  def test_said_once_and_for_a_while(self):
+    dh = helper(route_turns=True)
+    self.at(dh, 80., .5, 17.9, side=None)
+    d, late, _ = self.at(dh, 70., .5, 17.9)
+    assert late[-1]
+    d, late, _ = self.at(dh, d, .1, 17.9, side=None)  # blinker off
+    assert not any(late)
+    _, late, _ = self.at(dh, d, .8, 17.9)  # and on again, at the same turn
+    assert not any(late)
+    dh = helper(route_turns=True)
+    d, _, _ = self.at(dh, 9., .5, 1.6, side=None)
+    _, late, _ = self.at(dh, d, 4.5, 1.6)  # 5 s to go past it
+    assert any(late) and not late[-1] and 2.9 < sum(late) * DT_MDL < 3.1
+
+  def test_in_reach_again_slows_again(self):
+    # too fast for it, then the driver brakes: the turn is on again
+    dh = helper(route_turns=True)
+    d, _, _ = self.at(dh, 50., .5, 12., side=None)
+    d, late, limits = self.at(dh, d, .5, 12.)
+    assert late[-1] and limits[-1] == 0.
+    _, _, limits = self.at(dh, d, .5, 5.)
+    assert limits[-1] > 0.
+
+  def test_not_said_for_a_turn_called_off_or_a_stop(self):
+    dh = helper(route_turns=True)
+    self.at(dh, 90., .5, 17.9)
+    d, _, _ = self.at(dh, 80., .5, 17.9, gas=True)  # the gas calls the slowdown off
+    _, late, _ = self.at(dh, d, 2., 17.9)
+    assert not any(late)
+    for accel, said in ((-1.5, False), (0., True)):  # stopping at the line it may still turn from there; slow, but past the last point
+      dh = helper(route_turns=True)
+      d, _, _ = self.at(dh, 11., .5, 4., side=None)
+      _, late, _ = self.at(dh, d, .5, 4., accel=accel)
+      assert late[-1] == said
+
   def test_text(self):
     from openpilot.sunnypilot.selfdrive.selfdrived.events import ET, EVENTS_SP, EventNameSP
-    alert = EVENTS_SP[EventNameSP.navTurnTooFast][ET.WARNING]
-    assert (alert.alert_text_1, alert.alert_text_2) == ("Too Fast for This Turn", "The Car Goes Straight")
+    alert = EVENTS_SP[EventNameSP.navTurnTooLate][ET.WARNING]
+    assert (alert.alert_text_1, alert.alert_text_2) == ("Too Late for This Turn", "The Car Goes Straight")
 
   def test_signaled_late_brakes_harder(self):
     s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))

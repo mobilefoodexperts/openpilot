@@ -421,8 +421,8 @@ class SelfdriveD:
     # a signaled turn that waits: something is beside the car, the driver looks and nudges the wheel
     if self.sm['modelDataV2SP'].turnHeld != TurnDirection.none:
       self.events_sp.add(custom.OnroadEventSP.EventName.turnHeld)
-    elif self.sm['modelDataV2SP'].navTurnTooFast:
-      self.events_sp.add(custom.OnroadEventSP.EventName.navTurnTooFast)
+    elif self.sm['modelDataV2SP'].navTurnTooLate:
+      self.events_sp.add(custom.OnroadEventSP.EventName.navTurnTooLate)
     if nav_turn_across == NavTurnAcross.signal:
       self.events_sp.add(custom.OnroadEventSP.EventName.navTurnSignal)
     # the route's own keep toward an exit or fork, which no blinker announces

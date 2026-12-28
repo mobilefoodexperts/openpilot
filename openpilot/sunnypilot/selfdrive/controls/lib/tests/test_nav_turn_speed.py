@@ -26,7 +26,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_HOLD, NAV_TURN_MARGIN, NAV_TURN_SPEED, NavDesireController, \
   NavInputs, turn_speed_limit
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NAV_TURN_ALERT_DECEL, NAV_TURN_ALERT_RESET, NAV_TURN_JERK, \
-  NAV_TURN_MAX_DECEL, CORNER_JERK, CORNER_MAX_DECEL, LATE_EXCESS_BP, NavTurnSpeedController
+  NAV_TURN_MAX_DECEL, LATE_EXCESS_BP, LATE_JERK, LATE_MAX_DECEL, NavTurnSpeedController
 
 EventNameSP = custom.OnroadEventSP.EventName
 LongitudinalPlanSourceSP = custom.LongitudinalPlanSP.LongitudinalPlanSource
@@ -147,7 +147,7 @@ class TestNavTurnSpeed(OpenpilotTestCase):
   def test_more_braking_is_jerk_limited_and_capped(self):
     c = controller()
     # behind the profile it brakes up to its cap, and far behind, signaled late, up to the harder one
-    for behind, jerk, cap in ((LATE_EXCESS_BP[0], NAV_TURN_JERK, NAV_TURN_MAX_DECEL), (10., CORNER_JERK, CORNER_MAX_DECEL)):
+    for behind, jerk, cap in ((LATE_EXCESS_BP[0], NAV_TURN_JERK, NAV_TURN_MAX_DECEL), (10., LATE_JERK, LATE_MAX_DECEL)):
       step(c, submaster(10.), 10. + behind)
       assert math.isclose(c.a_target, -jerk * DT_MDL)  # eases in from the planner's last output
       a = 0.
@@ -252,8 +252,8 @@ class TestNavTurnPlanner(OpenpilotTestCase):
   def test_late_turn_brakes_at_most_the_cap(self):
     p = plant(speed=15.)
     accels = [p.step(v_cruise=20., nav_turn_speed=NAV_TURN_SPEED)['acceleration'] for _ in range(round(10. / DT_MDL))]
-    assert math.isclose(accels[0], -CORNER_JERK * DT_MDL)  # eases in from the planner's last output
-    assert math.isclose(min(accels), -CORNER_MAX_DECEL, abs_tol=1e-3)
+    assert math.isclose(accels[0], -LATE_JERK * DT_MDL)  # eases in from the planner's last output
+    assert math.isclose(min(accels), -LATE_MAX_DECEL, abs_tol=1e-3)
     assert abs(p.speed - NAV_TURN_SPEED) < 0.2
 
   def test_disengaged(self):

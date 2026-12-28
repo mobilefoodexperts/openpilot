@@ -861,8 +861,8 @@ class TestLateStarts(OpenpilotTestCase):
     after = drive_limits(c, 410., 29.1, 400. / 29.1, inputs=route, carstate=car_state(vEgo=29.1, rightBlinker=True), **lanes)
     assert all((limit > 0.) == outer_lanes[1] for limit, _ in signaled) and c.called_off and c.route_turn_signal
     assert all(limit == 0. for limit, _ in gas + after) and after[-1][1] < 15.
-    again = drive_limits(c, 10., 4.5, 0.2, inputs=route, carstate=car_state(vEgo=4.5), **lanes)
-    again += drive_limits(c, 9., 4.5, 0.5, inputs=route, carstate=car_state(vEgo=4.5, rightBlinker=True), **lanes)
+    again = drive_limits(c, 15., 4.5, 0.2, inputs=route, carstate=car_state(vEgo=4.5), **lanes)
+    again += drive_limits(c, 14., 4.5, 0.5, inputs=route, carstate=car_state(vEgo=4.5, rightBlinker=True), **lanes)
     assert again[-1][0] > 0. and not c.called_off  # off and on again: signaled for it, so it brings the slowdown back
 
   def test_far_lane_change_blinker_keeps_a_call_off(self):

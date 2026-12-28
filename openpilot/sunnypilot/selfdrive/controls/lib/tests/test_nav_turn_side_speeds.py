@@ -58,6 +58,7 @@ class TestSideSpeeds(OpenpilotTestCase):
                                      ('left', False, NAV_TURN_NEAR_SPEED), ('sharpRight', True, NAV_TURN_SPEED), ('sharpLeft', True, NAV_TURN_SPEED)]:
       assert route_turn_speed(('turn', direction), rht) == expected
     assert route_turn_speed(None, True) == NAV_TURN_SPEED
+    assert 14. < NAV_TURN_NEAR_SPEED / MPH < 16. and 14. < NAV_TURN_FAR_SPEED / MPH < 16.  # a tight corner lowers it, not the side
 
   def test_corners_fit_the_lateral_cap(self):
     # the tightest path at turn speed: a wide corner to either side, and a tight sharp one. Tighter ones: test_blinker_turns.py
