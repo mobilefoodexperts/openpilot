@@ -8,10 +8,12 @@ import time
 from dataclasses import dataclass, field
 
 import openpilot.cereal.messaging as messaging
+from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 
 from .mapd_tiles import LINKS, Road, TileStore, bearing, meters
+from .stop_points import LIGHT, STOP, SWITCH, StopStore, stops_ahead
 
 LOOK_AHEAD = 200.  # m
 SNAP_M = 20.  # the car must be this close to a road
@@ -63,6 +65,9 @@ class RoadAheadFinder:
     self.on: Road | None = None
     self.roads: list[Road] = []
     self.nodes: dict[tuple, list] = {}
+    self.path: list = []  # [(place, m from the car)] of the road ahead
+    self.crossings: list[float] = []  # m to the crossings on it
+    self.minor: dict[float, bool] = {}  # at which of them our road is the smaller one
 
   def _load(self, here) -> None:
     if self.center is not None and meters(here, self.center) < RELOAD_M:
@@ -126,6 +131,7 @@ class RoadAheadFinder:
     self._load(here)
     snap = self._snap(here, heading)
     self.on = snap[0] if snap else None
+    self.path, self.crossings, self.minor = [], [], {}
     if snap is None:
       return None
     road, i, way, gone = snap
@@ -133,7 +139,9 @@ class RoadAheadFinder:
     left: list[float] = []
     right: list[float] = []
     came = bearing(road.points[i - way], road.points[i]) if 0 <= i - way < len(road.points) else heading
+    self.path.append((here, 0.))
     for _ in range(MAX_NODES):
+      self.path.append((road.points[i], gone))
       if gone > LOOK_AHEAD:
         break
       arms = []
@@ -147,6 +155,10 @@ class RoadAheadFinder:
       onward = [a for a in arms if a[0] <= STRAIGHT]
       if not onward and len(arms) < 2:
         break  # a sharp bend with nothing else there is the road itself, not a crossing
+      others = [r for size, _, r, _, _ in arms if size > STRAIGHT and r.cls not in LINKS and r is not road]
+      if others:
+        self.crossings.append(gone)
+        self.minor[gone] = road.cls > min(r.cls for r in others)
       for size, off, r, _k, _w in arms:
         side = left if off < 0 else right
         if STRAIGHT < size < TURN_MAX and r.cls not in LINKS and (not side or gone - side[-1] > SAME_CROSSING_M):
@@ -166,11 +178,15 @@ def main():
   rk = Ratekeeper(5.0, print_delay_threshold=None)
   sm = messaging.SubMaster(["gpsLocation", "gpsLocationExternal"])
   pm = messaging.PubMaster(["roadAheadSP"])
-  finder = RoadAheadFinder(TileStore(cache_tiles=4))
-  retry_at = 0.
+  finder, stops = RoadAheadFinder(TileStore(cache_tiles=4)), StopStore()
+  warn, frame = False, 0
+  params, retry_at = Params(), 0.
   while True:
     sm.update(0)
     msg = messaging.new_message("roadAheadSP", valid=False)
+    if frame % 50 == 0:
+      warn = params.get_bool(SWITCH)
+    frame += 1
     # only a new fix: an old one sent again would hold the distances still while the car drives on
     source = next((s for s in ("gpsLocationExternal", "gpsLocation") if sm.updated[s] and sm.valid[s] and sm[s].hasFix), None)
     gps = sm[source] if source else None
@@ -190,6 +206,9 @@ def main():
         msg.roadAheadSP.oneWay = road.one_way
         msg.roadAheadSP.left = road.left[:3]
         msg.roadAheadSP.right = road.right[:3]
+        if warn:
+          ahead = stops_ahead(finder.path, finder.crossings, stops.near((gps.latitude, gps.longitude)), finder.minor)
+          msg.roadAheadSP.stopSign, msg.roadAheadSP.trafficLight = ahead.get(STOP, 0.), ahead.get(LIGHT, 0.)
     pm.send("roadAheadSP", msg)
     rk.keep_time()
 

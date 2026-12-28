@@ -230,6 +230,22 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
   },
 
+  EventNameSP.stopSignAhead: {
+    ET.WARNING: Alert(
+      "Stop Sign Ahead",
+      "You Brake",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .5),
+  },
+
+  EventNameSP.trafficLightAhead: {
+    ET.WARNING: Alert(
+      "Traffic Light Ahead",
+      "Look. You Brake If It's Red",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, .5),
+  },
+
   EventNameSP.turnWaiting: {
     ET.WARNING: Alert(
       "Waiting to Turn",
