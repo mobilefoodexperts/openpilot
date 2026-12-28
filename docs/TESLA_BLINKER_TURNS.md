@@ -1,15 +1,21 @@
 # Blinker turns
 
-With **blinker turns** on (Settings > Driving), your blinker tells the driving model to turn that way at the corner, below 19 mph. sunnypilot calls it Lane Turn Desire. It is off by default: without it, the blinker only changes lanes and the model guesses at corners. **The changes below are not driven yet: they have only passed software tests.**
+With **blinker turns** on (Settings > Driving), your blinker tells the driving model to turn that way at the corner, at 20 mph or below. sunnypilot calls it Lane Turn Desire. It is off by default: without it, the blinker only changes lanes and the model guesses at corners. **The changes below are not driven yet: they have only passed software tests.**
 
 ## If the car doesn't take the turn
 
 1. Is **blinker turns** on?
-2. Are you below 19 mph? It does not slow down for the corner by itself. [Route turns](TESLA_ROUTE_TURNS.md) does.
+2. Are you at 20 mph or below when you signal? Above that the blinker is a lane change. 20 is still too fast for a normal corner: turn on **slow for turns (alpha)**, or slow to 12 to 15 mph yourself.
 3. Are your hands light? A steady push on the wheel (1.5 Nm for 0.6 s) gives you the wheel back, also in a turn.
 4. Does it say **Something on Your Right** (or Left)? Look, then nudge the wheel toward the turn.
 5. Is **Pause Lateral Control with Blinker** off? It switches the steering off when you signal.
-6. Does it start the turn but go too wide or give up? Try **stronger turns (alpha)**.
+6. Does the steering switch off when you brake? Set **Steering Mode on Brake Pedal** to **Remain Active**, in PitStop under Settings > Steering. Only your foot on the pedal counts, not regen or the car's own braking.
+7. Does it start the turn but go too wide or give up? Try **stronger turns (alpha)**.
+
+## What changed in 0.1.13
+
+- **Turns work at 20 mph**, so also with cruise set to 20. The limit was below 19, which a car holding 20 never reached. At those speeds the same blinker no longer starts a lane change.
+- **Slow for turns (alpha), off by default.** Once you signal at 20 mph or below, the car slows gently to about 15 mph for a left turn and 12 for a right one, and speeds back up after it. It does not know where the corner is, so signal when you are close to it. Needs alpha longitudinal. The gas or blinker off ends it.
 
 ## What changed in 0.1.12
 

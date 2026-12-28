@@ -12,7 +12,7 @@ With a route set, the car slows for the next turn and makes it, after you confir
 ## Use it
 
 - Signal about 8 seconds before the turn, from the lane you will turn from, and keep the blinker on. On roads faster than about 45 mph, signal about 15 seconds before.
-- **Slowing for Route Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
+- **Slowing for Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
 - Before **Turning** shows, blinker off calls it off. After that, steer or brake.
 - Too late or too fast, and it skips the turn and goes straight.
 

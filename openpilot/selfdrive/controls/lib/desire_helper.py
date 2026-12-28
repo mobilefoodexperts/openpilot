@@ -5,6 +5,7 @@ from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
+from openpilot.sunnypilot.selfdrive.controls.lib.blinker_turn_speed import BlinkerTurnSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NavDesireController, blinker_side
 from openpilot.sunnypilot.selfdrive.controls.lib.turn_blind_spot import ClearedBlindSpots, TurnBlindSpot
@@ -56,6 +57,7 @@ class DesireHelper:
     # the turn desire held, route's or lane turn's, also on the frame turn_repulse drops it to pulse it again
     self.turn_desire = log.Desire.none
     self.turn_blind_spot = TurnBlindSpot()
+    self.blinker_turn_speed = BlinkerTurnSpeed()
     self.turn_held = TurnDirection.none  # a turn waiting for the driver to look at what is beside the car
     # the blind spot sensors don't work, so nothing seen does not mean clear: automatic lane changes need a nudge
     self.blind_spot_unavailable = False
@@ -75,7 +77,7 @@ class DesireHelper:
     self.nav_desire.update_params()
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
-    below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
+    below_lane_change_speed = v_ego < self.lane_turn_controller.lane_change_speed_min
 
     # only count steering presses that start after engaging
     self.steering_pressed = lateral_active and carstate.steeringPressed and (self.steering_pressed or not self.prev_steering_pressed)
@@ -250,7 +252,23 @@ class DesireHelper:
       elif self.lane_change_state == LaneChangeState.off:
         self.desire = self.nav_desire.keep_desire
 
+    self.update_turn_speed(carstate, signaled, held if lateral_active else None, nav.right_hand_traffic if nav is not None else True)
     self.alc.update_state()
+
+  def update_turn_speed(self, carstate, signaled: bool | None, held: bool | None, right_hand_traffic: bool) -> None:
+    """The slowdown for a signaled turn without a route: a route's turn has its own."""
+    route = self.nav_desire.owns_turn_desire or self.route_blinker_side is not None or self.nav_desire.speed_limit > 0.
+    side = None
+    if not route:
+      side = held if self.lane_turn_direction == TurnDirection.none else self.lane_turn_direction == TurnDirection.turnLeft
+    self.blinker_turn_speed.update(side, signaled, self.turn_started, carstate, right_hand_traffic)
+
+  @property
+  def turn_speed_limit(self) -> tuple[float, float]:
+    """(m/s a turn limits the speed to now, m/s it comes down to), 0 without one: the route's turn, else the blinker's."""
+    if self.nav_desire.speed_limit > 0.:
+      return self.nav_desire.speed_limit, self.nav_desire.limit_turn_speed
+    return self.blinker_turn_speed.limit, self.blinker_turn_speed.final
 
   def update_turn_cooldown(self) -> None:
     """A blinker back on right after a finished turn gets no turn of its own, for as long as it stays on."""

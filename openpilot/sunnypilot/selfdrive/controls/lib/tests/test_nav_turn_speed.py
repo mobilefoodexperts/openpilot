@@ -284,4 +284,4 @@ class TestNavTurnWiring(OpenpilotTestCase):
       assert updates and all(call.args and getattr(call.args[-1], 'id', None) in route_inputs for call in updates), modeld
       limits = [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
                 for target in node.targets if isinstance(target, ast.Attribute) and target.attr == 'navTurnSpeed']
-      assert limits and all(ast.unparse(value) == 'DH.nav_desire.speed_limit' for value in limits), modeld
+      assert limits and all(ast.unparse(value) == 'DH.turn_speed_limit[0]' for value in limits), modeld

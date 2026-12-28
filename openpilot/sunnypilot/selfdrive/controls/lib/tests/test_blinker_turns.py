@@ -1,8 +1,10 @@
 """Turns the driver signals for: what is beside the car, sensors that fail, and one turn command per turn."""
+import time
 from types import SimpleNamespace
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom, log
+from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.realtime import DT_MDL
@@ -10,6 +12,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import TURN_COOLDOWN, DesireHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NavInputs
+from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
 import itertools
 
 Desire, TurnDirection, LaneChangeState = log.Desire, custom.ModelDataV2SP.TurnDirection, log.LaneChangeState
@@ -17,11 +20,12 @@ RIGHT_ROUTE = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuve
                         long_active=True)
 
 
-def helper(blinker_turns=True, route_turns=False, lane_change=AutoLaneChangeMode.NUDGE):
+def helper(blinker_turns=True, route_turns=False, lane_change=AutoLaneChangeMode.NUDGE, slowdown=False):
   params = Params()
   params.put_bool('LaneTurnDesire', blinker_turns, block=True)
   params.put_bool('NavTurnDesire', route_turns, block=True)
-  params.put('LaneTurnValue', 19., block=True)
+  params.put('LaneTurnValue', 20., block=True)
+  params.put_bool('TurnSlowdown', slowdown, block=True)
   params.put('AutoLaneChangeTimer', int(lane_change), block=True)
   return DesireHelper()
 
@@ -126,6 +130,66 @@ class TestOneTurn(OpenpilotTestCase):
 
   def test_switched_off_changes_nothing(self):
     assert set(run(helper(blinker_turns=False), 3., 'right')) == {Desire.none}
+
+
+class TestSlowsForTheTurn(OpenpilotTestCase):
+  @staticmethod
+  def drive(dh, side, mph, seconds=12., gas_at=None, blinker_off_at=None, corner_at=6., enabled=True):
+    """modeld's desire helper and plannerd's slowdown together, from cruise set at mph. The wheel turns from corner_at for 3 s.
+    Returns the speeds (mph) each frame and the alerts."""
+    s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))
+    v_set, v, a, speeds, alerts = mph * CV.MPH_TO_MS, mph * CV.MPH_TO_MS, 0., [], []
+    for i in range(round(seconds / DT_MDL)):
+      t = i * DT_MDL
+      on = t >= .5 and (blinker_off_at is None or t < blinker_off_at)
+      gas = gas_at is not None and gas_at <= t < gas_at + 1.
+      cs = SimpleNamespace(vEgo=v, standstill=False, steeringAngleDeg=(220. if side == 'left' else -220.) if corner_at <= t < corner_at + 3. else 0.,
+                           leftBlinker=on and side == 'left', rightBlinker=on and side == 'right', leftBlindspot=False, rightBlindspot=False,
+                           steeringPressed=False, steeringTorque=0., brakePressed=False, gasPressed=gas,
+                           cruiseState=SimpleNamespace(enabled=True, speed=v_set))
+      dh.update(cs, True, 1.)
+      msg = messaging.new_message('modelDataV2SP').modelDataV2SP
+      msg.navTurnSpeed, msg.navTurnSpeedFinal = dh.turn_speed_limit
+      sm = type('SM', (dict,), {'seen': {'modelDataV2SP': True}, 'recv_time': {'modelDataV2SP': time.monotonic()}})(modelDataV2SP=msg)
+      s.update(sm, True, gas, v, a, SimpleNamespace(add=alerts.append))
+      cruise = min(1., (v_set - v) * 2.)
+      a = 1. if gas else min(s.a_target, cruise) if s.active else cruise
+      v = max(v + a * DT_MDL, 0.)
+      speeds.append(v / CV.MPH_TO_MS)
+    return speeds, alerts
+
+  @parameterized.expand([('left', 15.), ('right', 12.)])
+  def test_from_cruise_at_20(self, side, corner_mph):
+    speeds, alerts = self.drive(helper(slowdown=True), side, 20.)
+    at = lambda t: speeds[round(t / DT_MDL)]  # noqa: E731
+    assert at(.4) > 19.9 and corner_mph - 1. < at(6.) < corner_mph + 1.5 and corner_mph - 1. < at(8.) < corner_mph + 1.
+    assert at(11.9) > 17. and len(alerts) == 1  # and speeds back up after the turn
+    decel = max((a - b) * CV.MPH_TO_MS / DT_MDL for a, b in itertools.pairwise(speeds))
+    assert decel < 1.5  # gently
+
+  def test_off_by_default(self):
+    assert Params().get_default_value('TurnSlowdown') is False
+    speeds, alerts = self.drive(helper(), 'right', 20.)
+    assert min(speeds) > 19.9 and not alerts
+
+  def test_never_slows_a_lane_change(self):
+    for mph in (22., 30., 60.):
+      speeds, alerts = self.drive(helper(slowdown=True), 'right', mph, corner_at=99.)
+      assert min(speeds) > mph - .1 and not alerts
+
+  @parameterized.expand([({'gas_at': 3.},), ({'blinker_off_at': 3.},)])
+  def test_gas_or_blinker_off_ends_it(self, how):
+    speeds, _ = self.drive(helper(slowdown=True), 'right', 20., corner_at=99., **how)
+    assert speeds[-1] > 19.
+
+  def test_never_speeds_up_a_slow_car(self):
+    speeds, _ = self.drive(helper(slowdown=True), 'left', 8.)
+    assert max(speeds) < 8.1
+
+  def test_a_route_turn_keeps_its_own_slowdown(self):
+    dh = helper(route_turns=True, slowdown=True)
+    run(dh, .5, 'right', nav=RIGHT_ROUTE)
+    assert dh.blinker_turn_speed.limit == 0. and dh.turn_speed_limit == (dh.nav_desire.speed_limit, dh.nav_desire.limit_turn_speed)
 
 
 class TestAlerts(OpenpilotTestCase):

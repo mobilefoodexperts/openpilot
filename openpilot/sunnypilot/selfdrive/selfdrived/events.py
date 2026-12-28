@@ -225,7 +225,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventNameSP.navTurnSlowing: {
     ET.WARNING: Alert(
-      "Slowing for Route Turn",
+      "Slowing for Turn",
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),

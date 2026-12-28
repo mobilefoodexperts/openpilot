@@ -10,6 +10,7 @@ well. Today both are 0.1.3.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.13 | Dec 28, 2026 | `tesla-turn-fixes` | 0.1.12 plus turns at 20 mph instead of below 19, and a switch to slow down for a signaled turn by itself, off by default | No |
 | 0.1.12 | Dec 28, 2026 | `tesla-turn-fixes` | 0.1.11 plus better turns with the blinker, a "blinker turns" switch on the comma, blind spots that say when their sensors fail, no slowing on an old GPS position, and no creeping toward a stopped car. See [Blinker turns](TESLA_BLINKER_TURNS.md) | No |
 | 0.1.11 | Dec 28, 2026 | `tesla-route-turns` | 0.1.10 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
 | 0.1.10 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.9 after a full review: 12 problems fixed, among them a way to reboot the comma over Wi-Fi while driving. With the driving switches off, its steering, speed and alert programs gave the same output as the original project's on a recorded drive | No |
