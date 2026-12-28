@@ -53,6 +53,7 @@ TURN_IN_CORNER = np.radians(6.)    # turned toward the signalled side over about
 TURN_IN_CORNER_OVER = 8.           # m, so a street that bends before the turn is not the corner
 TURN_EXIT_HEADING = np.radians(30.)  # a slow car that turned less than this is not on its way out: there the action also drops as it stalls
 TURN_WAIT_SPEED = [3.6, 4.5]       # m/s (8 to 10 mph), slower a car that has not turned yet may be rolling up to a gap: no help before the corner
+TURN_STOPPED = 0.3                 # m/s
 TURN_SLOW_BP = [1.0, 1.6]          # m/s, in the corner: from a walk, never as the car stands
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
 TURN_RIGHT_MAX_RATIO = 1.3         # right turns: follow the plan to at most 1.3x the action's curvature...
@@ -144,6 +145,8 @@ class LaneTurnGain:
     s_action = self.direction * curvature
     gone = max(v_ego, 0.) * DT_CTRL
     self.turned += self.direction * (car_curvature or 0.) * gone - self.turned * gone / TURN_IN_CORNER_OVER
+    if v_ego < TURN_STOPPED:
+      self.turned = self.corner = 0.0  # it waits: what it does next has to show again that it turns
     self.peak = max(self.peak, s_action)
     stalling = car_curvature is not None and v_ego < TURN_PLAN_SPEED_BP[1] and self.turned < TURN_EXIT_HEADING
     # against the turn that is being helped, also while it fades out after the blinker. A strong pull counts at once, pressed or not
@@ -156,16 +159,17 @@ class LaneTurnGain:
       self.exit = min(1.0, self.exit + TURN_EXIT_RATE * DT_CTRL)
 
     # follow the plan: move toward the plan's curvature when it bends further into the turn than the action
-    speed = float(np.interp(v_ego, TURN_PLAN_SPEED_BP, TURN_PLAN_SPEED_V))
-    if v_ego < TURN_PLAN_SPEED_BP[1] and self.turned > TURN_IN_CORNER and far_k is not None:
-      slow = float(np.interp(v_ego, TURN_SLOW_BP, [0., 1.]))
+    # in the corner or not, blended: a stalling car hovers around the limit, and the help must not come and go with it. And not once and for
+    # all: after a curved street, or a stop in the junction, the car can still wait for a gap
+    self.corner = min(self.corner + step, 1.0) if self.turned > TURN_IN_CORNER else max(self.corner - step, 0.0)
+    near = float(np.interp(v_ego, TURN_PLAN_SPEED_BP, TURN_PLAN_SPEED_V))
+    speed = near * max(self.corner, float(np.interp(v_ego, TURN_WAIT_SPEED, [0., 1.])))
+    if v_ego < TURN_PLAN_SPEED_BP[1] and self.corner > 0.0 and far_k is not None:
+      slow = self.corner * float(np.interp(v_ego, TURN_SLOW_BP, [0., 1.]))
       if slow > speed:
         # further ahead only as far as the near plan drops out, so nothing jumps as the car slows down
-        near = plan_k if plan_k is not None else far_k
-        plan_k, speed = near + (1. - speed) * (far_k - near), slow
-    # not once and for all: after a curved street the car can still wait straight in front of the junction
-    self.corner = min(self.corner + step, 1.0) if self.turned > TURN_IN_CORNER else max(self.corner - step, 0.0)
-    speed *= max(self.corner, float(np.interp(v_ego, TURN_WAIT_SPEED, [0., 1.])))
+        ahead = plan_k if plan_k is not None else far_k
+        plan_k, speed = ahead + (1. - near) * (far_k - ahead), slow
     follow = self.blend * (1.0 - self.exit) * speed
     if plan_k is not None and follow > 0.0:
       s, p = self.direction * curvature, self.direction * plan_k

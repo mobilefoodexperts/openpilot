@@ -27,6 +27,7 @@ REMIND_SPEED = (0.5, 8 * CV.MPH_TO_MS)
 REMIND_GAIN = 0.5  # m/s more than a second ago is speeding up
 IN_CORNER = math.radians(6.)  # turned toward the signalled side over about the last...
 IN_CORNER_OVER = 8.  # m
+STOPPED = 0.3  # m/s
 WAY_OUT = math.radians(60.)  # turned since the turn began
 
 
@@ -76,6 +77,8 @@ class LaneTurnController:
     step = gone * (curvature if side == TurnDirection.turnRight else -curvature)
     self.lately += step - self.lately * min(gone / IN_CORNER_OVER, 1.)
     self.turned += step
+    if v_ego < STOPPED:
+      self.lately = 0.  # it waits: it has to turn again first
     in_corner = self.lately > IN_CORNER and self.turned < WAY_OUT
     crawling = REMIND_SPEED[0] < v_ego < REMIND_SPEED[1] and v_ego - self.speeds[0] < REMIND_GAIN
     return self.stronger and in_corner and crawling and frames >= REMIND_FRAMES

@@ -1,4 +1,5 @@
 import itertools
+import math
 import unittest
 
 import numpy as np
@@ -226,6 +227,25 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
       g = LaneTurnGain()
       settle(g, k * .05, 5., side, plan_k=k * .12)
       self.assertGreater(k * g.update(k * .05, 5., side, True, k * .12, torque=-k * 6., pressed=True), .07)
+
+  def test_a_stop_in_the_junction_starts_over(self):
+    for k, side in ((1., RIGHT), (-1., LEFT)):
+      for creep in (1.2, 1.6, 3.):
+        g = LaneTurnGain()
+        for _ in range(200):
+          g.update(0., 3., side, True, k * .08, k * .08, k * .04)
+        for _ in range(3000):
+          self.assertEqual(g.update(0., 0., side, True, k * .08, k * .08, 0.), 0.)
+        for _ in range(1000):
+          self.assertEqual(g.update(0., creep, side, True, k * .08, k * .08, 0.), 0.)
+        out = [k * g.update(0., creep, side, True, k * .08, k * .08, k * .08) for _ in range(500)]
+        self.assertGreater(out[-1], .02)  # it really turns: the help is back, weaker at a walk
+
+  def test_hovering_around_the_limit_does_not_flicker(self):
+    g, outs = LaneTurnGain(), []
+    for i in range(2000):
+      outs.append(g.update(.03, 1.7, RIGHT, True, .05, .2, .0131 + .004 * math.sin(i / 30)))
+    self.assertLess(max(abs(b - a) for a, b in itertools.pairwise(outs)), .002)
 
   def test_a_strong_pull_ends_it_at_once(self):
     g = LaneTurnGain()

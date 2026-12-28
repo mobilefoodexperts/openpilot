@@ -47,6 +47,13 @@ class TestTurnReminder(OpenpilotTestCase):
     times = self.told(lambda t: 3. if t < 2.5 else 0., lambda t: .05, seconds=7.)
     assert not [t for t in times if 2.6 < t < 5.], times
 
+  def test_a_stop_in_the_corner_starts_over(self):
+    # turned in for 2.5 s, stands until 6 s, then creeps straight on, still waiting
+    times = self.told(lambda t: 4. if t < 2.5 else 0. if t < 6. else 3., lambda t: .05 if t < 2.5 else 0., seconds=11.)
+    before = [t for t in times if t < 2.6]
+    after = [t for t in times if t > 2.6]
+    assert len(before) > 1 and all(b - a > 4.8 for a, b in pairwise([before[-1], *after])), times
+
   def test_as_before_otherwise(self):
     normal = [0., 4.9]
     assert self.told(lambda t: 4., stronger=False) == normal
