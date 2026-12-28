@@ -175,6 +175,25 @@ class NavigationMixin(PitStopBase):
     logger.info(f"[NAV] routing set to {choice}")
     return web.json_response({"success": 1, "routing_choice": choice, "routing": self._nav_routing(choice)})
 
+  def _nav_turns_missing(self) -> list[dict]:
+    """What keeps the car from making turns by itself, in the order to fix it. fix: the setting a tap can turn on."""
+    out = []
+    for key, text in (("NavigationEnabled", "Navigation is off"),
+                      ("LaneTurnDesire", "Turns with the blinker are off"),
+                      ("RouteTurns", "Smarter turns is off"),
+                      ("AlphaLongitudinalEnabled", "The comma does not control the gas and brakes, so it can't slow down for a turn")):
+      if not self.params.get_bool(key):
+        # gas and brakes turn off the car's own emergency braking: that one is only switched on its own page
+        out.append({"text": text, "fix": key if key != "AlphaLongitudinalEnabled" else None})
+    position, tiles = self._nav_position, getattr(self, "_tiles", None)
+    if position is None:
+      out.append({"text": "No position yet. Drive in the open for a minute", "fix": None})
+    elif tiles is not None and not tiles.covered(position["latitude"], position["longitude"]):
+      out.append({"text": "No map on the comma for this area. Download it on Wi-Fi: PitStop, Maps", "fix": None})
+    if not self._nav_current_destination():
+      out.append({"text": "No destination set. The car then only knows about a turn once you signal", "fix": None})
+    return out
+
   async def handle_nav_status(self, request):
     destination = self._nav_current_destination()
     places = self._nav_load_places()
@@ -194,6 +213,7 @@ class NavigationMixin(PitStopBase):
                         and (destination or {}).get("source") == "tesla",
       "speed_limit": self._nav_speed_limit(),
       "offline_route": getattr(self, "_offline_route", None),
+      "turns_missing": self._nav_turns_missing(),
       "places": {k: places[k] for k in ("home", "work", "favorites", "recents")},
     })
 

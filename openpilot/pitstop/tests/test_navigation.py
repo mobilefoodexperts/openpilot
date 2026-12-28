@@ -84,6 +84,18 @@ class TestHandlers(unittest.TestCase):
     self.params = FakeParams({"IsOffroad": True})
     self.server = Server(self.params)
 
+  def test_ready_for_turns(self):
+    missing = self.server._nav_turns_missing()
+    self.assertEqual(["NavigationEnabled", "LaneTurnDesire", "RouteTurns"], [m["fix"] for m in missing if m["fix"]])
+    self.assertEqual(6, len(missing))
+    self.params.values.update(NavigationEnabled=True, LaneTurnDesire=True, RouteTurns=True, AlphaLongitudinalEnabled=True)
+    self.server._nav_position = {"latitude": 47.4, "longitude": 8.5}
+    self.server._tiles = mock.Mock(covered=lambda lat, lon: False)
+    self.assertEqual(2, len(self.server._nav_turns_missing()))
+    self.server._tiles = mock.Mock(covered=lambda lat, lon: True)
+    self.server._nav_apply_destination({"name": "x", "latitude": 47.378, "longitude": 8.540})
+    self.assertEqual([], self.server._nav_turns_missing())
+
   def test_destination_is_what_athena_sets(self):
     place = {"name": "Zurich HB", "address": "Bahnhofplatz", "latitude": 47.378, "longitude": 8.540}
     run(self.server.handle_nav_set_destination(request("POST", "/api/nav/destination", place)))
