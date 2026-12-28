@@ -31,7 +31,8 @@
 <tr><td>Details</td><td>Steering, speeding up and braking, gap to the car ahead, and driver attention.</td></tr>
 <tr><td>Float</td><td>A small window over other apps, on phones and computers that have it.</td></tr>
 <tr><td>Wide</td><td>Switches to the wide camera.</td></tr>
-<tr><td>Bottom left</td><td>Says what it is doing, or why it won't start.</td></tr>
+<tr><td>Bottom left</td><td>Says who is driving, or why it won't start.</td></tr>
+<tr><td>The frame</td><td>Green: it steers. Orange: only cruise is on and you steer. Gray: you drive.</td></tr>
 </table>
 </main>
 <script>
@@ -57,9 +58,10 @@ function controls() {
     ['Pull the stalk once', one ? 'Cruise and steering both start' : 'Cruise starts. Pull again to add steering'],
     ['Press the brake', { 1: 'Cruise stops, steering pauses until you let go', 2: 'Cruise and steering both stop' }[state.brake] || 'Cruise stops, steering stays on'],
     ['Turn the wheel firmly', 'Steering stops, cruise stays on'],
-    ['Pull again with cruise on', 'Steering comes back'],
+    ['Pull again with cruise on', 'Steering comes back. Also when the first pull, right after a firm wheel turn, only started cruise'],
     ['Push the stalk away', 'Both stop'],
   ];
+  if (state.mads === false) rows.splice(0, rows.length, ['Steering', 'The separate steering switch (MADS) is off, so cruise and steering start and stop together']);
   $('controls').textContent = '';
   for (const r of rows) { const tr = $('controls').insertRow(); for (const t of r) tr.insertCell().textContent = t; }
 }
@@ -104,6 +106,7 @@ async function status() {
     try { const r = await get('/api/params/' + key); if (r) state[key] = r.value === null ? ['MadsUnifiedEngagementMode', 'AlwaysShowSetSpeed'].includes(key) : ['1', 'true', 'True'].includes(String(r.value)); } catch (e) { /* shown as missing */ }
   }));
   try { const r = await get('/api/params/MadsSteeringMode'); state.brake = r ? Number(r.value) : 0; } catch (e) { state.brake = 0; }
+  try { const r = await get('/api/params/Mads'); state.mads = !r || r.value === null || ['1', 'true', 'True'].includes(String(r.value)); } catch (e) { state.mads = true; }
   show(); await status(); setInterval(status, 3000);
 })();
 </script></body></html>

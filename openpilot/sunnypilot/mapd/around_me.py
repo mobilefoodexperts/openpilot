@@ -59,6 +59,7 @@ class AroundMe:
       self.params.remove(REQUEST_KEY)
       return
     self.next_try = self.clock() + RETRY_S
+    self.have = {t for t in self.have if os.path.isdir(os.path.join(self.root, "offline", str(t[0]), str(t[1])))}  # maps can be deleted meanwhile
     tiles = tiles_around(position.latitude, position.longitude, min(km, MAX_KM))
     self.params.put_bool("OsmDownloadPending", False)  # this replaces a state or country download that was still waiting
     self.thread = threading.Thread(target=self._run, args=(km, tiles), daemon=True)

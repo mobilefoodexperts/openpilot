@@ -97,7 +97,10 @@ def test_a_huge_body_is_not_read(server):
   for length in (str(10 ** 12), "-1"):
     with socket.create_connection((host, int(port)), timeout=5) as s:
       s.sendall(f"POST /stream HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n".encode())
-      assert b" 500 " in s.recv(200)
+      answer = b""
+      while chunk := s.recv(4096):  # ends: the connection is closed, so the rest is never read as another request
+        answer += chunk
+      assert b" 500 " in answer
 
 
 def test_other_websites_get_no_permission(server):
