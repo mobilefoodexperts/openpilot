@@ -309,6 +309,18 @@ class TestWhichLane(OpenpilotTestCase):
 
 
 class TestRoute(OpenpilotTestCase):
+  def test_says_a_turn_comes_only_before_it(self):
+    car = Car(1, route=(160., "turn", "left"), v=10.)
+    assert not car.turn.in_window
+    assert car.run(2.).in_window
+    car.run((160. - 10. - car.driven) / 10., left=True)
+    for distance in (12., 2., -3., 2.):  # round the corner, the blinker off, navd a little behind
+      car.t += .5
+      car.turn.step(False, False, 5., car.t, nav(distance))
+      assert not car.turn.in_window
+    car.turn.step(False, False, 10., car.t + .5, nav(100., modifier="right"))
+    assert car.turn.in_window
+
   def after_the_turn(self, gas=False):
     """On the new road navd's distance along the old one stands still at -3."""
     car = Car(1, route=(60., "turn", "left"), v=6.)
@@ -374,6 +386,17 @@ class TestOwnSignal(OpenpilotTestCase):
     turn = car.run((120. - 20. - car.driven) / 12.)
     assert turn.signal == TurnDirection.none
     assert car.run(3.).signal == TurnDirection.none
+
+  def test_not_again_after_the_turn(self):
+    car = self.car()
+    car.run(3.)
+    car.run((120. - 10. - car.driven) / 12., right=True)
+    for distance in (12., 2., -3., 30.):  # round the corner, the lever back, navd behind
+      car.t += .5
+      car.turn.step(False, False, 5., car.t, nav(distance, modifier="right"))
+      assert car.turn.signal == TurnDirection.none
+    car.turn.step(False, False, 10., car.t + .5, nav(74., modifier="right"))  # the next one
+    assert car.turn.signal == TurnDirection.turnRight
 
   def test_never_left(self):
     car = self.car("left")

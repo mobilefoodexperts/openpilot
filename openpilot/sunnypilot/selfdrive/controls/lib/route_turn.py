@@ -251,7 +251,7 @@ class RouteTurn:
       self.passing, self.passed = self.nav_distance, True
 
   def _update_signal(self, blinker, on_route: bool, v_ego: float) -> None:
-    ahead = on_route and self.nav_direction == RIGHT and not self.declined
+    ahead = on_route and self.nav_direction == RIGHT and not self.declined and not self.passed  # after the turn navd can still be before it
     if self.signal != NONE:
       if ahead and abs(self.nav_distance - self.signal_distance) < JUMP:
         self.signal_distance = self.nav_distance
@@ -295,7 +295,8 @@ class RouteTurn:
 
   @property
   def in_window(self) -> bool:
-    return self.nav_direction != NONE and 0. < self.nav_distance < WINDOW
+    """Time to say that a turn comes. Not in the crossing any more: just after the turn navd can still be a few meters before it."""
+    return self.nav_direction != NONE and IN_CROSSING < self.nav_distance < WINDOW and not self.passed
 
   def approach_speed(self) -> float:
     """The speed before the blinker is on, inf when there is no turn ahead."""
