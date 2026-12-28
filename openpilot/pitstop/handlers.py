@@ -414,7 +414,8 @@ class HandlerMixin(LogMixin, UtilMixin):
       "ignition": bool(ds.started) if ds is not None else None,
       "started": bool(ds.started) if ds is not None else None,
       "car": car_info,
-      "motion": {"speed_ms": ego.get("speed"), "standstill": ego.get("standstill")},
+      "motion": {"speed_ms": ego.get("speed"), "standstill": ego.get("standstill"),
+                 "is_metric": (self._speed_data or {}).get("isMetric")},
       "device": {
         "temp_c": float(ds.maxTempC) if ds is not None else None,
         "memory_pct": float(ds.memoryUsagePercent) if ds is not None else None,

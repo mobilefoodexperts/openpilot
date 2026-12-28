@@ -1,8 +1,5 @@
 /* ============ DASHBOARD ============ */
-function fmtMps(v) {
-  if (v === null || v === undefined) return '—';
-  return (v * 3.6).toFixed(1) + ' km/h';
-}
+function fmtMps(v) { return fmtSpeed(v); }
 function fmtPct(v) {
   if (v === null || v === undefined) return '—';
   return v.toFixed(1) + '%';
@@ -40,6 +37,7 @@ function prettyFingerprint(fp) {
 function renderDashStrip({ device, status, telemetry, updateStatus, model, modelSlot, network, sunnylink }) {
   const car = (telemetry && telemetry.car) || {};
   const motion = (telemetry && telemetry.motion) || {};
+  setSpeedUnits(motion.is_metric);
   const offroad = status ? status.is_offroad : true;
   const speed = motion.speed_ms != null ? fmtMps(motion.speed_ms) : '';
   dashTile('car', 'car', prettyFingerprint(car.fingerprint) || 'Car',
@@ -88,6 +86,7 @@ function renderTelemetryCard(t) {
       : '<span class="badge-ign badge-ign-off">OFF</span>';
   const car = t.car || {};
   const motion = t.motion || {};
+  setSpeedUnits(motion.is_metric);
   const standstillBadge = motion.standstill === true ? ' <span class="badge-ign badge-ign-off">STOPPED</span>' : '';
   document.getElementById('card-telemetry').querySelector('.card-body').innerHTML = `
     <div class="row"><span class="label">Ignition</span><span class="value">${ignBadge}</span></div>
