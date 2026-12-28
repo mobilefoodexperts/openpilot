@@ -94,7 +94,7 @@ class LaneTurnGain:
     self.exit = 0.0       # 0 -> 1 as following fades out at the turn exit
     self.turned = 0.0     # rad turned toward the signalled side
     self.far_k = None     # low-passed plan curvature further ahead
-    self.corner = 0.0     # 0 -> 1 over 0.5 s once the car has turned TURN_IN_CORNER in this turn
+    self.corner = 0.0     # 0 -> 1 over 0.5 s while the car has lately turned TURN_IN_CORNER, and back
     self.pushed = 0.0     # s of the driver steering out of the turn, forgotten half as fast
 
   def reset(self):
@@ -115,10 +115,9 @@ class LaneTurnGain:
     return old + DT_CTRL / (TURN_PLAN_SMOOTH_TAU + DT_CTRL) * (new - old)
 
   def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, far_k: float | None = None,
-             car_curvature: float | None = None, against: float = 0.0) -> float:
-    """far_k: the plan's curvature TURN_PLAN_FAR_LEAD ahead. car_curvature: what the car drives now, None if not known. against:
-    Nm on the wheel out of the turn. The driver steering out ends the help until the next turn."""
-    self.pushed = self.pushed + DT_CTRL if against > 0.0 else max(self.pushed - DT_CTRL / 2, 0.0)
+             car_curvature: float | None = None, torque: float = 0.0, pressed: bool = False) -> float:
+    """far_k: the plan's curvature TURN_PLAN_FAR_LEAD ahead. car_curvature: what the car drives now, None if not known.
+    torque: the driver's, positive to the left, and whether it counts as a press. Steering out ends the help until the next turn."""
     plan_k = self.plan_k = self._smooth(self.plan_k, plan_k)
     far_k = self.far_k = self._smooth(self.far_k, far_k)
     sign = turn_sign(turn_direction) if active else 0.0
@@ -147,6 +146,9 @@ class LaneTurnGain:
     self.turned += self.direction * (car_curvature or 0.) * gone - self.turned * gone / TURN_IN_CORNER_OVER
     self.peak = max(self.peak, s_action)
     stalling = car_curvature is not None and v_ego < TURN_PLAN_SPEED_BP[1] and self.turned < TURN_EXIT_HEADING
+    # against the turn that is being helped, also while it fades out after the blinker. A strong pull counts at once, pressed or not
+    against = max(torque * self.direction, 0.0)
+    self.pushed = self.pushed + DT_CTRL if pressed and against > 0.0 else max(self.pushed - DT_CTRL / 2, 0.0)
     let_go = against > AGAINST_TORQUE or self.pushed > AGAINST_SECONDS
     if against > AGAINST_TORQUE:
       self.exit = 1.0  # the driver pulls it out: gone at once
@@ -161,8 +163,8 @@ class LaneTurnGain:
         # further ahead only as far as the near plan drops out, so nothing jumps as the car slows down
         near = plan_k if plan_k is not None else far_k
         plan_k, speed = near + (1. - speed) * (far_k - near), slow
-    if self.corner > 0.0 or self.turned > TURN_IN_CORNER:
-      self.corner = min(self.corner + step, 1.0)
+    # not once and for all: after a curved street the car can still wait straight in front of the junction
+    self.corner = min(self.corner + step, 1.0) if self.turned > TURN_IN_CORNER else max(self.corner - step, 0.0)
     speed *= max(self.corner, float(np.interp(v_ego, TURN_WAIT_SPEED, [0., 1.])))
     follow = self.blend * (1.0 - self.exit) * speed
     if plan_k is not None and follow > 0.0:

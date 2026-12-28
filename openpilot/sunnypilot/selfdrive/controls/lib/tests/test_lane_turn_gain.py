@@ -189,7 +189,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
       g = LaneTurnGain()
       helped = [k * g.update(k * 0.05, 5.0, side, True, k * 0.12, k * 0.2, k * 0.05) for _ in range(100)][-1]
       self.assertGreater(helped, 0.07)
-      out = [k * g.update(k * 0.05, 5.0, side, True, k * 0.12, k * 0.2, k * 0.05, against=5.2 * (i < 5)) for i in range(200)]
+      out = [k * g.update(k * 0.05, 5.0, side, True, k * 0.12, k * 0.2, k * 0.05, torque=k * 5.2 * (i < 5)) for i in range(200)]
       self.assertAlmostEqual(out[40], 0.05, places=6)  # gone within half a second
       self.assertAlmostEqual(out[-1], 0.05, places=6)  # and it stays away for this turn
       settle(g, 0.0, 5.0, NONE)
@@ -206,21 +206,42 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
               out = g.update(k * request, v, side, True, k * .08, k * .3, None if wheel is None else k * wheel)
               self.assertEqual(out, k * request, (side, v, request, wheel))
 
+  def test_a_curved_street_and_then_waiting_straight(self):
+    for k, side in ((1., RIGHT), (-1., LEFT)):
+      g = LaneTurnGain()
+      for _ in range(200):
+        g.update(0., 3., side, True, k * .08, k * .2, k * .04)
+      out = [k * g.update(0., 3., side, True, k * .08, k * .2, 0.) for _ in range(800)]
+      self.assertAlmostEqual(max(out[330:]), 0., places=9)  # 8 m on, and half a second to let go
+      self.assertLess(max(abs(b - a) for a, b in itertools.pairwise(out)), .002)
+
+  def test_a_strong_pull_counts_after_the_blinker(self):
+    for k, side in ((1., RIGHT), (-1., LEFT)):
+      g = LaneTurnGain()
+      settle(g, k * .05, 5., side, plan_k=k * .12)
+      self.assertGreater(k * g.update(k * .05, 5., NONE, True, k * .12), .07)  # fades out
+      self.assertEqual(g.update(k * .05, 5., NONE, True, k * .12, torque=k * 3.5), k * .05)
+      self.assertEqual(g.update(k * .05, 5., NONE, True, k * .12), k * .05)
+      # into the turn is no reason to let go
+      g = LaneTurnGain()
+      settle(g, k * .05, 5., side, plan_k=k * .12)
+      self.assertGreater(k * g.update(k * .05, 5., side, True, k * .12, torque=-k * 6., pressed=True), .07)
+
   def test_a_strong_pull_ends_it_at_once(self):
     g = LaneTurnGain()
     self.assertGreater(settle(g, 0.05, 5.0, RIGHT, plan_k=0.12), 0.07)
-    self.assertEqual(g.update(0.05, 5.0, RIGHT, True, 0.12, against=3.1), 0.05)
+    self.assertEqual(g.update(0.05, 5.0, RIGHT, True, 0.12, torque=3.1), 0.05)
 
   def test_the_wheel_pushing_back_is_not_the_driver(self):
     # as measured on a Model X while the comma turned the wheel: up to 2.1 Nm for up to 0.16 s, every 0.3 s or so
     g = LaneTurnGain()
-    out = [g.update(0.05, 5.0, RIGHT, True, 0.12, 0.2, 0.05, against=2.1 * (i % 40 < 16)) for i in range(200)]
+    out = [g.update(0.05, 5.0, RIGHT, True, 0.12, 0.2, 0.05, torque=2.1 * (i % 40 < 16), pressed=i % 40 < 16) for i in range(200)]
     self.assertGreater(min(out[60:120]), 0.07)
 
   def test_a_light_hand_that_stays_ends_it(self):
     g = LaneTurnGain()
     settle(g, 0.05, 5.0, RIGHT, plan_k=0.12)
-    out = [g.update(0.05, 5.0, RIGHT, True, 0.12, 0.2, 0.05, against=1.3) for _ in range(100)]
+    out = [g.update(0.05, 5.0, RIGHT, True, 0.12, 0.2, 0.05, torque=1.3, pressed=True) for _ in range(100)]
     self.assertGreater(out[20], 0.06)
     self.assertAlmostEqual(out[60], 0.05, places=6)
 
