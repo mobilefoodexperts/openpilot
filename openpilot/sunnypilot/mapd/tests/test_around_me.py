@@ -66,6 +66,7 @@ def server(monkeypatch):
   monkeypatch.setattr(tile_download, "TILE_URL", f"http://127.0.0.1:{s.server_address[1]}/{{lat}}/{{lon}}.tar.gz")
   monkeypatch.setattr(tile_download.time, "sleep", lambda s: None)
   monkeypatch.setattr(around_me, "MIN_FREE_BYTES", 0)
+  monkeypatch.setattr(around_me, "MIN_FREE_PART", 0)
   yield bad
   s.shutdown()
 
@@ -117,6 +118,28 @@ def test_maps_deleted_in_between_are_fetched_again(tmp_path, server):
   a.have = {(42, -98)}  # from a download that was stopped, and then the maps were deleted
   finish(a)
   assert (tmp_path / "offline" / "42" / "-98" / "roads").exists() and "OsmAroundKm" not in params
+
+
+def test_full_disk_waits_and_goes_on(tmp_path, server, monkeypatch):
+  params, a, _ = setup(tmp_path)
+  monkeypatch.setattr(around_me, "MIN_FREE_PART", 2)  # more than there is
+  a.update()
+  assert not a.busy and params["OsmAroundKm"] == 160  # still asked for
+  monkeypatch.setattr(around_me, "MIN_FREE_PART", 0)
+  a.next_try = float("-inf")
+  finish(a)
+  assert "OsmAroundKm" not in params
+
+
+def test_a_restart_does_not_start_over(tmp_path, server):
+  params, a, _ = setup(tmp_path)
+  a.have = {(42, -98)}
+  a._save_have()
+  assert AroundMe(params, str(tmp_path)).have == {(42, -98)}
+  finish(a)
+  assert AroundMe(params, str(tmp_path)).have == set()
+  (tmp_path / "around_tiles").write_text("{broken")
+  assert AroundMe(params, str(tmp_path)).have == set()
 
 
 def test_waits_for_mapds_own_download(tmp_path):

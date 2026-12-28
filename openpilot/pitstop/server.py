@@ -8,10 +8,12 @@ from aiohttp import web
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
+from openpilot.sunnypilot.common.tesla_version import get_tesla_version
 
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
 from .drive_recorder import DriveRecorder
+from .drive_report import DriveReport
 from .car_body import CarBodyCache
 from .models import ModelMixin
 from .osm import OsmMixin
@@ -85,6 +87,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._cockpit_live = None
     self._drive_snapshot = None
     self._drive_recorder = DriveRecorder()
+    self._drive_report = DriveReport(os.path.join(PITSTOP_DATA_DIR, "drives"), get_tesla_version() or "", lambda: self.params.get("CurrentRoute"))
     self._car_body = CarBodyCache(os.path.join(PITSTOP_DATA_DIR, "car_body.json"))
     self._cameras = {}
     self._is_engaged = False
@@ -114,7 +117,13 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._map_prebuild_loop,
       self._map_route_loop,
     ):
-      threading.Thread(target=target, daemon=True).start()
+      threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
+
+  def _keep_running(self, target):
+    """A loop that ends after an error would freeze what it last saw, so start it again."""
+    while self._running:
+      target()
+      time.sleep(5)
 
   def build_app(self):
     app = web.Application()
@@ -154,6 +163,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/drive", self.handle_drive_page)
     app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
+    app.router.add_get("/report", self.handle_report_page)
+    app.router.add_get("/api/drives", self.handle_drives)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)

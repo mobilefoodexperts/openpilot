@@ -7,10 +7,11 @@ See the LICENSE.md file in the root directory for more details.
 
 from openpilot.cereal import log, custom
 from opendbc.car import structs
+from openpilot.common.params import Params
 from openpilot.selfdrive.selfdrived.events import Events, ET
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake
-from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
+from openpilot.sunnypilot.mads.mads import JOIN_FRAMES, ROLLING, ModularAssistiveDrivingSystem, State
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.test import OpenpilotTestCase
@@ -121,6 +122,120 @@ class TestStalkSwitching(OpenpilotTestCase):
     assert sd.events_sp.has(EventNameSP.lkasDisable)
 
 
+class TestSteeringJoinsLate(OpenpilotTestCase):
+  """One pull while the power steering still refuses: cruise first, steering by itself when it is ready."""
+  def _pull(self, mocker, **kw):
+    mads, sd = make_mads(mocker, **kw)
+    sd.initialized = True
+    sd.state_machine.current_alert_types = []
+    sd.enabled = True
+    sd.events.add(EventName.pcmEnable)
+    self._step(mads, sd, fault=True)
+    assert not mads.enabled
+    return mads, sd
+
+  def _step(self, mads, sd, fault, frames=1, turn=False, seen=None):
+    for _ in range(frames):
+      cs = make_car_state()
+      cs.steerFaultTemporary = fault
+      if turn:
+        sd.events_sp.add(EventNameSP.lkasDisable)
+      mads.update(cs)
+      if seen is not None:
+        seen += sd.events_sp.names
+      sd.events.clear()
+      sd.events_sp.clear()
+
+  def test_joins_when_ready(self, mocker):
+    mads, sd = self._pull(mocker)
+    seen = []
+    self._step(mads, sd, fault=True, frames=50, seen=seen)
+    assert not mads.enabled and not seen
+    self._step(mads, sd, fault=False)
+    assert mads.enabled and mads.active
+
+  def test_says_so_when_it_takes_too_long(self, mocker):
+    mads, sd = self._pull(mocker)
+    seen = []
+    self._step(mads, sd, fault=True, frames=JOIN_FRAMES + 50, seen=seen)
+    assert seen == [EventNameSP.cruiseOnly]
+    self._step(mads, sd, fault=False, frames=50)  # from here on only the driver's next pull adds steering
+    assert not mads.enabled
+
+  def test_another_firm_turn_calls_it_off(self, mocker):
+    mads, sd = self._pull(mocker)
+    seen = []
+    self._step(mads, sd, fault=True, turn=True, seen=seen)
+    assert EventNameSP.cruiseOnly in seen
+    self._step(mads, sd, fault=False, frames=JOIN_FRAMES)
+    assert not mads.enabled
+
+  def test_not_after_cruise_ended(self, mocker):
+    mads, sd = self._pull(mocker)
+    sd.enabled = False
+    seen = []
+    self._step(mads, sd, fault=True, seen=seen)
+    sd.enabled = True
+    self._step(mads, sd, fault=False, frames=JOIN_FRAMES, seen=seen)
+    assert not mads.enabled and not seen
+
+  def test_two_pull_mode_never_joins(self, mocker):
+    mads, sd = self._pull(mocker, unified=False)
+    seen = []
+    self._step(mads, sd, fault=False, frames=JOIN_FRAMES, seen=seen)
+    assert not mads.enabled and not seen
+
+  def test_gives_up_before_the_panda_does(self):
+    assert JOIN_FRAMES * .01 < 2.
+
+
+class TestPark(OpenpilotTestCase):
+  """Steering that was on comes back by itself after Park or Reverse, but only once the car rolls, and you can hear it."""
+  def test_waits_until_rolling(self, mocker):
+    mads, sd = make_mads(mocker)
+    sd.initialized = True
+    mads.enabled = mads.active = True
+    mads.state_machine.state = State.enabled
+    sounds = []
+
+    def step(v, *events, frames=20):
+      for _ in range(frames):
+        sd.state_machine.current_alert_types = []
+        for e in events:
+          sd.events.add(e)
+        cs = make_car_state()
+        cs.vEgo = v
+        mads.update(cs)
+        if ET.ENABLE in sd.state_machine.current_alert_types:
+          sounds.append(sd.events_sp.names[:])
+        sd.events.clear()
+        sd.events_sp.clear()
+    step(0., EventName.wrongGear)
+    assert mads.enabled and not mads.active
+    step(0.)  # back in Drive, not moving
+    assert not mads.active and not sounds
+    step(ROLLING + .1)
+    assert mads.active and sounds == [[EventNameSP.lkasEnable]]  # once, with the sound
+    step(0.)
+    assert mads.active  # an ordinary stop changes nothing
+
+  def test_a_refused_pull_does_not_start_steering_later(self, mocker):
+    mads, sd = make_mads(mocker)
+    sd.initialized = True
+    sd.state_machine.current_alert_types = []
+    sd.events.add(EventName.pcmEnable)
+    sd.events.add(EventName.seatbeltNotLatched)  # cruise was refused: sd.enabled is False
+    mads.update(make_car_state())
+    assert not mads.enabled
+    sd.events.clear()
+    sd.events_sp.clear()
+    for _ in range(50):
+      cs = make_car_state()
+      cs.vEgo = 10.
+      mads.update(cs)
+    assert not mads.enabled
+
+
 class TestFeedback(OpenpilotTestCase):
   def _steering_joins(self, mocker, stalk, cruise):
     mads, sd = make_mads(mocker, stalk)
@@ -155,8 +270,9 @@ class TestFeedback(OpenpilotTestCase):
 class TestSteeringFaultWhileOff(OpenpilotTestCase):
   FAULTS = (EventName.steerTempUnavailable, EventName.steerTempUnavailableSilent)
 
-  def _run(self, mocker, stalk=True, steering=False, disabling=False):
+  def _run(self, mocker, stalk=True, steering=False, disabling=False, mads_on=True):
     mads, sd = make_mads(mocker, stalk)
+    mads.enabled_toggle = mads_on
     mads.enabled = steering
     for e in self.FAULTS:
       sd.events.add(e)
@@ -177,9 +293,13 @@ class TestSteeringFaultWhileOff(OpenpilotTestCase):
   def test_kept_without_the_flag(self, mocker):
     assert self._run(mocker, stalk=False) == [True, True]
 
+  def test_kept_with_mads_off(self, mocker):
+    assert self._run(mocker, mads_on=False) == [True, True]
+
 
 class TestWheelTurn(OpenpilotTestCase):
-  def _run(self, flags):
+  def _run(self, flags, mads=True):
+    Params().put_bool("Mads", mads, block=True)
     CP = structs.CarParams()
     CP.brand = "tesla"
     CP_SP = structs.CarParamsSP()
@@ -192,6 +312,11 @@ class TestWheelTurn(OpenpilotTestCase):
     events, events_sp = self._run(TeslaFlagsSP.MADS_STALK.value)
     assert not events.has(EventName.steerDisengage)
     assert events_sp.has(EventNameSP.lkasDisable)
+
+  def test_firm_turn_ends_everything_with_mads_off(self):
+    events, events_sp = self._run(TeslaFlagsSP.MADS_STALK.value, mads=False)
+    assert events.has(EventName.steerDisengage)
+    assert not events_sp.has(EventNameSP.lkasDisable)
 
   def test_firm_turn_ends_everything_without_the_flag(self):
     events, events_sp = self._run(0)

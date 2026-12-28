@@ -142,14 +142,14 @@ class TestFeed(unittest.TestCase):
       e.name, e.noEntry = name, no_entry
     return ev.as_reader().onroadEvents
 
-  def state(self, cruise=False, steering=False, wanted=False, events=(), dead=(), started=True):
+  def state(self, cruise=False, steering=False, wanted=False, events=(), dead=(), started=True, refused=False):
     def sp(m):
       m.mads.available, m.mads.active, m.mads.enabled = True, steering, steering or wanted
 
     def dev(m):
       m.deviceType, m.started = "mici", started
     f = feed(onroadEvents=self.events(*events), selfdriveState=reader("selfdriveState", lambda m: setattr(m, "enabled", cruise)),
-             selfdriveStateSP=reader("selfdriveStateSP", sp))
+             selfdriveStateSP=reader("selfdriveStateSP", sp), carControl=reader("carControl", lambda m: setattr(m, "latActive", steering and not refused)))
     f.sm["deviceState"] = reader("deviceState", dev)
     for service in dead:
       f.sm.alive[service] = False
@@ -161,6 +161,10 @@ class TestFeed(unittest.TestCase):
     self.assertEqual("steering", self.state(steering=True)[0])
     self.assertEqual(("off", "Steering paused: you steer"), self.state(wanted=True))
     self.assertEqual(("off", "Ready"), self.state())
+    # the power steering refuses for a moment
+    self.assertEqual(("cruise", "Steering paused: you steer"), self.state(cruise=True, steering=True, refused=True))
+    self.assertEqual(("off", "Steering paused: you steer"), self.state(steering=True, refused=True))
+    self.assertEqual("cruise", self.state(cruise=True, steering=True, dead=("carControl",))[0])
 
   def test_never_driving_or_ready_on_old_information(self):
     for service in ("selfdriveState", "onroadEvents"):
