@@ -141,9 +141,12 @@ def driving_state(sm) -> tuple[str, str]:
     return "off", "Starting up"
   ss, mads = sm["selfdriveState"], sm["selfdriveStateSP"].mads
   separate = sm.alive["selfdriveStateSP"] and mads.available  # steering can be on without cruise and the other way round
-  steering, paused = (mads.active, mads.enabled and not mads.active) if separate else (ss.active, False)
+  wanted = mads.enabled if separate else ss.active
+  # also off for a moment while the power steering refuses, or with the blinker when that is set
+  steering = (mads.active if separate else ss.active) and sm.alive["carControl"] and sm["carControl"].latActive
+  paused = wanted and not steering
   if ss.enabled:
-    return ("both", "Cruise and steering on") if steering else ("cruise", "Cruise only: you steer")
+    return ("both", "Cruise and steering on") if steering else ("cruise", "Steering paused: you steer" if paused else "Cruise only: you steer")
   if steering:
     return "steering", "Steering only: you control the speed"
   if paused:
@@ -257,6 +260,13 @@ class DriveViewMixin(PitStopBase):
 
   async def handle_features_page(self, request):
     return web.FileResponse(os.path.join(STATIC_DIR, "features.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_report_page(self, request):
+    return web.FileResponse(os.path.join(STATIC_DIR, "report.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_drives(self, request):
+    drives = await asyncio.get_running_loop().run_in_executor(None, self._drive_report.load)
+    return web.json_response({"metric": self.params.get_bool("IsMetric"), "drives": drives})
 
   async def handle_drive_ws(self, request):
     """Sends the readouts (text) then the picture (binary, may be empty), and waits for {"ok": 1} or {"cam": "road"|"wide"}."""

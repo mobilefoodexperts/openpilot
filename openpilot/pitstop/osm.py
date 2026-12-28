@@ -9,7 +9,7 @@ from aiohttp import web
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
-from openpilot.sunnypilot.mapd.around_me import MIN_FREE_BYTES
+from openpilot.sunnypilot.mapd.around_me import low_space
 
 from .constants import PITSTOP_DATA_DIR
 from .base import PitStopBase
@@ -113,7 +113,8 @@ class OsmMixin(PitStopBase):
       "state": state, "state_title": state_title,
       "size_bytes": self._get_map_size(),
       "downloading": downloading, "progress": download_progress,
-      "around_km": around_km, "waiting_for_parked": around_km > 0 and not self.params.get_bool("IsOffroad"),
+      "around_km": around_km, "low_space": around_km > 0 and low_space(Paths.mapd_root()),
+      "waiting_for_parked": around_km > 0 and not self.params.get_bool("IsOffroad"),
       "waiting_for_wifi": (pending or around_km > 0) and not requested and self.params.get_bool("NetworkMetered"),
       "last_checked": last_checked,
     })
@@ -194,8 +195,8 @@ class OsmMixin(PitStopBase):
       raise web.HTTPBadRequest(text="km must be 0 to 800")
     if km == 0:
       self.params.remove("OsmAroundKm")
-    elif shutil.disk_usage(Paths.mapd_root() if os.path.isdir(Paths.mapd_root()) else "/").free < MIN_FREE_BYTES:
-      raise web.HTTPConflict(text="Not enough free space on the comma: maps need 3 GB.")
+    elif low_space(Paths.mapd_root()):
+      raise web.HTTPConflict(text="Not enough free space on the comma for maps.")
     elif not self.params.get("LastGPSPositionFused"):
       raise web.HTTPConflict(text="The comma doesn't know where it is yet. Drive a little with GPS first.")
     else:

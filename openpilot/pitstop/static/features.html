@@ -19,7 +19,7 @@
 </style>
 </head>
 <body><main>
-<header><h1>Features and controls <span class="note" id="ver"></span></h1><a class="btn" href="/drive">Drive view</a><a class="btn" href="/">PitStop</a></header>
+<header><h1>Features and controls <span class="note" id="ver"></span></h1><a class="btn" href="/drive">Drive view</a><a class="btn" href="/report">Drive report</a><a class="btn" href="/">PitStop</a></header>
 <p id="msg" role="status"></p>
 <h2>While driving</h2>
 <table id="controls"></table>
@@ -44,6 +44,8 @@ const FEATURES = [
   ['NavigationEnabled', 'Navigation (alpha)', 'Turn-by-turn directions on the comma. Set the destination on the Map page.'],
   ['AlwaysShowSetSpeed', 'Always show set speed', "Keeps your set speed on the comma's driving screen."],
   ['LaneGuardEnabled', 'Lane Guard (alpha)', 'Nudges the car back when it gets close to a line in a curve, or to the road edge.'],
+  ['WideTurns', 'Wider turns (alpha)', 'Takes tight turns a few inches wider, because the back wheels cut inside.'],
+  ['OnroadEyes', 'Eyes', 'Shows a pair of eyes on the comma four instead of the road picture. Alerts and your set speed stay.'],
   ['SetSpeedAssist', 'Set Speed Assist (alpha)', 'Gets up to your set speed when the driving model holds back. Only when the comma controls gas and brakes.'],
   ['FollowBufferReduced', 'Closer following gap (alpha)', 'Follows about 10 ft closer. Only when the comma controls gas and brakes.'],
   ['LaneTurnDesire', 'Blinker turns', "At 20 mph or below, your blinker tells the driving model to turn that way at the corner. Without this it only changes lanes."],
@@ -62,7 +64,8 @@ function controls() {
     ['Pull the stalk once', one ? 'Cruise and steering both start' : 'Cruise starts. Pull again to add steering'],
     ['Press the brake', { 1: 'Cruise stops, steering pauses until you let go', 2: 'Cruise and steering both stop' }[state.brake] || 'Cruise stops, steering stays on'],
     ['Turn the wheel firmly', 'Steering stops, cruise stays on'],
-    ['Pull again with cruise on', 'Steering comes back. Also when the first pull, right after a firm wheel turn, only started cruise'],
+    ['Pull again with cruise on', 'Steering comes back. Right after a firm wheel turn, one pull starts cruise first and steering joins by itself a moment later'],
+    ['Park or Reverse', 'Steering pauses. If it was on, it comes back by itself with a sound once you roll forward'],
     ['Push the stalk away', 'Both stop'],
   ];
   if (state.mads === false) rows.splice(0, rows.length, ['Steering', 'The separate steering switch (MADS) is off, so cruise and steering start and stop together']);

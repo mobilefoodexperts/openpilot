@@ -12,7 +12,7 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 6. Does the steering switch off when you brake? Set **Steering Mode on Brake Pedal** to **Remain Active**, in PitStop under Settings > Steering. Only your foot on the pedal counts, not regen or the car's own braking.
 7. Does it start the turn but go too wide or give up? Try **stronger turns (alpha)**.
 
-## What changed in 0.1.13
+## What changed in 0.1.21
 
 - **Turns work at 20 mph**, so also with cruise set to 20. The limit was below 19, which a car holding 20 never reached. At those speeds the same blinker no longer starts a lane change.
 - **Slow for turns (alpha), off by default.** Once you signal at 20 mph or below, the car slows gently to about 15 mph for a left turn and 12 for a right one, and speeds back up after it. It does not know where the corner is, so signal when you are close to it. Needs alpha longitudinal. The gas or blinker off ends it.
@@ -30,7 +30,7 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 
 Always look yourself: the sensors reach about 10 ft and do not see fast cars coming from behind.
 
-## Also in 0.1.13
+## Also in 0.1.21
 
 - **GPS:** without a fresh GPS fix, the map no longer slows the car for a curve or keeps an old speed limit. The age check compared two different clocks, so it never expired. From Nitrotito.
 - **Stops:** below 2 mph a braking plan never turns into throttle, so the car no longer creeps toward a stopped car. From EVPilot. Needs alpha longitudinal.

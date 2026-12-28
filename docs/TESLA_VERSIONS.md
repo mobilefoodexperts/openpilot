@@ -8,11 +8,15 @@ Install `mobilefoodexperts/tesla`: that name never changes and only moves when a
 `sunnypilot-dec-2026` moves along with it for people who installed it under that name. Everything newer stays on its own branch until it has driven
 well. Today both are 0.1.3.
 
+`mobilefoodexperts/tesla-test` is for testers. It gets a version earlier than `tesla`, but only after that version has run on our own car. Today it
+is the same as `tesla`.
+
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.13 | Dec 28, 2026 | `tesla-turn-fixes` | 0.1.12 plus better turns with the blinker, now at 20 mph instead of below 19, switches for them on the comma, slowing down for a signaled turn by itself (off by default), blind spots that say when their sensors fail, no slowing on an old GPS position, and no creeping toward a stopped car. See [Blinker turns](TESLA_BLINKER_TURNS.md) | No |
-| 0.1.12 | Dec 28, 2026 | `tesla-route-turns` | 0.1.11 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
-| 0.1.11 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.10 after a second review and a live test on a PC: the drive view says who is steering, PitStop can no longer be used to stop the steering, the maps can be stopped and deleted, and Set Speed Assist never speeds up while the model slows down | No |
+| 0.1.21 | Dec 28, 2026 | `tesla-turn-fixes` | 0.1.20 plus better turns with the blinker, now at 20 mph instead of below 19, switches for them on the comma, slowing down for a signaled turn by itself (off by default), blind spots that say when their sensors fail, no slowing on an old GPS position, and no creeping toward a stopped car. See [Blinker turns](TESLA_BLINKER_TURNS.md) | No |
+| 0.1.20 | Dec 28, 2026 | `tesla-route-turns` | 0.1.12 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
+| 0.1.12 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.11 after a third review, plus: a drive report page (`/report`), steering that joins by itself when a pull comes right after a firm wheel turn, an alert when only cruise is on, a sound when steering comes back after Park or Reverse (once the car rolls), wider turns and eyes for the comma four (both off by default) | No |
+| 0.1.11 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.10 after a second review and a live test on a PC: the drive view says who is steering, PitStop can no longer be used to stop the steering, the maps can be stopped and deleted, and Set Speed Assist never speeds up while the model slows down | No |
 | 0.1.10 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.9 after a full review: 12 problems fixed, among them a way to reboot the comma over Wi-Fi while driving. With the driving switches off, its steering, speed and alert programs gave the same output as the original project's on a recorded drive | No |
 | 0.1.9 | Dec 28, 2026 | `tesla-maps` | 0.1.8 plus a QR code on the comma four that opens the drive view on a phone | No |
 | 0.1.8 | Dec 28, 2026 | `tesla-maps` | Everything so far: 0.1.7 plus Lane Guard, Set Speed Assist and the closer gap (all off by default), set speed always on the comma's screen, and maps around you | No |

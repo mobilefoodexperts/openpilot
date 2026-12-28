@@ -361,13 +361,14 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
-    navTurnSlowing @26;
-    navTurnAcross @27;
-    navTurnSignal @28;
-    navTurnLane @29;
-    navExit @30;
-    turnHeld @31;
-    blindSpotUnavailable @32;
+    cruiseOnly @26;
+    navTurnSlowing @27;
+    navTurnAcross @28;
+    navTurnSignal @29;
+    navTurnLane @30;
+    navExit @31;
+    turnHeld @32;
+    blindSpotUnavailable @33;
   }
 }
 

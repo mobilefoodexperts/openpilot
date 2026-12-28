@@ -15,6 +15,7 @@ from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.lane_guard import STOCK, TUNES, LaneGuard
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
+from openpilot.selfdrive.controls.lib.wide_turns import wide_turn_curvature
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
@@ -152,13 +153,17 @@ class Controls(ControlsExt):
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      new_desired_curvature = model_v2.action.desiredCurvature + lane_guard_curvature if CC.latActive else self.curvature
-    # Stronger turns: in a signaled turn, follow the model's planned path where its steering request lags it
-    if CC.latActive and self.turn_plan_follow and not self.sm.valid['lateralManeuverPlan']:
-      turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
-      plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
-      new_desired_curvature = self.lane_turn_gain.update(new_desired_curvature, CS.vEgo, turn_direction, True, plan_k)
-    else:
+      model_curvature = model_v2.action.desiredCurvature
+      # Stronger turns: in a signaled turn, follow the model's planned path where its steering request lags it
+      if CC.latActive and self.turn_plan_follow:
+        turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
+        plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
+        model_curvature = self.lane_turn_gain.update(model_curvature, CS.vEgo, turn_direction, True, plan_k)
+      # Wider turns: last, so the rear wheels clear whatever path was chosen
+      if self.wide_turns:
+        model_curvature = wide_turn_curvature(model_curvature, self.CP.wheelbase)
+      new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
+    if not (CC.latActive and self.turn_plan_follow) or self.sm.valid['lateralManeuverPlan']:
       self.lane_turn_gain.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
