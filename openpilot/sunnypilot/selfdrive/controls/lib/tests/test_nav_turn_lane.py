@@ -1320,7 +1320,7 @@ class TestTurnLaneWiring(OpenpilotTestCase):
 
   def test_alert(self):
     event = EventNameSP.navTurnLane
-    assert event == 30 and list(EVENTS_SP[event]) == [ET.WARNING]
+    assert event == 33 and list(EVENTS_SP[event]) == [ET.WARNING]
     alert = EVENTS_SP[event][ET.WARNING]
     assert (alert.alert_text_1, alert.alert_text_2, alert.alert_status, alert.alert_size, alert.priority, alert.visual_alert, alert.duration) == \
            ("Moving to Turn Lane", "Steer to stay in your lane", AlertStatus.userPrompt, AlertSize.mid, Priority.LOW, VisualAlert.none, int(0.1 / DT_CTRL))
