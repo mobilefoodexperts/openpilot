@@ -336,6 +336,49 @@ class TestRoute(OpenpilotTestCase):
     assert car.run(3.).speed(8.) > 15.
 
 
+class TestOwnSignal(OpenpilotTestCase):
+  def car(self, side="right", see=RIGHT_LANE, auto=True, **kwargs):
+    car = Car(2, route=(120., "turn", side), see=see, **kwargs)
+    car.turn.auto_signal = auto
+    return car
+
+  def test_right_turn_on_the_route(self):
+    car = self.car()
+    assert car.run(.5).signal == TurnDirection.none  # still far
+    turn = car.run(2.5)
+    assert turn.signal == TurnDirection.turnRight
+    # the car's lamp comes on: the same as a driver's signal
+    turn = car.run(1., right=True)
+    assert turn.signal == TurnDirection.turnRight and turn.hold and turn.active
+    car.route = (500., "turn", "left")  # navd is at the next one already
+    car.run((120. - car.driven) / 6. + .5, right=True, v=6.)
+    assert car.run(1., right=True).signal == TurnDirection.none
+
+  def test_never_left(self):
+    car = self.car("left")
+    for _ in range(12):
+      assert car.run(.5).signal == TurnDirection.none
+
+  def test_when_not(self):
+    assert self.car(auto=False).run(4.).signal == TurnDirection.none
+    assert self.car(see=LEFT_LANE).run(4.).signal == TurnDirection.none  # from the wrong lane
+    car = self.car()
+    car.run(2.5, gas=True)
+    assert car.run(2.).signal == TurnDirection.none  # the driver goes on
+
+  def test_the_driver_ends_it(self):
+    for kwargs in ({"gas": True}, {"left": True}):
+      car = self.car()
+      assert car.run(4.).signal == TurnDirection.turnRight
+      assert car.run(.2, **kwargs).signal == TurnDirection.none
+
+  def test_route_cancelled(self):
+    car = self.car()
+    car.run(4.)
+    car.turn.step(False, False, 12., car.t + .05, nav(0.), False)
+    assert car.turn.signal == TurnDirection.none
+
+
 class TestDrive(OpenpilotTestCase):
   def drive(self, mph, blinker_at, start=350., lag=0., route=True, lanes=None):
     """Drives up to a left turn with the lane changes set to no nudge. The car follows the cruise law."""

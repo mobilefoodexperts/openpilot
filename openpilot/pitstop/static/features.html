@@ -17,6 +17,7 @@
   .sw { flex: none; width: 92px; height: 48px; border: 0; border-radius: 24px; font: 600 17px system-ui, sans-serif; background: #39424d; color: #fff; }
   .sw[aria-checked=true] { background: #1f9d55; } .sw:disabled { opacity: .45; }
   #msg { min-height: 26px; color: #ffb02e; margin: 12px 0 0; }
+  #signal button { font: inherit; font-size: 20px; color: #fff; background: #1f6fd0; border: 0; border-radius: 12px; padding: 14px 24px; margin-right: 10px; } #signal button:disabled { opacity: .5; }
 </style>
 </head>
 <body><main>
@@ -26,6 +27,12 @@
 <table id="controls"></table>
 <h2>Switches</h2>
 <div id="list"></div>
+<div id="signal" hidden>
+<h2>Test the turn signal</h2>
+<p class="note">Turn the switch above on with the car off. Then switch the car on, leave it in Park, and tap a side. Watch the arrows on the dash.</p>
+<button class="btn" id="testLeft">Blink left</button> <button class="btn" id="testRight">Blink right</button>
+<p id="signalMsg" role="status"></p>
+</div>
 <h2>On the Tesla view</h2>
 <table>
 <tr><td>Record, Clips</td><td>Records the picture with your speed on it. Clips stay in this browser.</td></tr>
@@ -41,7 +48,7 @@ This version adds to that work: the Tesla view, the drive report and this page.<
 <p class="note">Lane Guard, Set Speed Assist, the closer following gap, maps around you, the RiView support and the ideas for wider turns and the eyes come from
 <a href="https://github.com/evpilotgo/openpilot">EVPilot</a>. RiView is its own app by <a href="https://github.com/gerrylum/RiView">the EVPilot project</a>.</p>
 <p class="note">All of it is built on <a href="https://github.com/sunnypilot/sunnypilot">sunnypilot</a>, <a href="https://github.com/xnor-tech/openpilot">xnor</a>,
-<a href="https://github.com/BogGyver/openpilot">Tinkla</a> and comma.ai's <a href="https://github.com/commaai/openpilot">openpilot</a>. None of them supports this version.</p>
+<a href="https://github.com/BogGyver/openpilot">Tinkla</a> (also the idea for the turn signal, with <a href="https://github.com/khiles/GF">GF</a> and <a href="https://github.com/ajouatom/openpilot">CarrotPilot</a>) and comma.ai's <a href="https://github.com/commaai/openpilot">openpilot</a>. None of them supports this version.</p>
 </main>
 <script>
 'use strict';
@@ -54,6 +61,7 @@ const FEATURES = [
   ['LaneGuardEnabled', 'Lane Guard (alpha)', 'Nudges the car back when it gets close to a line in a curve, or to the road edge.'],
   ['WideTurns', 'Wider turns (alpha)', 'Takes tight turns a few inches wider, because the back wheels cut inside.'],
   ['RouteTurns', 'Smarter turns (alpha)', 'Before a corner the blinker makes the turn instead of changing lanes. With a route set, the car also slows down for it by itself.'],
+  ['TeslaTurnSignal', 'Turn signal by itself (experiment)', 'Before a right turn on the route the comma asks the car to blink. Left turns stay yours to signal. Do the test below first.'],
   ['OnroadEyes', 'Eyes', 'Shows a pair of eyes on the comma four instead of the road picture. Alerts and your set speed stay.'],
   ['SetSpeedAssist', 'Set Speed Assist (alpha)', 'Gets up to your set speed when the driving model holds back. Only when the comma controls gas and brakes.'],
   ['FollowBufferReduced', 'Closer following gap (alpha)', 'Follows about 10 ft closer. Only when the comma controls gas and brakes.'],
@@ -79,7 +87,7 @@ function controls() {
 }
 
 function show() {
-  $('list').textContent = '';
+  $('list').textContent = ''; $('signal').hidden = !state.TeslaTurnSignal;
   for (const [key, title, text, warn] of FEATURES) {
     if (!(key in state)) continue;  // not in this version
     const row = document.createElement('div'), box = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'), sw = document.createElement('button');
@@ -103,6 +111,18 @@ async function flip(key, title, sw, warn) {
   } catch (e) { $('msg').textContent = `Not changed. ${e.message}`; }
   show();
 }
+
+async function testSignal(side) {
+  const out = $('signalMsg'), both = [$('testLeft'), $('testRight')];
+  both.forEach(b => { b.disabled = true; }); out.textContent = `Asking the car to blink ${side}`;
+  try {
+    const r = await fetch('/api/turn-signal/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ side }) });
+    out.textContent = r.ok ? (await r.json()).message : (await r.text()).slice(0, 160);
+  } catch (e) { out.textContent = 'No connection to the comma'; }
+  both.forEach(b => { b.disabled = false; });
+}
+$('testLeft').onclick = () => testSignal('left');
+$('testRight').onclick = () => testSignal('right');
 
 async function status() {
   try {

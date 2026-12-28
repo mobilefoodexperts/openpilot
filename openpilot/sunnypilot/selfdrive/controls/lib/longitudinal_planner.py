@@ -10,6 +10,7 @@ import time
 
 from openpilot.cereal import messaging, custom, log
 from opendbc.car import structs
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
@@ -57,6 +58,7 @@ class LongitudinalPlannerSP:
     self.mpc = mpc
     self.follow_buffer = FollowBuffer()
     self.route_turn = RouteTurn()
+    self.route_turn.auto_signal = bool(CP.brand == 'tesla' and CP_SP.flags & TeslaFlagsSP.TURN_SIGNAL)
     self.turn_a_min = 0.  # how hard it may brake for the turn on the route
 
   # LongitudinalPlanner assigns this every frame: a release shorter than the debounce keeps the stop
@@ -147,6 +149,7 @@ class LongitudinalPlannerSP:
     longitudinalPlanSP.vTarget = float(self.output_v_target)
     longitudinalPlanSP.aTarget = float(self.output_a_target)
     longitudinalPlanSP.events = self.events_sp.to_msg()
+    longitudinalPlanSP.turnSignal = int(self.route_turn.signal)
 
     # Smart Cruise Control
     smartCruiseControl = longitudinalPlanSP.smartCruiseControl
