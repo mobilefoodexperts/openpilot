@@ -38,6 +38,9 @@ class DrivingLayoutMici(NavScroller):
     route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
                                   description="Before a corner the blinker makes the turn instead of changing lanes. " +
                                               "With a route set, the car also slows down for it by itself.")
+    stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
+                                     description="Steers more into a turn you signaled for when the car turns too wide or gives up halfway. " +
+                                                 "Below 18 mph. Not driven on a Tesla yet.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
@@ -54,6 +57,7 @@ class DrivingLayoutMici(NavScroller):
       self._lane_guard,
       wide_turns,
       route_turns,
+      stronger_turns,
       self._set_speed_assist,
       self._follow_buffer,
       enable_openpilot,
@@ -66,6 +70,7 @@ class DrivingLayoutMici(NavScroller):
       ("LaneGuardEnabled", self._lane_guard),
       ("WideTurns", wide_turns),
       ("RouteTurns", route_turns),
+      ("TurnPlanFollow", stronger_turns),
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),

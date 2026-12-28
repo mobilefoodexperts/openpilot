@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.47 | Dec 28, 2026 | `tesla-next` | 0.1.44 plus **Stronger turns**, off by default. From the neighborhood drive of Dec 28 on the released version: in slow, tight corners the driving model asked for 35 to 180 degrees of wheel where the corner needed 280 to 470, and the driver took over 7 times. In a turn the driver signaled for, the car now follows the model's own planned path when that turns more than its request, with a limit. Made by the turns session (0.1.45), idea from EVPilot. Only this part of it is here | No |
 | 0.1.44 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.43, and a car that waits at a light never counts as having turned, whatever direction the GPS gives | No |
 | 0.1.43 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.42, and the navigation goes on to the next turn as soon as the car is on the next road. Before, that took about 7 seconds and a new route after every turn, so on 200 ft blocks the second turn was missed | No |
 | 0.1.42 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.39, and two turns close together both work: with the blinker on again within about a second of the first corner, the car took the second one at 22 to 25 mph instead of 15, on blocks up to 330 ft (0.1.40 is the blinker experiment and 0.1.41 the Jetlink build, both on 0.1.39) | No |
