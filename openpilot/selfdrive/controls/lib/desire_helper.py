@@ -58,8 +58,12 @@ class DesireHelper:
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
 
     # the blinker is on for a turn on the route: never start a lane change for it. One that is already moving finishes
-    self.route_turn.update(carstate.leftBlinker, carstate.rightBlinker, v_ego, time.monotonic())
+    self.route_turn.update(carstate.leftBlinker, carstate.rightBlinker, v_ego, time.monotonic(),
+                           getattr(carstate, "gasPressed", False))
     for_route_turn = self.route_turn.active and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
+    # one lane our way on the map: beside us is oncoming traffic or the shoulder, so like at a road edge it takes a nudge
+    left_edge_detected = left_edge_detected or self.route_turn.no_lane
+    right_edge_detected = right_edge_detected or self.route_turn.no_lane
 
     if not lateral_active or for_route_turn or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
