@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.69 | Dec 28, 2026 | `tesla-next` | 0.1.68, and Go to from a page on the internet: the Tesla's browser opens it over the car's own LTE, the comma fetches the place over a phone's hotspot. Only with a link file on the device (`car_hub.json`), none comes with the software | No |
 | 0.1.68 | Dec 28, 2026 | `tesla-next` | 0.1.67, and a switch under Settings > Network: tesla wi-fi. The comma stays on a phone's hotspot and shares its own Wi-Fi with the Tesla at the same time, for the page in the Tesla's browser. Off by default. Tried by hand on a comma, not with a Tesla | No |
 | 0.1.67 | Dec 28, 2026 | `tesla-next` | 0.1.66, and the Go to page no longer asks to turn on Smarter turns, and nothing covers its text | No |
 | 0.1.66 | Dec 28, 2026 | `tesla-next` | 0.1.65, and the address set on the Tesla's own map can come through Tessie, a paid service Tesla has approved. The older sign in was closed by Tesla in 2026. It only reads the address, the comma makes its own route there. Never tried with a real car | No |

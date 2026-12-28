@@ -73,12 +73,19 @@ class NavLoopsMixin:
 
   async def handle_nav_loop(self, request):
     try:
-      loop = self._nav_loops()[int(request.match_info["number"])]
+      name = self._nav_loops()[int(request.match_info["number"])]["name"]
     except (ValueError, IndexError):
       raise web.HTTPNotFound(text="Unknown loop") from None
+    self.start_loop(name)
+    return web.json_response({"success": 1, "name": name})
+
+  def start_loop(self, name: str) -> bool:
+    loop = next((x for x in self._nav_loops() if x["name"] == name), None)
+    if loop is None:
+      return False
     self._nav_clear_destination("a loop")
-    self._loop = {"name": loop["name"], "points": loop["points"], "laps": 0, "end": None}
-    return web.json_response({"success": 1, "name": loop["name"]})
+    self._loop = {"name": name, "points": loop["points"], "laps": 0, "end": None}
+    return True
 
   def loop_step(self, position: dict | None, remaining: float | None) -> bool:
     """Once a second. True when navd got a new lap."""

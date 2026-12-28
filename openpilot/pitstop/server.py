@@ -28,6 +28,7 @@ from .drive_view import DriveViewMixin
 from .live import LiveMixin
 from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
+from .car_hub import CarHub
 from .tesla_wifi import CHECK_EVERY, TeslaWifi
 from .onroad_warning import onroad_warning_middleware
 from .web_guard import web_guard_middleware
@@ -118,6 +119,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._map_prebuild_loop,
       self._map_route_loop,
       self._tesla_wifi_loop,
+      CarHub(self).run,
     ):
       threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
 

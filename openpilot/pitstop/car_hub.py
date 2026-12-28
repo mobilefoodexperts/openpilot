@@ -1,0 +1,110 @@
+"""
+Go to from a page on the internet, for the Tesla's own browser: the car opens it over its LTE and joins no Wi-Fi. The page leaves the place in a
+mailbox, the comma fetches it over the phone's hotspot and answers what it does with it. Only this device has the key (car_hub.json, readable by
+its user only, never in Params: backups would hand it out). Without that file nothing runs. The answer has names, never a position.
+"""
+import json
+import logging
+import os
+import time
+import urllib.error
+import urllib.request
+
+from .constants import PITSTOP_DATA_DIR
+
+logger = logging.getLogger("pitstop")
+
+HUB_FILE = "car_hub.json"  # {"url": "https://...", "key": "..."}
+SEEN_FILE = "car_hub_seen"  # the last order done, so a restart does not do it again
+TIMEOUT = 8.
+EVERY = 3.  # s, driving
+EVERY_PARKED = 10.
+SLOWEST = 60.  # after failures, like no internet
+TELL_AGAIN = 20.  # s, the page takes a comma it has not heard for 45 s as offline
+OLD = 6 * 3600.  # s, not what somebody picked yesterday
+
+
+def ask(url: str, key: str, body: dict | None = None) -> dict:
+  request = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method="GET" if body is None else "POST",
+                                   headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "openpilot-pitstop/1.0"})
+  with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+    return json.loads(response.read(20000).decode() or "{}")
+
+
+class CarHub:
+  """server: PitStop, for its destination, loops and state."""
+  def __init__(self, server, ask=ask, folder: str = PITSTOP_DATA_DIR):
+    self.server, self.ask, self.folder = server, ask, folder
+    self.message = ""
+    self.told: dict | None = None
+    self.told_at = -TELL_AGAIN
+    self.failures = 0
+    self.seen = self._read(SEEN_FILE).strip()
+
+  def _read(self, name: str) -> str:
+    try:
+      with open(os.path.join(self.folder, name)) as f:
+        return f.read()
+    except OSError:
+      return ""
+
+  def link(self) -> tuple[str, str] | None:
+    try:
+      data = json.loads(self._read(HUB_FILE))
+      url, key = str(data["url"]).rstrip("/"), str(data["key"])
+    except (ValueError, KeyError, TypeError):
+      return None
+    return (url, key) if url.startswith("https://") and len(key) >= 32 else None
+
+  def do(self, order: dict) -> None:
+    self.message = ""
+    if order.get("stop"):
+      self.server._nav_clear_destination("the car hub")
+    elif order.get("loop"):
+      if not self.server.start_loop(order["loop"]):
+        self.message = "The comma does not know that loop"
+    else:
+      from .navigation import clean_place
+      self.server._nav_apply_destination(clean_place(order), source="hub")
+
+  def status(self) -> dict:
+    loop, destination = self.server.loop_status(), self.server._nav_current_destination()
+    return {"order": self.seen, "going": loop["active"] or (destination or {}).get("name"), "message": self.message, "lap": loop["lap"],
+            "loops": loop["names"], "driving": not self.server.params.get_bool("IsOffroad"), "route": self.server._nav_instruction is not None}
+
+  def step(self, now: float) -> float:
+    """One look. Returns how long to wait for the next."""
+    link = self.link()
+    if link is None:
+      return SLOWEST
+    url, key = link
+    try:
+      answer = self.ask(url + "/order", key)
+      order = answer.get("order")
+      if isinstance(order, dict) and order.get("id") and order["id"] != self.seen:
+        fresh = answer.get("now", 0) - order.get("at", 0) < OLD * 1000
+        self.seen = str(order["id"])
+        with open(os.path.join(self.folder, SEEN_FILE), "w") as f:  # before it is done: an order that breaks something is not tried forever
+          f.write(self.seen)
+        if fresh:
+          try:
+            self.do(order)
+            logger.info("[HUB] did what the car's page asked")
+          except Exception:  # this one order, the next can be fine
+            logger.exception("[HUB] could not use an order")
+            self.message = "The comma could not use that place"
+      status = self.status()
+      if status != self.told or now - self.told_at >= TELL_AGAIN:
+        self.ask(url + "/status", key, status)
+        self.told, self.told_at = status, now
+      self.failures = 0
+    except (OSError, ValueError) as e:  # no internet, or not an answer
+      self.failures += 1
+      if self.failures == 1:
+        logger.warning(f"[HUB] no answer: {type(e).__name__}")
+      return min(EVERY * 2 ** self.failures, SLOWEST)
+    return EVERY if status["driving"] else EVERY_PARKED
+
+  def run(self) -> None:
+    while self.server._running:
+      time.sleep(self.step(time.monotonic()))
