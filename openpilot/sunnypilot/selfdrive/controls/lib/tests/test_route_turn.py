@@ -580,6 +580,16 @@ class TestTopSpeed(OpenpilotTestCase):
     turn = car.run(.5, left=True, v=8.)
     assert turn.active and turn.hold
 
+  def test_does_not_come_and_go_around_20_mph(self):
+    car, seen = Car(1, left=[150.], v=8.5), []
+    for i in range(60):
+      turn = car.run(.1, left=True, v=(19.8 if i % 2 else 20.2) * MPH)
+      seen.append((turn.hold, turn.active, turn.too_early, turn.speed(9.) < math.inf))
+    assert set(seen) == {(False, False, False, False)}
+    car = Car(1, left=[100.], v=9.5)
+    assert not car.run(.2, left=True, v=19.5 * MPH).hold
+    assert car.run(.2, left=True, v=18.5 * MPH).hold
+
   def test_lane_change_as_in_the_original(self):
     drive = TestDrive.drive
     for mph in (22, 29, 45, 65):

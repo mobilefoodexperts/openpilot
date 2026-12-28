@@ -36,8 +36,8 @@ class DrivingLayoutMici(NavScroller):
     wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
                                  description="Takes tight turns a few inches wider, because the back wheels cut inside.")
     route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
-                                  description="Before a corner the blinker makes the turn instead of changing lanes. " +
-                                              "With a route set, the car also slows down for it by itself.")
+                                  description="Below 20 mph only: before a corner the blinker makes the turn, at the right moment " +
+                                              "and at 15 mph or less. From 20 mph up it changes nothing.")
     stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
                                      description="Steers more into a turn you signaled for when the car turns too wide or gives up halfway. " +
                                                  "Below 18 mph. Not driven on a Tesla yet.")

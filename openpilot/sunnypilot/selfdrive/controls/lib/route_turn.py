@@ -36,6 +36,7 @@ TURN_MODIFIERS = {"left": LEFT, "sharp left": LEFT, "right": RIGHT, "sharp right
 # Boki, Dec 28, 2026: nothing may change over 20 mph, on the highway or in a lane change. From here on this does nothing at all: no slowing, no
 # held lane change, no message. A blinker that is still on when the car gets slower counts as new
 TOP_SPEED = 20 * CV.MPH_TO_MS
+TOP_SPEED_BACK = 1 * CV.MPH_TO_MS  # this much slower before it does something again, so it does not come and go around the limit
 
 WINDOW = 140.  # m to the crossing: a blinker this close is for the turn, a sooner one for the turn lane
 MULTI_WINDOW = 105.  # m, from the map with more lanes. On our drives the turns were within 101 m, the nearest lane change was at 152 m
@@ -202,7 +203,7 @@ class RouteTurn:
     if not on_route:
       self.nav_direction, self.nav_uturn = NONE, False
 
-    self.fast = v_ego >= TOP_SPEED
+    self.fast = v_ego >= TOP_SPEED - (TOP_SPEED_BACK if self.fast else 0.)
     blinker = NONE
     if left_blinker != right_blinker and not self.fast:
       blinker = LEFT if left_blinker else RIGHT
