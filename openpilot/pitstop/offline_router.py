@@ -20,7 +20,7 @@ GRAPH_FORMAT = 4
 LOCAL_M = 6000.           # small roads (below tertiary) count this close to the start or the end
 TERTIARY_M = 30000.       # tertiary roads this close
 SNAP_M = 250.             # the start and the end must be this close to a road
-TURN_BACK_S = 60.         # what turning around at the start costs, when the car faces the other way
+TURN_BACK_S = 240.        # what turning around at the start costs, when the car faces the other way: driving around the block is better
 MAX_SPEED = 36.           # m/s, the fastest any road is assumed to be (keeps the search's estimate optimistic)
 MAX_EXPANSIONS = 400_000
 SEARCH_SECONDS = 25.
@@ -367,8 +367,11 @@ class OfflineRouter:
         if c < best_cost.get(END, math.inf):
           best_cost[END], came[END] = c, (node, last[node][1])
           heapq.heappush(heap, (c, c, END))
+      from_start = came[node][0] == START
       for nxt, t, key, i, fwd in adj.get(node, ()):
         c = cost + t
+        if from_start and bearing is not None and key == s.key and i == s.i:
+          c += TURN_BACK_S  # back along the road the car just came on
         if c < best_cost.get(nxt, math.inf):
           best_cost[nxt] = c
           came[nxt] = (node, (key, i, fwd))

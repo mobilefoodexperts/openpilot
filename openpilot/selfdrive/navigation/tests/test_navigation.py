@@ -453,6 +453,40 @@ class TestRouteEngine(unittest.TestCase):
       self.engine.calculate_route((0.003, 0))
     self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
 
+  def test_no_comma_token(self):
+    self.engine.api.get_token.side_effect = AssertionError
+    empty = MagicMock(status_code=200)
+    empty.json.return_value = {'code': 'Ok', 'routes': []}
+    with patch('requests.get', return_value=empty) as get:
+      self.engine.calculate_route((0.002, 0))
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
+
+  def test_without_internet_the_offline_maps_route(self):
+    self.sm.frame = 1
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertGreater(get.call_count, 0)
+      request = self.values['NavRouteRequest']
+      assert isinstance(request, dict)
+      self.assertEqual(request['kind'], 'offline')
+      self.assertIsNone(self.engine.route)
+      # PitStop's answer is taken at the next update, and online is not asked again for a while
+      self.values['NavRouteOverride'] = {**self.override(), 'source': 'offline'}
+      self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+      get.reset_mock()
+      self.sm.frame = 2
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(self.engine.route[1]['name'], 'B St')
+      self.engine.last_position = (0, 0.002)  # off it
+      self.engine.calculate_route((0.002, 0))
+      get.assert_not_called()
+      self.assertEqual(self.engine.device_route_tries, 1)
+      # another destination tries online first again
+      self.values['NavDestination'] = {'longitude': 0.003, 'latitude': 0}
+      self.engine.recompute_hold = 0
+      self.engine.recompute_route(gps_ok=True)
+      self.assertGreater(get.call_count, 0)
+
   def test_routing_choice(self):
     self.assertEqual(self.engine.routing(), 'comma')
     self.engine.mapbox_token = 'pk.mine'
