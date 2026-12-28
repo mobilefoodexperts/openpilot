@@ -501,6 +501,27 @@ class TestRouteEngine(unittest.TestCase):
       self.engine.recompute_route(gps_ok=True)
       self.assertGreater(get.call_count, 0)
 
+  def test_no_internet_after_the_cars_own_route(self):
+    self.values['NavRouteOverride'] = self.override()  # the Tesla's, for this destination
+    self.engine.last_position = (0, 0.002)  # off it
+    kinds = []
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(12):
+        self.engine.calculate_route((0.002, 0))
+        request = self.values['NavRouteRequest']
+        assert isinstance(request, dict)
+        kinds.append(request['kind'])
+      # the car is asked first, then the offline maps, and with neither it rests for a while
+      self.assertEqual(kinds[:6], ['car'] * 3 + ['offline'] * 3)
+      get.assert_called()
+
+  def test_neither_online_nor_offline(self):
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+      self.assertGreater(self.engine.recompute_hold, 60)
+      self.assertEqual(get.call_count, 2)  # at first, and once more after the tries
+
   def test_routing_choice(self):
     self.assertEqual(self.engine.routing(), 'comma')
     self.engine.mapbox_token = 'pk.mine'

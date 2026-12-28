@@ -36,7 +36,7 @@ The speeds come from openpilot's cornering limit (3 m/s2): the tightest path is 
 
 ## First drives
 
-1. Get 0.1.24 working and driven first, as [Tesla versions](TESLA_VERSIONS.md) says, so a problem can be told apart from route turns.
+1. Get 0.1.26 working and driven first, as [Tesla versions](TESLA_VERSIONS.md) says, so a problem can be told apart from route turns.
 2. A quiet neighborhood by day, no traffic, one block at a time. Hands on the wheel, foot over the brake.
 3. Easy right turns first, then left turns with nobody coming.
 4. Save the drives: each turn command is in the log as `nav_turn_pulse`.

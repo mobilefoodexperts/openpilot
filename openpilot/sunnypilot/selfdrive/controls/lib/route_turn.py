@@ -16,7 +16,8 @@ On a route the car already eases down to APPROACH_SPEED before the blinker: on o
 late to slow down from 29 mph without braking hard. It never turns without the blinker. Driveways and parking lots are not on the map.
 
 Which lane we are in comes from the camera (RoadSides). On our drives every real lane change to the left started with the right road edge 1.8 to
-3 m away, every left turn on a road with more lanes with it 4.4 m or more away. In the wrong lane for the turn, the lane change comes first.
+3 m away, every left turn on a road with more lanes with it 4.4 m or more away. In the right lane the blinker to the left is for a lane change, and
+never makes the car slow down or turn from there.
 """
 import math
 
@@ -37,7 +38,7 @@ MULTI_WINDOW = 105.  # m, from the map with more lanes. On our drives the turns 
 MULTI_SPEED_MAX = 35 * CV.MPH_TO_MS
 SINGLE_SPEED_MAX = 45 * CV.MPH_TO_MS  # no slowing from the map above it
 TURN_LANE_MAX = 200.  # m, a blinker in the left lane this long before a street is for its turn lane
-LANE_CHANGE_ROOM = 60.  # m, enough to get into the right lane for the turn first
+LANE_CHANGE_ROOM = 60.  # m, enough to change lanes before the turn
 SIDES_SPEED_MAX = 45 * CV.MPH_TO_MS  # faster, a shoulder looks like a lane
 EDGE_NO_LANE = 4.3  # m from the middle of the car to the road edge, closer there is no lane between
 LANE_WIDTH = 3.6
@@ -50,12 +51,13 @@ APPROACH_SPEED = 22 * CV.MPH_TO_MS
 APPROACH_DECEL, APPROACH_DECEL_MAX = 0.9, 1.2  # m/s^2
 BEFORE_TURN = 28.  # m, be slow this long before the middle of the crossing: the position can be a second old
 IN_CROSSING = 25.  # m, from here on the slow speed stays until AFTER_TURN, whatever the blinker and the route do
-AFTER_TURN = 25.  # m past the middle
+AFTER_TURN = 15.  # m past the middle
 
 NAV_QUIET = 2.  # s without a word from navd, which publishes every second
 NAV_TIMEOUT = 12.  # s, navd is silent while it asks for a new route. The distance goes on with the car
 MAP_TIMEOUT = 2.5  # s
-MAP_STEADY = 1.  # s, the same kind of road this long before it counts
+MAP_STEADY = 1.  # s, the same kind of road this long, and
+MAP_STEADY_FIXES = 3  # this often, before the car slows down for it
 STREET_GONE = 1.  # s without the street on the map
 JUMP = 40.  # m, a bigger step in the distance is another maneuver, not noise
 STREET_JUMP = 20.
@@ -80,6 +82,11 @@ class RoadSides:
   @property
   def nothing_right(self) -> bool:
     return self.edge is not None and self.edge < EDGE_NO_LANE and self.outer < 0.25
+
+  @property
+  def in_right_lane(self) -> bool:
+    """The edge right beside us and no lane marking in between."""
+    return self.nothing_right and self.line < 0.5
 
   def in_left_lane(self, lanes: int) -> bool:
     """Of a road with this many lanes our way."""
@@ -107,12 +114,14 @@ class RouteTurn:
     self.nav_distance = math.inf
     self.nav_last = math.inf
     self.declined = False  # the driver pressed the gas before this turn
+    self.passed = False  # that maneuver was counted already
     self.passing = -math.inf  # m to the middle of a crossing the car eased down for without a blinker
     # the map
     self.road = None
     self.lanes = 0
     self.road_t = -math.inf
     self.road_since = -math.inf
+    self.road_fixes = 0
     self.streets = {LEFT: [], RIGHT: []}
     # this blinker
     self.blinker = NONE
@@ -147,9 +156,11 @@ class RouteTurn:
     self.step(left_blinker, right_blinker, v_ego, t, nav, self.sm.valid["navInstruction"], gas)
 
   def set_road(self, road, t: float) -> None:
-    kind = (road.noLaneLeft, road.noLaneRight)
+    kind = (road.noLaneLeft, road.noLaneRight, road.oneWay)
     if kind != self.road or t - self.road_t > MAP_TIMEOUT:
       self.road_since = t
+      self.road_fixes = 0
+    self.road_fixes += 1
     self.road, self.road_t, self.lanes = kind, t, road.lanes
     self.streets = {LEFT: list(road.left), RIGHT: list(road.right)}
 
@@ -162,7 +173,7 @@ class RouteTurn:
     turn = nav.maneuverType in TURN_TYPES
     direction = TURN_MODIFIERS.get(nav.maneuverModifier, NONE) if turn else NONE
     if direction != self.nav_direction or abs(nav.maneuverDistance - self.nav_distance) > JUMP:
-      self.declined = False
+      self.declined = self.passed = False
     self.nav_t, self.nav_direction, self.nav_uturn = t, direction, nav.maneuverModifier == "uturn"
     self.nav_distance = self.nav_last = nav.maneuverDistance
 
@@ -200,8 +211,8 @@ class RouteTurn:
       if not self.from_map:
         self._stop_slowing()
 
-    # a tap to get going in the corner is not a no
-    if gas and v_ego > self.turn_speed + 1. and self.distance > IN_CROSSING:
+    # a tap to get going in the corner is not a no, going faster on the way out of it is
+    if gas and v_ego > self.turn_speed + 1.5 and not 0. < self.distance < IN_CROSSING:
       self.may_slow = False
       self._stop_slowing()
       if self.approach_speed() < v_ego + 2.:
@@ -210,30 +221,35 @@ class RouteTurn:
 
     # holding a lane change back needs no second look, braking does
     known = self.road is not None and t - self.road_t < MAP_TIMEOUT
-    road_ok = known and t - self.road_since >= MAP_STEADY
+    road_ok = known and t - self.road_since >= MAP_STEADY and self.road_fixes >= MAP_STEADY_FIXES
     lanes = self.lanes if known else 0
     sides_ok = v_ego < SIDES_SPEED_MAX
     no_lane = known and (self.road[0] and lanes == 1 if blinker == LEFT else self.road[1])
     nothing_right = sides_ok and blinker == RIGHT and self.sides.nothing_right
     # in the left lane, or on a road of unknown width, there is only a turn lane to go to
-    left_only_turn_lane = blinker == LEFT and ((known and self.road[0]) or (sides_ok and self.sides.in_left_lane(lanes)))
-    wrong_lane = sides_ok and lanes >= 2 and (self.sides.nothing_right if blinker == LEFT else self.sides.in_left_lane(lanes))
+    left_only_turn_lane = blinker == LEFT and known and (self.road[0] or (sides_ok and not self.road[2] and self.sides.in_left_lane(lanes)))
+    # nobody turns left from the right lane, or right from the left one
+    wrong_lane = sides_ok and lanes >= 2 and (self.sides.in_right_lane if blinker == LEFT else self.sides.in_left_lane(lanes))
+    getting_over = wrong_lane and blinker == LEFT
     nav_turn = blinker != NONE and blinker == self.nav_direction and -AFTER_TURN < self.nav_distance < WINDOW
     if blinker != NONE:
       streets = self.streets[blinker]
       if came_on and known and not no_lane and not on_route and not gas and v_ego < MULTI_SPEED_MAX and \
-         streets and streets[0] < MULTI_WINDOW and not (wrong_lane and streets[0] > LANE_CHANGE_ROOM):
-        self.hold = self.map_turn = True
-      if came_on and left_only_turn_lane and not any(MULTI_WINDOW <= d < TURN_LANE_MAX for d in streets):
+         streets and streets[0] < MULTI_WINDOW and not (getting_over and streets[0] > LANE_CHANGE_ROOM):
+        self.hold = True
+        self.map_turn = not wrong_lane
+      if came_on and left_only_turn_lane and not (lanes >= 2 and streets and MULTI_WINDOW <= streets[0] < TURN_LANE_MAX):
         self.hold = True
       if no_lane or nothing_right:
         self.hold = self.map_turn = True
-      nav_turn = nav_turn and not (wrong_lane and self.nav_distance > LANE_CHANGE_ROOM)
+      if nav_turn and getting_over and self.nav_distance > LANE_CHANGE_ROOM:
+        nav_turn = False
       # nav_desire.py holds the lane change for its turns, but forgets the route sooner than this when navd goes silent
       quiet = t - self.nav_t > NAV_QUIET
       if (not self.elsewhere or quiet) and (nav_turn or (self.nav_uturn and blinker == LEFT and self.nav_distance < WINDOW)):
         self.hold = True
 
+    nav_turn = nav_turn and not wrong_lane
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
     if self.direction == NONE and self.may_slow and blinker != NONE:
       if nav_turn:
@@ -245,8 +261,8 @@ class RouteTurn:
           self.direction, self.distance, self.from_map, self.street_t = blinker, street, True, t
 
     # through the crossing without a blinker, or with the route already at the next maneuver
-    if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.elsewhere:
-      self.passing = self.nav_distance
+    if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed and not self.elsewhere:
+      self.passing, self.passed = self.nav_distance, True
 
   def _update_slowing(self, blinker, v_ego: float, t: float, road_ok: bool, on_route: bool) -> None:
     if self.direction == NONE:
@@ -257,14 +273,18 @@ class RouteTurn:
       return
     if self.from_map:
       near = min(self.streets[self.direction], key=lambda d: abs(d - self.distance), default=math.inf)
-      if road_ok and abs(near - self.distance) < STREET_JUMP:
+      if road_ok and self.distance > IN_CROSSING and abs(near - self.distance) < STREET_JUMP:
         self.distance, self.street_t = near, t
-      gone = t - self.street_t > STREET_GONE and v_ego > 3.  # standing there is no position to go by
-    else:
+      if not road_ok:
+        self.street_t = t  # no position to go by, like standing at the light: on the distance driven
+      gone = t - self.street_t > STREET_GONE
+    elif self.distance > IN_CROSSING:  # from there the distance driven: on the new road navd still measures along the old one
       same = on_route and self.nav_direction == self.direction and abs(self.nav_distance - self.distance) < JUMP
       if same:
         self.distance = self.nav_distance
       gone = not same
+    else:
+      gone = False
     if self.distance > IN_CROSSING and (blinker != self.direction or gone):
       self._stop_slowing()
 

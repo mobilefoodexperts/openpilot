@@ -33,6 +33,7 @@ class RoadAhead:
   lanes: int = 0  # the car's way, 0 unknown
   no_lane_left: bool = False  # nothing on that side going our way: oncoming traffic, or the edge of the road
   no_lane_right: bool = False
+  one_way: bool = False
   left: list[float] = field(default_factory=list)  # m to the next streets on that side, nearest first
   right: list[float] = field(default_factory=list)
 
@@ -158,7 +159,7 @@ class RoadAheadFinder:
       road, i, way = r, k + w, w
       gone += step
     # left on a two way road of unknown width may be the oncoming side
-    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, left, right)
+    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, snap[0].oneway, left, right)
 
 
 def main():
@@ -174,7 +175,8 @@ def main():
     source = next((s for s in ("gpsLocationExternal", "gpsLocation") if sm.updated[s] and sm.valid[s] and sm[s].hasFix), None)
     gps = sm[source] if source else None
     # the direction is noise when the car stands or the position is poor. A receiver that doesn't say how good it is counts as poor
-    if gps is not None and gps.speed > 2. and 0. < gps.horizontalAccuracy < 10. and time.monotonic() > retry_at:
+    accuracy = (gps.horizontalAccuracy or gps.verticalAccuracy) if gps is not None else 0.  # one receiver only gives the second
+    if gps is not None and gps.speed > 2. and 0. < accuracy < 10. and time.monotonic() > retry_at:
       try:
         road = finder.look(gps.latitude, gps.longitude, gps.bearingDeg)
       except Exception:  # a damaged map square
@@ -185,6 +187,7 @@ def main():
         msg.roadAheadSP.lanes = min(road.lanes, 255)
         msg.roadAheadSP.noLaneLeft = road.no_lane_left
         msg.roadAheadSP.noLaneRight = road.no_lane_right
+        msg.roadAheadSP.oneWay = road.one_way
         msg.roadAheadSP.left = road.left[:3]
         msg.roadAheadSP.right = road.right[:3]
     pm.send("roadAheadSP", msg)
