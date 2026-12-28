@@ -35,9 +35,9 @@ class DrivingLayoutMici(NavScroller):
                                                    "Off while Blendful is on.")
     wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
                                  description="Takes tight turns a few inches wider, because the back wheels cut inside.")
-    route_turns = BigParamControl("turns on the route (alpha)", "RouteTurns",
-                                  description="With a route set, the car slows down before a turn, " +
-                                              "and the blinker there makes the turn instead of changing lanes.")
+    route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
+                                  description="Before a corner the blinker makes the turn instead of changing lanes. " +
+                                              "With a route set, the car also slows down for it by itself.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
@@ -57,10 +57,10 @@ class DrivingLayoutMici(NavScroller):
                                                        "Not driven on a Tesla yet.")
     self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
                                         description="Makes the turns on your route when you confirm each one with the blinker: signal when the comma " +
-                                                    "asks and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Replaces turns on the " +
-                                                    "route. Needs navigation and alpha longitudinal. It can't see cross traffic or people: check " +
-                                                    "that it's clear, hands on the wheel, foot over the brake. Blinker off calls it off until " +
-                                                    "Turning shows. After that, steer or brake.")
+                                                    "asks and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Smarter turns then only " +
+                                                    "has the turns without a route. Needs navigation and alpha longitudinal. It can't see cross " +
+                                                    "traffic or people: check that it's clear, hands on the wheel, foot over the brake. Blinker " +
+                                                    "off calls it off until Turning shows. After that, steer or brake.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
