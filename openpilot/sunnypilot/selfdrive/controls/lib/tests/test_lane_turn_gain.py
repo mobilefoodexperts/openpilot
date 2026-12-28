@@ -6,7 +6,7 @@ import numpy as np
 from openpilot.cereal import log
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import (
   LaneTurnGain, TurnDirection, TURN_PLAN_LEAD, TURN_PLAN_MAX_CURVATURE, TURN_PLAN_SPEED_BP, plan_curvature,
-  TURN_RIGHT_MAX_RATIO, TURN_RIGHT_MIN_CAP, TURN_EXIT_RATE,
+  TURN_RIGHT_MAX_RATIO, TURN_RIGHT_MIN_CAP, TURN_LEFT_MAX_RATIO, TURN_LEFT_MIN_CAP, TURN_EXIT_RATE,
 )
 
 LEFT, RIGHT, NONE = TurnDirection.turnLeft, TurnDirection.turnRight, TurnDirection.none
@@ -56,17 +56,17 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     self.assertEqual(settle(LaneTurnGain(), 0.02, 4.0, RIGHT, active=False, plan_k=0.1), 0.02)
 
   def test_plan_capped(self):
-    # left: right turns have their own, tighter cap (test_right_turn_capped_relative_to_action)
-    self.assertAlmostEqual(settle(LaneTurnGain(), -0.05, 3.0, LEFT, plan_k=-0.3), -TURN_PLAN_MAX_CURVATURE, places=6)
+    # both sides also have a cap relative to the action (test_right_turn_capped_relative_to_action)
+    self.assertAlmostEqual(settle(LaneTurnGain(), -0.1, 3.0, LEFT, plan_k=-0.3), -TURN_PLAN_MAX_CURVATURE, places=6)
     # the action alone past the cap is left alone
     self.assertEqual(settle(LaneTurnGain(), 0.19, 3.0, RIGHT, plan_k=0.3), 0.19)
     self.assertEqual(settle(LaneTurnGain(), -0.19, 3.0, LEFT, plan_k=-0.3), -0.19)
 
   def test_plan_speed_window(self):
-    full = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[2], LEFT, plan_k=-0.1)
-    mid = -settle(LaneTurnGain(), -0.02, sum(TURN_PLAN_SPEED_BP[2:]) / 2, LEFT, plan_k=-0.1)
-    off = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[3] + 0.5, LEFT, plan_k=-0.1)
-    self.assertAlmostEqual(full, 0.1, places=6)  # full strength up to ~12 mph
+    full = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[2], LEFT, plan_k=-0.07)
+    mid = -settle(LaneTurnGain(), -0.02, sum(TURN_PLAN_SPEED_BP[2:]) / 2, LEFT, plan_k=-0.07)
+    off = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[3] + 0.5, LEFT, plan_k=-0.07)
+    self.assertAlmostEqual(full, 0.07, places=6)  # full strength up to ~12 mph
     self.assertLess(mid, full)
     self.assertGreater(mid, 0.02)
     self.assertEqual(off, 0.02)
@@ -75,7 +75,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # waiting to turn left across traffic: the wheel stays where the model asks for it
     for v in (0.0, 0.5, 1.25, 2.0):
       self.assertAlmostEqual(settle(LaneTurnGain(), -0.012, v, LEFT, plan_k=-0.13), -0.012, places=6)
-    self.assertLess(settle(LaneTurnGain(), -0.012, 3.0, LEFT, plan_k=-0.13), -0.1)
+    self.assertAlmostEqual(settle(LaneTurnGain(), -0.012, 3.0, LEFT, plan_k=-0.13), -TURN_LEFT_MIN_CAP, places=6)
 
   def test_plan_blends_in_and_out(self):
     g = LaneTurnGain()
@@ -104,7 +104,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # route 000000b3: the plan jumps frame to frame; the command must not follow every jump
     rng = np.random.default_rng(0)
     g = LaneTurnGain()
-    outs = [g.update(-0.05, 3.0, LEFT, True, -0.10 + rng.normal(0, 0.01)) for _ in range(500)]
+    outs = [g.update(-0.07, 3.0, LEFT, True, -0.10 + rng.normal(0, 0.01)) for _ in range(500)]
     tail = np.array(outs[200:])
     self.assertAlmostEqual(float(tail.mean()), -0.10, delta=0.005)
     self.assertLess(float(np.std(np.diff(tail))), 0.002)
@@ -116,9 +116,11 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # a lagging action can still turn in up to the floor
     out = settle(LaneTurnGain(), 0.019, 3.5, RIGHT, frames=300, plan_k=0.14)
     self.assertAlmostEqual(out, TURN_RIGHT_MIN_CAP, places=4)
-    # left turns keep the full plan
+    # left turns get more, up to HW1's wheel limit
     out = settle(LaneTurnGain(), -0.071, 3.5, LEFT, frames=300, plan_k=-0.14)
-    self.assertAlmostEqual(out, -TURN_PLAN_MAX_CURVATURE, places=4)  # HW1's wheel limit
+    self.assertAlmostEqual(out, -TURN_LEFT_MAX_RATIO * 0.071, places=4)
+    out = settle(LaneTurnGain(), -0.1, 3.5, LEFT, frames=300, plan_k=-0.16)
+    self.assertAlmostEqual(out, -TURN_PLAN_MAX_CURVATURE, places=4)
 
   def test_exit_follows_action_unwind(self):
     # route 000000b4: action unwinds 0.10 -> 0 after the turn while the smoothed plan stays at ~0.13;
@@ -144,6 +146,59 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     self.assertGreater(out, 0.02 + 0.0004 * 149 + 0.005)
     self.assertEqual(g.exit, 0.0)
     self.assertGreater(TURN_EXIT_RATE, 0.0)
+
+  def slow_corner(self, side, v, turned_deg, frames=200, action=0.02, plan=0.0, far=0.2):
+    """The car has turned so far at 3 m/s, then goes on at v."""
+    g, k = LaneTurnGain(), 1. if side == RIGHT else -1.
+    for _ in range(100):
+      g.update(k * action, 3.0, side, True, k * plan, k * far, k * np.radians(turned_deg) / 3.0)
+    return [k * g.update(k * action, v, side, True, k * plan, k * far, 0.) for _ in range(frames)]
+
+  def test_follows_the_plan_in_a_slow_corner(self):
+    # Dec 28, 2026, 11:50 and 13:05 min: 1.6 to 2.4 m/s, 8 to 18 deg into a right turn, action ~0.03, the path ahead ~0.2
+    for v in (1.6, 2.0, 2.4):
+      self.assertAlmostEqual(self.slow_corner(RIGHT, v, 10., action=0.03)[-1], TURN_RIGHT_MIN_CAP, delta=0.002)
+      self.assertAlmostEqual(self.slow_corner(LEFT, v, 10., action=0.03)[-1], TURN_LEFT_MIN_CAP, delta=0.002)
+
+  def test_waiting_to_turn_is_not_a_slow_corner(self):
+    for v in (0., 0.5, 1.6, 2.0):
+      self.assertAlmostEqual(self.slow_corner(LEFT, v, 3.)[-1], 0.02, places=6)  # hardly turned yet
+    self.assertAlmostEqual(self.slow_corner(LEFT, 0.9, 20.)[-1], 0.02, places=6)  # stopped in the corner
+    self.assertAlmostEqual(self.slow_corner(LEFT, 2.0, -20.)[-1], 0.02, places=6)  # turned the other way
+
+  def test_slow_corner_has_no_jumps(self):
+    g, outs = LaneTurnGain(), []
+    for i in range(600):
+      v = 3.5 - 0.005 * i  # from a normal corner speed down to a walk
+      outs.append(g.update(0.05, v, RIGHT, True, 0.07, 0.2, 0.05))
+    self.assertLess(max(abs(b - a) for a, b in itertools.pairwise(outs)), 0.002)
+    self.assertLessEqual(max(outs), TURN_RIGHT_MIN_CAP + 1e-6)
+
+  def test_a_stall_in_the_corner_is_not_its_end(self):
+    # Dec 28, 2026, 11:50 min: 10 to 20 deg into the turn the action fell from 110 to 50 deg of wheel as the car slowed to a walk
+    for turned, helped in ((15., True), (60., False)):
+      g = LaneTurnGain()
+      for _ in range(100):
+        g.update(0.045, 3.0, RIGHT, True, 0.05, 0.2, np.radians(turned) / 3.0)
+      out = [g.update(0.025, 1.8, RIGHT, True, 0.0, 0.2, 0.) for _ in range(150)][-1]
+      self.assertEqual(out > 0.07, helped, turned)
+
+  def test_the_next_corner_starts_over(self):
+    g = LaneTurnGain()
+    for _ in range(100):
+      g.update(0.02, 3.0, RIGHT, True, 0.0, 0.2, 0.05)
+    settle(g, 0.0, 2.0, NONE)
+    self.assertEqual(g.turned, 0.0)
+
+  def test_right_is_positive_as_in_controlsd(self):
+    from opendbc.car.tesla.interface import CarInterface
+    from opendbc.car.tesla.values import CAR
+    from opendbc.car.vehicle_model import VehicleModel
+    VM = VehicleModel(CarInterface.get_non_essential_params(CAR.TESLA_MODEL_X_HW1))
+    curvature = -VM.calc_curvature(np.radians(-100.), 2.0, 0.)  # controlsd's own line, with the wheel to the right
+    g = LaneTurnGain()
+    g.update(0.02, 2.0, RIGHT, True, 0.0, 0.2, curvature)
+    self.assertGreater(g.turned, 0.0)
 
 
 if __name__ == "__main__":

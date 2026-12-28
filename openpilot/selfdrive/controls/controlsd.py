@@ -26,7 +26,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
-from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import TURN_PLAN_FAR_LEAD, LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -158,7 +158,8 @@ class Controls(ControlsExt):
       if CC.latActive and self.turn_plan_follow:
         turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
         plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
-        model_curvature = self.lane_turn_gain.update(model_curvature, CS.vEgo, turn_direction, True, plan_k)
+        far_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x), TURN_PLAN_FAR_LEAD)
+        model_curvature = self.lane_turn_gain.update(model_curvature, CS.vEgo, turn_direction, True, plan_k, far_k, self.curvature)
       # Wider turns: last, so the rear wheels clear whatever path was chosen
       if self.wide_turns:
         model_curvature = wide_turn_curvature(model_curvature, self.CP.wheelbase)
