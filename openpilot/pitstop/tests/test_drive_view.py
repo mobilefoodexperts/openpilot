@@ -230,6 +230,7 @@ class TestSocket(unittest.TestCase):
       server.params = None
       app = web.Application()
       app.router.add_get("/drive", server.handle_drive_page)
+      app.router.add_get("/tesla", server.handle_drive_page)
       app.router.add_get("/api/drive/ws", server.handle_drive_ws)
       async with TestClient(TestServer(app)) as client:
         await check(client, server)
@@ -247,6 +248,7 @@ class TestSocket(unittest.TestCase):
   def test_waits_for_the_page_and_switches_camera(self):
     async def check(client, server):
       self.assertEqual(200, (await client.get("/drive")).status)
+      self.assertEqual(200, (await client.get("/tesla")).status)
       async with client.ws_connect("/api/drive/ws") as ws:
         for _ in range(drive_view.IN_FLIGHT):
           self.assertEqual("road", json.loads(await ws.receive_str())["cam"])

@@ -1,7 +1,7 @@
-"""Drive view: the road camera with the planned path, lane lines and lead car drawn over it, as one full-screen page (/drive).
+"""Tesla view: the road camera with the planned path, lane lines and lead car drawn over it, as one full-screen page (/tesla).
 
 Made for the car's own browser. A Tesla's browser won't open 192.168.x.x addresses and may not play video while driving, so
-this is a page of small pictures drawn on a canvas, reached on the comma's hotspot (http://100.100.0.1/drive).
+this is a page of small pictures drawn on a canvas, reached on the comma's hotspot (http://100.100.0.1/tesla).
 
 At most two pictures are on their way: the next is only made once the page says it has drawn one, so a slow browser or weak
 Wi-Fi lowers the picture rate instead of falling behind. Making pictures may take a quarter of one processor core at most:
@@ -274,7 +274,7 @@ class DriveViewMixin(PitStopBase):
     if origin and origin.split("://", 1)[-1] != request.host:
       raise web.HTTPForbidden(text="only PitStop's own page may open this")
     if self._drive_viewers >= MAX_VIEWERS:
-      raise web.HTTPServiceUnavailable(text="too many drive views are open")
+      raise web.HTTPServiceUnavailable(text="the Tesla view is open too many times")
     ws = web.WebSocketResponse(heartbeat=5, max_msg_size=1024)
     self._drive_viewers += 1
     try:

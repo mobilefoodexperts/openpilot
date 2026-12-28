@@ -20,13 +20,13 @@
 </style>
 </head>
 <body><main>
-<header><h1>Features and controls <span class="note" id="ver"></span></h1><a class="btn" href="/drive">Drive view</a><a class="btn" href="/report">Drive report</a><a class="btn" href="/">PitStop</a></header>
+<header><h1>Features and controls <span class="note" id="ver"></span></h1><a class="btn" href="/tesla">Tesla view</a><a class="btn" href="/report">Drive report</a><a class="btn" href="/">PitStop</a></header>
 <p id="msg" role="status"></p>
 <h2>While driving</h2>
 <table id="controls"></table>
 <h2>Switches</h2>
 <div id="list"></div>
-<h2>On the Drive view</h2>
+<h2>On the Tesla view</h2>
 <table>
 <tr><td>Record, Clips</td><td>Records the picture with your speed on it. Clips stay in this browser.</td></tr>
 <tr><td>Details</td><td>Steering, speeding up and braking, gap to the car ahead, and driver attention.</td></tr>
@@ -37,7 +37,7 @@
 </table>
 <h2 id="credits">Credits</h2>
 <p class="note">PitStop was made by <a href="https://github.com/P6g9YHK6">P6g9YHK6</a>, who also made the older Teslas (Autopilot HW1) work with this software.
-This version adds to that work: the Drive view, the drive report and this page.</p>
+This version adds to that work: the Tesla view, the drive report and this page.</p>
 <p class="note">Lane Guard, Set Speed Assist, the closer following gap, maps around you, the RiView support and the ideas for wider turns and the eyes come from
 <a href="https://github.com/evpilotgo/openpilot">EVPilot</a>. RiView is its own app by <a href="https://github.com/gerrylum/RiView">the EVPilot project</a>.</p>
 <p class="note">All of it is built on <a href="https://github.com/sunnypilot/sunnypilot">sunnypilot</a>, <a href="https://github.com/xnor-tech/openpilot">xnor</a>,
@@ -48,7 +48,7 @@ This version adds to that work: the Drive view, the drive report and this page.<
 const FEATURES = [
   ['MadsUnifiedEngagementMode', 'One pull for cruise and steering', 'Off: the first pull is cruise only, a second pull adds steering.'],
   ['AlphaLongitudinalEnabled', 'The comma controls gas and brakes (alpha)', "Turns off the car's automatic emergency braking. Off: the car's own cruise handles speed and the comma only steers.", true],
-  ['OpviewEnabled', 'RiView app', 'Lets the RiView app on a phone or tablet show the live view. Works from the next time the car is turned on.'],
+  ['OpviewEnabled', 'Phone app (RiView)', 'Only for people who use the RiView app, made by the EVPilot project. The Tesla view works without it. Works from the next time the car is turned on.'],
   ['NavigationEnabled', 'Navigation (alpha)', 'Turn-by-turn directions on the comma. Set the destination on the Map page.'],
   ['AlwaysShowSetSpeed', 'Always show set speed', "Keeps your set speed on the comma's driving screen."],
   ['LaneGuardEnabled', 'Lane Guard (alpha)', 'Nudges the car back when it gets close to a line in a curve, or to the road edge.'],

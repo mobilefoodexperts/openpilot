@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Drive view</title>
+<title>Tesla view</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0d10; color: #fff; overflow: hidden;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
@@ -239,7 +239,7 @@ function connect() {
     pic.src = url;
   };
   s.onclose = () => { if (s === ws) { ws = null; lost('No connection to the comma'); setTimeout(connect, 1500);
-    fetch('/api/status').then(r => { if (r.status === 401) location.href = '/login?next=/drive'; }).catch(() => {}); } };
+    fetch('/api/status').then(r => { if (r.status === 401) location.href = '/login?next=/tesla'; }).catch(() => {}); } };
 }
 // an old picture must never look live
 setInterval(() => { if (ws && Date.now() - lastMsg > (data ? 2500 : 15000)) { const s = ws; ws = null; s.close(); lost('No connection to the comma'); setTimeout(connect, 500); } }, 500);
