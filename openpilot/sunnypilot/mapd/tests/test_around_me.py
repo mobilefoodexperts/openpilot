@@ -7,17 +7,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.sunnypilot.mapd import around_me, tile_download
 from openpilot.sunnypilot.mapd.around_me import AroundMe, remove_other_tiles
 
 HOME = {"latitude": 43.5, "longitude": -96.7}
 
 
+KNOWN = ("OsmAroundKm", "IsOffroad", "NetworkMetered", "LastGPSPositionFused", "OsmDownloadPending", "OSMDownloadProgress", "OsmDownloadedDate",
+         "OsmLocal", "OsmLocationName", "OsmLocationTitle", "OsmStateName", "OsmStateTitle")
+
+
 class FakeParams(dict):
+  def get(self, key, default=None):
+    assert key in KNOWN  # each one is checked against params_keys.h below
+    return super().get(key, default)
+
   def get_bool(self, key):
     return bool(self.get(key))
 
   def put(self, key, value, block=False):
+    assert key in KNOWN
     self[key] = value
 
   put_bool = put
@@ -72,6 +82,41 @@ def setup(tmp_path, km=160, **kw):
 def finish(a):
   a.update()
   a.thread.join(20)
+
+
+def test_the_keys_are_real():
+  with open(os.path.join(BASEDIR, "openpilot", "common", "params_keys.h")) as f:
+    keys = f.read()
+  assert all(f'{{"{key}",' in keys for key in KNOWN)
+
+
+@pytest.mark.parametrize("change", [{"IsOffroad": False}, {"NetworkMetered": True}, {"OsmAroundKm": 0}])
+def test_stops_when_you_drive_off_or_cancel(tmp_path, server, monkeypatch, change):
+  params, a, _ = setup(tmp_path)
+  progress = a._progress
+
+  def after_the_first(done, failed, total):
+    progress(done, failed, total)
+    if done == 1:
+      params.update(change)
+  monkeypatch.setattr(a, "_progress", after_the_first)
+  finish(a)
+  assert (tmp_path / "offline" / "30" / "-100" / "roads").read_text() == "old"  # nothing replaced
+  assert params["OsmStateName"] == "SD" and len(a.have) == 1
+  if "OsmAroundKm" in change:
+    return
+  params.update({"IsOffroad": True, "NetworkMetered": False})
+  seen = []
+  monkeypatch.setattr(a, "_progress", lambda *p: seen.append(p[0]))
+  finish(a)
+  assert seen[0] == 1 and "OsmAroundKm" not in params  # goes on where it was
+
+
+def test_waits_for_mapds_own_download(tmp_path):
+  _, a, _ = setup(tmp_path)
+  a.mapd_downloading = lambda: True
+  a.update()
+  assert a.thread is None
 
 
 def test_tiles_cover_the_circle():

@@ -112,7 +112,11 @@ def _safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
   return members
 
 
-def _download_one(tile: Tile, root: str, retries: int = 3, timeout: float = 60.0) -> bool:
+class Stopped(Exception):
+  """The download is not wanted any more, or not now."""
+
+
+def _download_one(tile: Tile, root: str, wanted: Callable[[], bool], retries: int = 3, timeout: float = 60.0) -> bool:
   tmp_dir = os.path.join(root, "tmp_area")
   os.makedirs(tmp_dir, exist_ok=True)
   tmp_file = os.path.join(tmp_dir, f"{tile[0]}_{tile[1]}.tar.gz")
@@ -124,8 +128,13 @@ def _download_one(tile: Tile, root: str, retries: int = 3, timeout: float = 60.0
           with open(tmp_file, "wb") as f:
             for chunk in resp.iter_content(chunk_size=1 << 20):
               f.write(chunk)
+              if not wanted():
+                raise Stopped
         with tarfile.open(tmp_file, "r:gz") as tar:
-          tar.extractall(root, members=_safe_members(tar), filter="data")
+          for member in _safe_members(tar):
+            if not wanted():
+              raise Stopped
+            tar.extract(member, root, filter="data")
         return True
       except (requests.RequestException, tarfile.TarError, OSError):
         if attempt < retries - 1:
@@ -136,16 +145,23 @@ def _download_one(tile: Tile, root: str, retries: int = 3, timeout: float = 60.0
       os.remove(tmp_file)
 
 
-def download_tiles(tiles: list[Tile], root: str, on_progress: Callable[[int, int, int], None] | None = None) -> tuple[int, int]:
-  """Download and unpack the tiles into root. Calls on_progress(done, failed, total) after each tile.
+def download_tiles(tiles: list[Tile], root: str, on_progress: Callable[[int, int, int], None] | None = None,
+                   wanted: Callable[[], bool] = lambda: True, have: set[Tile] | None = None) -> tuple[int, int]:
+  """Download and unpack the tiles into root, except the ones in have, which gets every tile that is in.
+  Calls on_progress(done, failed, total) after each tile and raises Stopped when wanted() turns False.
   Returns (done, failed)."""
-  done = failed = 0
+  have = set() if have is None else have
+  tiles_todo = [t for t in tiles if t not in have]
+  done, failed = len(tiles) - len(tiles_todo), 0
   total = len(tiles)
   if on_progress:
     on_progress(done, failed, total)
-  for tile in tiles:
-    if _download_one(tile, root):
+  for tile in tiles_todo:
+    if not wanted():
+      raise Stopped
+    if _download_one(tile, root, wanted):
       done += 1
+      have.add(tile)
     else:
       failed += 1
     if on_progress:

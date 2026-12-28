@@ -215,7 +215,7 @@ def main_thread():
   rk = Ratekeeper(1, print_delay_threshold=None)
   live_map_sp = OsmMapData()
   supervisor = make_download_supervisor()
-  around_me = AroundMe(params, Paths.mapd_root())
+  around_me = AroundMe(params, Paths.mapd_root(), lambda: bool(mem_params.get("OSMDownloadLocations")))
 
   # Create folder needed for OSM
   try:

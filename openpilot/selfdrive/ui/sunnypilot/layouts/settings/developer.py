@@ -65,7 +65,8 @@ class DeveloperLayoutSP(DeveloperLayout):
 
     self.enable_riview_toggle = toggle_item_sp(tr("RiView (Live View)"),
                                                tr("Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
-                                                  "Anyone on that Wi-Fi can watch. Takes effect the next time the car is turned on."),
+                                                  "Anyone on that Wi-Fi can watch, see where you are, and set the navigation destination. " +
+                                                  "Takes effect the next time the car is turned on."),
                                                param="OpviewEnabled", enabled=ui_state.is_offroad)
 
     self.items: list = [self.show_advanced_controls, self.enable_github_runner_toggle, self.enable_copyparty_toggle, self.enable_pitstop_toggle,

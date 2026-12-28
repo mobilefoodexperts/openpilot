@@ -10,8 +10,9 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
+from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.mapd.tile_download import Tile, download_tiles, last_known_position, tiles_around
+from openpilot.sunnypilot.mapd.tile_download import Stopped, Tile, download_tiles, last_known_position, tiles_around
 
 REQUEST_KEY = "OsmAroundKm"
 MAX_KM = 800
@@ -33,8 +34,9 @@ def remove_other_tiles(root: str, keep: list[Tile]) -> None:
 
 
 class AroundMe:
-  def __init__(self, params, root: str, clock: Callable[[], float] = time.monotonic):
-    self.params, self.root, self.clock = params, root, clock
+  def __init__(self, params, root: str, mapd_downloading: Callable[[], bool] = lambda: False, clock: Callable[[], float] = time.monotonic):
+    self.params, self.root, self.mapd_downloading, self.clock = params, root, mapd_downloading, clock
+    self.have: set[Tile] = set()  # already in, so a retry or a drive in between does not start over
     self.thread: threading.Thread | None = None
     self.next_try = float("-inf")
 
@@ -42,10 +44,14 @@ class AroundMe:
   def busy(self) -> bool:
     return self.thread is not None and self.thread.is_alive()
 
+  def _wanted(self, km: int) -> bool:
+    """Still asked for, parked, and on Wi-Fi."""
+    return self.params.get(REQUEST_KEY) == km and self.params.get_bool("IsOffroad") and not self.params.get_bool("NetworkMetered")
+
   def update(self) -> None:
     """Called once a second. Starts a waiting request when parked and on Wi-Fi."""
     km = self.params.get(REQUEST_KEY) or 0
-    if km <= 0 or self.busy or self.clock() < self.next_try or not self.params.get_bool("IsOffroad") or self.params.get_bool("NetworkMetered"):
+    if km <= 0 or self.busy or self.clock() < self.next_try or not self._wanted(km) or self.mapd_downloading():
       return
     position = last_known_position(self.params)
     if position is None:
@@ -63,15 +69,19 @@ class AroundMe:
                                             "locations_to_download": ["AROUND"], "location_details": {}})
 
   def _run(self, km: int, tiles: list[Tile]) -> None:
+    drop_realtime()  # mapd_manager runs with real-time priority, and a new thread gets the same
     try:
       if shutil.disk_usage(self.root).free < MIN_FREE_BYTES:
         cloudlog.warning("mapd: not enough free space for maps")
         self.params.remove(REQUEST_KEY)
         return
-      done, failed = download_tiles(tiles, self.root, self._progress)
+      done, failed = download_tiles(tiles, self.root, self._progress, lambda: self._wanted(km), self.have)
       if failed or not done:
         cloudlog.warning(f"mapd: {failed} of {len(tiles)} map tiles failed, trying again in {RETRY_S:.0f}s")
         return
+      if not self._wanted(km):
+        raise Stopped
+      self.have.clear()
       remove_other_tiles(self.root, tiles)
       with open(os.path.join(self.root, "offline_location"), "w") as f:
         f.write("around")  # so that choosing a state or country later replaces these
@@ -79,8 +89,10 @@ class AroundMe:
       self.params.put_bool("OsmLocal", True)
       for key in ("OsmLocationName", "OsmLocationTitle", "OsmStateName", "OsmStateTitle"):
         self.params.remove(key)
-      if self.params.get(REQUEST_KEY) == km:  # a new distance chosen meanwhile stays waiting
-        self.params.remove(REQUEST_KEY)
+      self.params.remove(REQUEST_KEY)
       cloudlog.info(f"mapd: {done} map tiles around the last position are in")
+    except Stopped:
+      cloudlog.info("mapd: download around the last position stopped")
+      self.next_try = float("-inf")  # goes on as soon as it is wanted again
     except Exception:
       cloudlog.exception("mapd: download around the last position failed")

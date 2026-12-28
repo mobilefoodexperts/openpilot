@@ -23,6 +23,7 @@ YEAR_S = 365 * 24 * 3600
 OPEN_PATHS = ("/login", "/online/status.html")  # the second one is a Tesla checking the hotspot, see fathership.py
 MAX_WRONG = 5
 WAIT_S = 60.
+MAX_ADDRESSES = 1000
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PitStop</title><style>
@@ -50,8 +51,7 @@ def safe_next(path: str) -> str:
 class Login:
   def __init__(self, params, data_dir: str = PITSTOP_DATA_DIR):
     self.params = params
-    self.wrong = 0
-    self.wait_until = float("-inf")
+    self.wrong: dict[str, tuple[int, float]] = {}  # address: wrong codes, when it may try again
     self.secret = self._secret(os.path.join(data_dir, "login_secret"))
 
   @staticmethod
@@ -94,15 +94,16 @@ class Login:
 
   async def submit(self, request):
     form = await request.post()
-    next_path, now = str(form.get("next", "/")), time.monotonic()
-    if now < self.wait_until:
+    next_path, now, address = str(form.get("next", "/")), time.monotonic(), request.remote or ""
+    wrong, wait_until = self.wrong.get(address, (0, float("-inf")))
+    if now < wait_until:
       return self._page(next_path, "Too many wrong codes. Wait a minute, then try again.", 429)
     if not hmac.compare_digest(str(form.get("code", "")).strip().encode(), self.code().encode()):
-      self.wrong += 1
-      if self.wrong >= MAX_WRONG:
-        self.wrong, self.wait_until = 0, now + WAIT_S
+      if len(self.wrong) >= MAX_ADDRESSES:
+        self.wrong.clear()
+      self.wrong[address] = (0, now + WAIT_S) if wrong + 1 >= MAX_WRONG else (wrong + 1, wait_until)
       return self._page(next_path, "That code is not right.", 403)
-    self.wrong = 0
+    self.wrong.pop(address, None)
     response = web.Response(status=303, headers={"Location": safe_next(next_path)})
     response.set_cookie(COOKIE, self.token(), max_age=YEAR_S, httponly=True, samesite="Strict", path="/")
     return response

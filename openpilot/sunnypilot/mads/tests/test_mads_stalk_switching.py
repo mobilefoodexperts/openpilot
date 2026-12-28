@@ -66,6 +66,15 @@ class TestStalkSwitching(OpenpilotTestCase):
         assert sd.events.has(EventName.pcmEnable) == unified
         assert not sd.events_sp.has(EventNameSP.lkasEnable)
 
+  def test_cruise_only_while_the_power_steering_refuses(self, mocker):
+    mads, sd = make_mads(mocker)
+    sd.enabled = True
+    sd.events.add(EventName.pcmEnable)
+    cs = make_car_state()
+    cs.steerFaultTemporary = True
+    mads.update_events(cs)
+    assert not sd.events.has(EventName.pcmEnable)
+
   def test_cruise_already_on_never_brings_steering_back(self, mocker):
     # steering ended by a firm wheel turn stays off until the driver asks for it
     mads, sd = make_mads(mocker)
