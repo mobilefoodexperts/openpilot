@@ -134,9 +134,9 @@ class TestOneTurn(OpenpilotTestCase):
 
 class TestSlowsForTheTurn(OpenpilotTestCase):
   @staticmethod
-  def drive(dh, side, mph, seconds=12., gas_at=None, blinker_off_at=None, corner_at=6., enabled=True):
+  def drive(dh, side, mph, seconds=12., gas_at=None, blinker_off_at=None, corner_at=6., radius=None, planned_side=None):
     """modeld's desire helper and plannerd's slowdown together, from cruise set at mph. The wheel turns from corner_at for 3 s.
-    Returns the speeds (mph) each frame and the alerts."""
+    radius: m of the corner in the model's plan, which sees it 4 s ahead. Returns the speeds (mph) each frame and the alerts."""
     s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))
     v_set, v, a, speeds, alerts = mph * CV.MPH_TO_MS, mph * CV.MPH_TO_MS, 0., [], []
     for i in range(round(seconds / DT_MDL)):
@@ -150,7 +150,15 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
       dh.update(cs, True, 1.)
       msg = messaging.new_message('modelDataV2SP').modelDataV2SP
       msg.navTurnSpeed, msg.navTurnSpeedFinal = dh.turn_speed_limit
-      sm = type('SM', (dict,), {'seen': {'modelDataV2SP': True}, 'recv_time': {'modelDataV2SP': time.monotonic()}})(modelDataV2SP=msg)
+      msg.laneTurnDirection = dh.lane_turn_direction
+      model = messaging.new_message('modelV2').modelV2
+      if radius is not None:
+        plan_t = [.25 * n for n in range(33)]
+        k = (-1. if (planned_side or side) == 'left' else 1.) / radius
+        model.orientationRate.t, model.velocity.x = plan_t, [v] * 33
+        model.orientationRate.z = [k * v if corner_at <= t + p < corner_at + 3. else 0. for p in plan_t]
+      sm = type('SM', (dict,), {'seen': {'modelDataV2SP': True, 'modelV2': radius is not None},
+                                'recv_time': {'modelDataV2SP': time.monotonic()}})(modelDataV2SP=msg, modelV2=model)
       s.update(sm, True, gas, v, a, SimpleNamespace(add=alerts.append))
       cruise = min(1., (v_set - v) * 2.)
       a = 1. if gas else min(s.a_target, cruise) if s.active else cruise
@@ -166,6 +174,24 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     assert at(11.9) > 17. and len(alerts) == 1  # and speeds back up after the turn
     decel = max((a - b) * CV.MPH_TO_MS / DT_MDL for a, b in itertools.pairwise(speeds))
     assert decel < 1.5  # gently
+
+  @parameterized.expand([  # corners measured on a Model X on Dec 28, 2026, and the speed it took them at by itself
+    ('left', 8.9, 9.2), ('left', 15.4, 13.4), ('left', 9.6, 8.7), ('right', 8.8, 10.4)])
+  def test_slows_more_for_a_tight_corner(self, side, radius, driven):
+    speeds, alerts = self.drive(helper(slowdown=True), side, 20., radius=radius)
+    v = speeds[round(7. / DT_MDL)]
+    assert (v * CV.MPH_TO_MS) ** 2 / radius < 2.9  # inside openpilot's 3 m/s^2 cap, so the car can follow the corner
+    assert 9.5 < v < driven + 2.5 and len(alerts) == 1
+    assert speeds[-1] > 14.  # and it lets go after
+
+  def test_wide_corner_or_the_other_side_changes_nothing(self):
+    plain, _ = self.drive(helper(slowdown=True), 'left', 20.)
+    assert self.drive(helper(slowdown=True), 'left', 20., radius=40.)[0] == plain
+    assert self.drive(helper(slowdown=True), 'left', 20., radius=9., planned_side='right')[0] == plain
+
+  def test_tight_corner_never_slows_with_the_setting_off(self):
+    speeds, alerts = self.drive(helper(), 'left', 20., radius=9.)
+    assert min(speeds) > 19.9 and not alerts
 
   def test_off_by_default(self):
     assert Params().get_default_value('TurnSlowdown') is False
