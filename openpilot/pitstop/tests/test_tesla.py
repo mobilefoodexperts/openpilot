@@ -199,6 +199,14 @@ class TestFollow(TempDirCase):
     self.params = FakeParams({"IsOffroad": False})
     self.server = Server(self.params, self.store, mock.MagicMock())
 
+  def test_asks_faster_until_the_car_has_a_trip(self):
+    interval, follow = self.server._tesla_interval, self.server._tesla_follow
+    self.assertEqual(30., interval(1000.))  # not in a drive
+    follow["since"] = 1000.
+    self.assertEqual([10., 10., 30.], [interval(t) for t in (1000., 1299., 1301.)])
+    self.server.tesla_follow_step(drive_state())
+    self.assertEqual(30., interval(1010.))
+
   def test_adopts_a_new_car_destination_once(self):
     self.assertEqual("adopted", self.server.tesla_follow_step(drive_state()))
     self.assertEqual({"latitude": 46.53, "longitude": 6.58}, self.params.values["NavDestination"])

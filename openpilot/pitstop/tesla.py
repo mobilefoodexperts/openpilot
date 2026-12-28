@@ -1,7 +1,7 @@
 """
 PitStop's Tesla link: sign in, send a destination to the car, follow the car's destination while driving.
 
-Following reads the car's trip every 30 s while driving (60 s on a metered connection), only when the car is
+Following reads the car's trip every 10 s at the start of a drive, until there is one, then every 30 s. Only when the car is
 already online, so it never wakes the car. Parked or offroad, nothing is polled.
 """
 import asyncio
@@ -22,8 +22,9 @@ from .tesla_api import (REGIONS, TeslaClient, TeslaError, TeslaStore, authorize_
 
 logger = logging.getLogger("pitstop")
 
-FOLLOW_INTERVAL = 30.
-FOLLOW_INTERVAL_METERED = 60.
+FOLLOW_INTERVAL = 30.  # also on a phone's hotspot, a read is a few kB
+FOLLOW_INTERVAL_START = 10.  # until the car has a trip, for the first...
+FOLLOW_START = 300.  # s of a drive
 FOLLOW_BACKOFF = (60., 120., 300.)
 EMPTY_READS_TO_CLEAR = 2
 LOGIN_TTL = 900.                # a started sign in stays valid this long
@@ -447,12 +448,9 @@ class TeslaMixin(PitStopBase):
       result = {"success": 0, "error": str(e)}
     return web.json_response(result, status=200 if result.get("success") else 422)
 
-  def _tesla_metered(self) -> bool:
-    ds = getattr(self, "_device_state", None)
-    try:
-      return bool(ds.networkMetered) if ds is not None else False
-    except Exception:
-      return False
+  def _tesla_interval(self, now: float) -> float:
+    waiting = self._tesla_follow["last_car"] is None and now - self._tesla_follow.get("since", -FOLLOW_START) < FOLLOW_START
+    return FOLLOW_INTERVAL_START if waiting else FOLLOW_INTERVAL
 
   def _tesla_answer_route_request(self, vehicle_id) -> bool:
     """navd left the car's line and asks for its new route: the car reroutes by itself, fetch that now."""
@@ -482,6 +480,8 @@ class TeslaMixin(PitStopBase):
             follow.update(last_car=None, empty=0, failures=0, next=0.)
           follow["onroad"] = False
           continue
+        if not follow["onroad"]:
+          follow["since"] = time.monotonic()
         follow["onroad"] = True
         data = self._tesla_store.load()
         if not data.get("refresh_token") or not data.get("vehicle"):
@@ -501,7 +501,7 @@ class TeslaMixin(PitStopBase):
             self._tesla_route_job(vid, trip)
         follow["failures"] = 0
         self._tesla_error = None
-        follow["next"] = time.monotonic() + (FOLLOW_INTERVAL_METERED if self._tesla_metered() else FOLLOW_INTERVAL)
+        follow["next"] = time.monotonic() + self._tesla_interval(time.monotonic())
       except TeslaError as e:
         delay = FOLLOW_BACKOFF[min(follow["failures"], len(FOLLOW_BACKOFF) - 1)]
         follow["failures"] += 1
