@@ -35,6 +35,7 @@ class DesireHelper:
     self.lane_turn_direction = TurnDirection.none
     self.turn_frames = 0
     self.turn_repulse = 98
+    self.since_told = 0  # frames since the model was told about the turn
     self.route_turn = RouteTurn()
 
   @staticmethod
@@ -112,11 +113,16 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
+    remind = self.lane_turn_controller.remind(v_ego, self.since_told)
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
+      self.since_told += 1
+      # the model reacts to the desire coming on: off for one frame tells it again
+      if self.since_told >= self.turn_repulse or remind:
+        self.since_told = 0
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.since_told else log.Desire.none
     else:
-      self.turn_frames = 0
+      self.turn_frames = self.since_told = 0
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:
