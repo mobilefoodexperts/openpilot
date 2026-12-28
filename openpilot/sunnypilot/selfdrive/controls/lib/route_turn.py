@@ -44,7 +44,11 @@ EDGE_NO_LANE = 4.3  # m from the middle of the car to the road edge, closer ther
 LANE_WIDTH = 3.6
 MAP_DECEL = 2.5  # m/s^2, a street that needs more is not slowed down for
 
-TURN_SPEED = 15 * CV.MPH_TO_MS
+# The comma may ask for 3 m/s^2 sideways: 174 deg of wheel at 15 mph, 226 at 13, 385 at 10 (Model X). On Dec 28, 2026 corners between small
+# streets took 186 to 420 deg. The car made them at 9 to 11 mph and ran wide at 13 to 16
+TURN_SPEED = 13 * CV.MPH_TO_MS
+TURN_IN_REACH = 15 * CV.MPH_TO_MS
+SMALL_TURN_SPEED = 10 * CV.MPH_TO_MS  # on a street with one lane each way
 TURN_SPEED_MARGIN = 3 * CV.MPH_TO_MS  # below LaneTurnValue, so the blinker counts as a turn before the corner
 DECEL, DECEL_MAX = 1.2, 2.0  # m/s^2, the most is for a late blinker
 APPROACH_SPEED = 22 * CV.MPH_TO_MS
@@ -93,6 +97,7 @@ class RouteTurn:
     self.sm = sm
     self.frame = 0
     self.turn_speed = TURN_SPEED
+    self.turn_speed_max = TURN_SPEED
     self.sides = RoadSides()
     self.reset()
 
@@ -131,7 +136,7 @@ class RouteTurn:
   def read_params(self) -> None:
     self.enabled = self.params.get_bool("RouteTurns")
     value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
-    self.turn_speed = max(min(TURN_SPEED, value - TURN_SPEED_MARGIN), 5 * CV.MPH_TO_MS)
+    self.turn_speed_max = max(value - TURN_SPEED_MARGIN, 5 * CV.MPH_TO_MS)
 
   def update(self, left_blinker: bool, right_blinker: bool, v_ego: float, t: float, gas: bool = False) -> None:
     if self.frame % 20 == 0:
@@ -195,7 +200,7 @@ class RouteTurn:
       self.for_next = blinker != NONE and self.direction != NONE and self.distance < AFTER_TURN
 
     # a tap to get going in the corner is not a no, going faster on the way out of it is
-    if gas and v_ego > self.turn_speed + 1.5 and not 0. < self.distance < IN_CROSSING:
+    if gas and v_ego > max(self.turn_speed, TURN_IN_REACH) + 1.5 and not 0. < self.distance < IN_CROSSING:
       self.may_slow = False
       self._stop_slowing()
       if self.approach_speed() < v_ego + 2.:
@@ -227,12 +232,15 @@ class RouteTurn:
       if nav_turn or (self.nav_uturn and blinker == LEFT and self.nav_distance < WINDOW):
         self.hold = True
 
+    if self.direction == NONE:  # settled where the slowing starts, the street changes in the crossing
+      self.turn_speed = min(SMALL_TURN_SPEED if known and lanes == 1 else TURN_SPEED, self.turn_speed_max)
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
     if self.direction == NONE and self.may_slow and self.lane_ok and blinker != NONE:
       if nav_turn and not (self.for_next and self.nav_distance < IN_CROSSING):  # navd can still be at the turn before
         self.direction, self.distance, self.from_map, self.for_next = blinker, self.nav_distance, False, False
       elif self.map_turn and road_ok and v_ego < (SINGLE_SPEED_MAX if no_lane else MULTI_SPEED_MAX):
-        needed = max(v_ego ** 2 - self.turn_speed ** 2, 0.) / (2 * MAP_DECEL)
+        # a late blinker still slows down as far as it gets, so only what makes it a turn at all has to be in reach
+        needed = max(v_ego ** 2 - max(self.turn_speed, TURN_IN_REACH) ** 2, 0.) / (2 * MAP_DECEL)
         street = next((d for d in self.streets[blinker] if d > needed), math.inf)
         if street < (WINDOW if no_lane else MULTI_WINDOW):
           self.direction, self.distance, self.from_map, self.street_t, self.for_next = blinker, street, True, t, False

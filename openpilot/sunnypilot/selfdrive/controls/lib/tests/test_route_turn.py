@@ -432,6 +432,12 @@ class TestDrive(OpenpilotTestCase):
     # too late to be slow enough: no lane change either
     assert log.Desire.laneChangeLeft not in self.drive(33, 45., lanes=2)[0]
 
+  def test_slow_enough_for_a_small_street(self):
+    for mph in (16, 20, 25):
+      assert self.drive(mph, 90., start=200., lanes=1)[1] < 11.5, mph  # between small streets
+      assert 11.5 < self.drive(mph, 90., start=200., lanes=2)[1] < 14.5, mph
+    assert self.drive(9, 90., start=150., lanes=1)[1] < 9.5  # never faster than it was
+
   def test_one_lane_never_changes_lanes_by_itself(self):
     for blinker in (300., 200., 100., 30.):
       assert log.Desire.laneChangeLeft not in self.drive(29, blinker, lanes=1)[0]
