@@ -7,7 +7,7 @@ from openpilot.sunnypilot.common.tesla_version import get_tesla_version, with_te
 
 def test_this_build_has_a_version_and_is_listed():
   version = get_tesla_version()
-  assert re.fullmatch(r"\d+\.\d+", version)
+  assert re.fullmatch(r"\d+\.\d+(\.\d+)?", version)
   with open(os.path.join(BASEDIR, "docs", "TESLA_VERSIONS.md"), encoding="utf-8") as f:
     assert f"| {version} |" in f.read()
 

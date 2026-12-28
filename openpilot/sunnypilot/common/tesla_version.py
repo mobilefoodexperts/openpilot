@@ -7,7 +7,7 @@ VERSION_FILE = os.path.join("openpilot", "sunnypilot", "common", "TESLA_VERSION"
 
 
 def get_tesla_version(basedir: str = BASEDIR) -> str:
-  """For example "0.4", or "" for a build without one."""
+  """For example "0.1.4", or "" for a build without one."""
   try:
     with open(os.path.join(basedir, VERSION_FILE)) as f:
       return f.read().strip()
