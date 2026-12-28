@@ -278,11 +278,13 @@ class TeslaMixin(PitStopBase):
 
   def tesla_route_due(self, trip: dict | None, outcome: str) -> bool:
     """Fetch the car's route when we just took its destination, when it says the route changed, or now and then."""
+    if trip and outcome == "adopted":
+      return True  # not by the stored destination: Params writes in the background, it may not be there yet
     current = self._nav_current_destination()
     if not trip or not current or current.get("source") != "tesla" or not near(trip, current):
       return False
     follow = self._tesla_follow
-    if outcome == "adopted" or trip.get("last_route_update") != follow.get("route_update"):
+    if trip.get("last_route_update") != follow.get("route_update"):
       return True
     return time.monotonic() - follow.get("route_at", 0.) > ROUTE_REFRESH
 

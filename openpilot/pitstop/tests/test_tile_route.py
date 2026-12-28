@@ -64,6 +64,17 @@ class TestTurns(RouteCase):
     speeds = [s["speed_limit"] for s in route["routes"][0]["legs"][0]["steps"]]
     self.assertEqual([13.9, 8.3], speeds[:2])
 
+  def test_uturn_on_a_divided_street(self):
+    store = self.store([
+      ("Main Street", "", SEC, True, 13.9, line((0, -400), (0, 0), (0, 400))),
+      ("Main Street", "", SEC, True, 13.9, line((14, 400), (14, 0), (14, -400))),
+      ("Side Road", "", RES, False, 8.3, line((0, 0), (14, 0), (300, 0))),
+    ])
+    back = build_route(line((0, -400), (0, 0), (14, 0), (14, -400), step=10), store)
+    self.assertEqual([("depart", "", None, "Main Street"), ("turn", "uturn", None, "Main Street"), ("arrive", "", None, "")], steps_of(back))
+    side = build_route(line((0, -400), (0, 0), (300, 0), step=10), store)
+    self.assertEqual(("turn", "left", None, "Side Road"), steps_of(side)[1])
+
   def test_a_new_name_straight_on_says_nothing(self):
     store = self.store([
       ("Quai A", "", SEC, False, 13.9, line((0, -400), (0, 0))),

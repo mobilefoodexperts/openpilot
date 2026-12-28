@@ -67,6 +67,19 @@ class TestRoute(RouterCase):
     assert found is not None
     self.assertAlmostEqual(990 + 290, found["meters"], delta=15)
 
+  def test_rather_around_the_block_than_a_uturn(self):
+    east = ("Main Street", "", SEC, True, 13.9, line((0, -400), (0, 0), (0, 300), (0, 900)))
+    west = ("Main Street", "", SEC, True, 13.9, line((14, 900), (14, 300), (14, 0), (14, -400)))
+    median = ("Side Road", "", RES, False, 8.3, line((0, 0), (14, 0)))
+    block = ("Block Road", "", RES, False, 8.3, line((14, 0), (200, 0), (200, 300), (14, 300)))
+    found = self.router([east, west, median]).route(at(0, -300), at(14, -300), 90.)
+    assert found is not None  # nothing else to do
+    self.assertAlmostEqual(614, found["meters"], delta=15)
+    self.assertLess(found["seconds"], 60)  # the time to drive, not the dislike
+    found = self.router([east, west, median, block]).route(at(0, -300), at(14, -300), 90.)
+    assert found is not None
+    self.assertGreater(found["meters"], 1200)
+
   def test_same_road(self):
     found = self.router([SLOW]).route(at(0, 100), at(0, 600))
     assert found is not None

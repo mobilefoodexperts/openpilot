@@ -12,11 +12,13 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_params, osrm_to_mapbox
-from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
+TURNED_BACK_NEAR = 60.  # m from the maneuver
+TURNED_BACK_LATERAL = 10.  # m from the road back
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # a route made on the device (NavRouteOverride: PitStop's turns for the Tesla's own route) is used while it ends at
@@ -50,6 +52,18 @@ def set_banner(instruction, banners, distance_to_maneuver):
     instruction.maneuverSecondaryText = banner['secondary']['text']
 
 
+def heading_along(path, start: float, end: float) -> float:
+  """Degrees from north, between two distances along a (longitude, latitude) path."""
+  distance = cumulative_distance(path)
+  a, b = (np.array([np.interp(d, distance, path[:, axis]) for axis in (0, 1)]) for d in (start, end))
+  east, north = local_meters(b, a)
+  return float(np.degrees(np.arctan2(east, north)))
+
+
+def angle_between(a: float, b: float) -> float:
+  return (b - a + 180.) % 360. - 180.
+
+
 class RouteEngine:
   def __init__(self, sm, pm, params=None):
     self.sm = sm
@@ -68,6 +82,7 @@ class RouteEngine:
     self.reroute_counter = 0
     self.override_version = None
     self.device_route_tries = 0
+    self.asked_destination = None  # the last one a route was asked for
     self.offline_until = 0.  # no internet: the time until which to ask the offline maps first
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
@@ -111,6 +126,8 @@ class RouteEngine:
     if (waiting or self.sm.frame % OVERRIDE_CHECK_PERIOD == 0) and self.override_changed():
       self.recompute_hold = 0
       self.step_idx = None
+    if new_destination != self.asked_destination:
+      self.recompute_hold = 0  # a new place does not wait for the old one
     if new_destination != self.nav_destination:
       self.device_route_tries = 0
       self.offline_until = 0.
@@ -133,7 +150,7 @@ class RouteEngine:
   def calculate_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
-    self.nav_destination = destination
+    self.nav_destination = self.asked_destination = destination
     if self.use_override(destination):
       self.device_route_tries = 0
       return
@@ -298,7 +315,7 @@ class RouteEngine:
     self.pm.send('navInstruction', msg)
 
     # Transition to next route segment
-    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD:
+    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD or self.turned_back(distance_to_maneuver_along_geometry):
       if self.step_idx + 1 < len(self.route):
         self.step_idx += 1
         self.recompute_hold = 0
@@ -309,6 +326,20 @@ class RouteEngine:
         if np.linalg.norm(local_meters(self.last_position, self.nav_destination)) > REROUTE_DISTANCE:
           self.params.remove("NavDestination")
           self.clear_route()
+
+  def turned_back(self, distance: float) -> bool:
+    """After a U-turn: the car comes back beside the road it was on, so the distance along that road never gets below zero."""
+    if self.step_idx + 2 >= len(self.route) or self.last_bearing is None or distance > TURNED_BACK_NEAR:
+      return False
+    before, after = self.route_geometry[self.step_idx], self.route_geometry[self.step_idx + 1]
+    if min(cumulative_distance(before)[-1], cumulative_distance(after)[-1]) < 30.:
+      return False
+    # headings past the median, and of the car
+    back = heading_along(after, 20., 50.)
+    if abs(angle_between(heading_along(before[::-1], 20., 50.) + 180., back)) < 150. or abs(angle_between(self.last_bearing, back)) > 30.:
+      return False
+    along, lateral = along_path(after, self.last_position)
+    return along > MANEUVER_TRANSITION_THRESHOLD and lateral < TURNED_BACK_LATERAL
 
   def send_route(self):
     coords = np.concatenate(self.route_geometry) if self.route_geometry is not None else np.empty((0, 2))
