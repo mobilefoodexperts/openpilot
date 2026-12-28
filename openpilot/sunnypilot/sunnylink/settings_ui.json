@@ -11,6 +11,19 @@
       "description": "Lateral control, lane changes, and steering behavior",
       "sections": [
         {
+          "id": "lane_guard",
+          "title": "Lane Guard",
+          "description": "",
+          "items": [
+            {
+              "key": "LaneGuardEnabled",
+              "widget": "toggle",
+              "title": "Lane Guard (Alpha)",
+              "description": "Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. Off while Blendful is on."
+            }
+          ]
+        },
+        {
           "id": "mads",
           "title": "Modular Assistive Driving System (MADS)",
           "description": "",
@@ -690,6 +703,32 @@
                   "label": "Relaxed"
                 }
               ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "SetSpeedAssist",
+              "widget": "toggle",
+              "title": "Set Speed Assist (Alpha)",
+              "description": "Gets you up to your set speed when the driving model holds back. Needs sunnypilot to control the gas and brakes.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "FollowBufferReduced",
+              "widget": "toggle",
+              "title": "Closer Following Gap (Alpha)",
+              "description": "Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard. Needs sunnypilot to control the gas and brakes.",
               "enablement": [
                 {
                   "type": "capability",

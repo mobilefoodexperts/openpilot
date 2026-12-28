@@ -7,6 +7,15 @@ order: 1
 remote_configurable: true
 description: Lateral control, lane changes, and steering behavior
 sections:
+- id: lane_guard
+  title: Lane Guard
+  description: ''
+  items:
+  - key: LaneGuardEnabled
+    widget: toggle
+    title: Lane Guard (Alpha)
+    description: Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. Off while Blendful
+      is on.
 - id: mads
   title: Modular Assistive Driving System (MADS)
   description: ''

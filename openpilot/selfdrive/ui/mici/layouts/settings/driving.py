@@ -29,18 +29,31 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
+    self._lane_guard = BigParamControl("lane guard (alpha)", "LaneGuardEnabled",
+                                       description="Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. " +
+                                                   "Off while Blendful is on.")
+    self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
+                                             description="Gets you up to your set speed when the driving model holds back.")
+    self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
+                                          description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
       always_on_dm_toggle,
       ldw_toggle,
+      self._lane_guard,
+      self._set_speed_assist,
+      self._follow_buffer,
       enable_openpilot,
     ])
 
     # Toggle lists
     self._refresh_toggles = (
       ("IsLdwEnabled", ldw_toggle),
+      ("LaneGuardEnabled", self._lane_guard),
+      ("SetSpeedAssist", self._set_speed_assist),
+      ("FollowBufferReduced", self._follow_buffer),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
     )
@@ -73,6 +86,8 @@ class DrivingLayoutMici(NavScroller):
 
     if ui_state.CP is not None:
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)
+      self._set_speed_assist.set_visible(ui_state.has_longitudinal_control)
+      self._follow_buffer.set_visible(ui_state.has_longitudinal_control)
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
