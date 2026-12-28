@@ -58,7 +58,7 @@ const TURN = { made: 'Made it', driver: 'You finished it', missed: "Didn't turn"
 const made = turns => `${turns.filter(e => e.result === 'made').length} of ${turns.length}`;
 
 function drive(d) {
-  const turns = d.turns || [];  // drives saved before 0.1.31 have none
+  const turns = d.turns || [];  // drives saved before 0.1.32 have none
   const box = el('details'), s = el('summary');
   s.append(el('b', d.started ? new Date(d.started * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Time unknown'),
     el('span', `${Math.round(d.minutes)} min, ${dist(d.meters)}, top speed ${speed(d.top_speed)}, version ${d.version || 'unknown'}`, 'note'), bar(d),

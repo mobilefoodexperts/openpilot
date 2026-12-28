@@ -230,6 +230,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
   },
 
+  EventNameSP.turnWaiting: {
+    ET.WARNING: Alert(
+      "Waiting to Turn",
+      "When It's Clear, Tap the Gas",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
   EventNameSP.navTurnCue: {
     ET.WARNING: nav_turn_cue_alert,
   },

@@ -29,6 +29,7 @@ The speeds come from openpilot's cornering limit (3 m/s2): the tightest path is 
 
 ## What it can't do
 
+- It does not check for red lights or stop signs: you brake. Once stopped with the blinker on, it waits until you tap the gas.
 - It does not see cross traffic, oncoming gaps, people or cyclists, and does not know whose turn it is.
 - No U-turns or roundabouts, and no exits.
 - The HW1 steering stops at one full turn of the wheel, about 23 ft of radius at best.

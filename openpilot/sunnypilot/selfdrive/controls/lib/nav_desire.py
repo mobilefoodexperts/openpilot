@@ -35,6 +35,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import EDGE_PROB, NEARSIDE_PROB
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_wait import GasFromStop
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
@@ -836,6 +837,7 @@ class NavDesireController:
     self.turning: bool | None = None  # the side (left) of the turn desire being held
     self.turn_by_blinker = False
     self.started = False  # the current maneuver's turn desire went out to the model
+    self.gas = GasFromStop()
     self.called_off = False  # the current maneuver's automatic turn and slowdown are off, until the driver signals for it
     self.auto_off = False  # the current maneuver's automatic turn is off, until the driver signals for it
     self.cue_maneuver = -1  # the maneuver of the cue
@@ -1037,16 +1039,19 @@ class NavDesireController:
     # driver does but steer against it, so from then on these call off only the automatic turn: the car still slows to
     # turning speed for the corner, in whichever lane it ends up, and the turn's blinker brings the turn back as it would.
     stopped = bool(carstate.standstill) or v_ego <= NAV_TURN_CRAWL_SPEED
+    gas = self.gas.update(v_ego, carstate.gasPressed)
+    if self.auto_enabled or self.route_blinker != turn:
+      gas = carstate.gasPressed
     if pending and not self.started and self.tracker.distance <= approach_distance(v_ego, self.turn_speed):
       other_blinker = side is not None and side != turn and side != self.stale_blinker
-      if carstate.gasPressed or other_blinker or (self.auto_enabled and not nav.long_active):
+      if gas or other_blinker or (self.auto_enabled and not nav.long_active):
         if self.lane_move_maneuver == self.maneuver_id:
           self.auto_off = True
         else:
           self.called_off = True
           self.pins.pop(self.maneuver_id, None)
         self.reviving = False
-        self.gas_frame = self.frame if carstate.gasPressed else self.gas_frame
+        self.gas_frame = self.frame if gas else self.gas_frame
       self.auto_off |= self.called_off or not lateral_active or (turn == nav.right_hand_traffic and stopped)
     self.auto_off |= self.asked
 

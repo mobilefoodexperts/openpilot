@@ -379,6 +379,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     blindSpotUnavailable @41;
     navTurnTooLate @42;
     navTurnCue @43;
+    turnWaiting @44;
   }
 }
 

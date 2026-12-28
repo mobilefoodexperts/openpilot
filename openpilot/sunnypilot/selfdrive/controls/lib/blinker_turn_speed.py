@@ -6,7 +6,8 @@ and the car is already slow enough to turn (LaneTurnValue, at most 20 mph). From
 be taken at, 15 mph, or less for a tighter corner (plannerd reads that from the driving model's plan, nav_turn_speed.py), and
 holds it until the car comes out of the turn.
 
-Off by default, and only while openpilot controls the speed. The gas ends it for that turn, and so does switching the blinker off.
+Off by default, and only while openpilot controls the speed. The gas ends it for that turn, except to get going after a stop.
+Switching the blinker off ends it too.
 It never makes the car go faster, and it never slows a car that is above turning speed: up there the blinker is a lane change.
 """
 import math
@@ -14,6 +15,7 @@ import math
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_DECEL, NAV_TURN_FAR_SPEED
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_wait import GasFromStop
 
 STRAIGHT_ANGLE = 30.  # deg of steering wheel, below this after the turn started, the car is through it
 UNWIND_FRACTION = 0.4  # or below this much of the turn's largest angle: it is coming out, where a driver speeds up...
@@ -25,6 +27,7 @@ class BlinkerTurnSpeed:
     self.params = Params()
     self.param_read_counter = 0
     self.enabled = False
+    self.gas = GasFromStop()
     self.side: bool | None = None  # the side (left) of the turn it slows for
     self.done = False  # the turn was made, or the driver pressed the gas: nothing more for this blinker
     self.peak_angle = 0.  # deg, the largest since the turn started
@@ -40,6 +43,7 @@ class BlinkerTurnSpeed:
     """side: the side (left) of the turn command out now, or held for something beside the car, None without one.
     signaled: the blinker's side (left). turn_heading: rad turned toward it, roughly."""
     self.update_params()
+    gas = self.gas.update(carstate.vEgo, carstate.gasPressed)
     if signaled is None or signaled != self.side:
       self.side, self.done, self.limit, self.final = None, False, 0., 0.
     if side is not None and self.side is None:
@@ -48,7 +52,7 @@ class BlinkerTurnSpeed:
     self.peak_angle = max(self.peak_angle, angle) if turn_started else 0.
     unwound = UNWIND_FRACTION * self.peak_angle if turn_heading > UNWIND_HEADING else 0.
     through = turn_started and angle < max(STRAIGHT_ANGLE, unwound)
-    self.done |= self.side is not None and (through or carstate.gasPressed)
+    self.done |= self.side is not None and (through or gas)
     if not self.enabled or side is None or self.side is None or self.done:
       self.limit = self.final = 0.
       return
