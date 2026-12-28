@@ -38,6 +38,12 @@
               "widget": "toggle",
               "title": "Stop Sign Warning (Alpha)",
               "description": "Warns of stop signs and traffic lights on the map. Only warns, you brake. It does not know if a light is red, and many signs are missing."
+            },
+            {
+              "key": "TurnPlanFollow",
+              "widget": "toggle",
+              "title": "Stronger Turns (Alpha)",
+              "description": "Steers more into a turn you signaled for when the car turns too wide or gives up halfway. Below 18 mph. Not driven on a Tesla yet."
             }
           ]
         },

@@ -26,6 +26,7 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 - **Something beside the car no longer drops the turn silently.** The blind spots are the parking sensors, which see anything within 10 ft: at a corner also parked cars, poles and walls. Now the turn waits, says why, and goes on when you nudge the wheel. Once the wheel is in the turn, it finishes.
 - **One turn command per turn.** The model forgets a command after about 5 seconds, so it is sent again while the car waits, but not once it is turning, and not for 5 seconds after a turn: that could take the next side street. From EVPilot.
 - **Stronger turns (alpha), off by default.** Follows the model's planned path where its steering request lags behind it, with a tighter limit for right turns, which clipped curbs. From EVPilot, driven on Rivians only. All steering limits still apply. It adds nothing below 4 mph, so the wheel stays put while the car waits to turn across traffic. Keep it off unless turns run wide: four of five recorded turns on a Model X were made without it.
+- **Stronger turns also in slow corners.** On a drive of Dec 28 two right turns stalled at 2 to 5 mph: the car asked for 50 to 90 degrees of wheel while its own path needed 400 or more, and the driver took over. Once the car is in the corner, it now follows its path down to a walk, up to about 207 degrees or 1.3 times what the model asks (1.6 on the left). Waiting to turn, it still adds nothing. Played through that drive, not driven yet.
 
 ## If the blind spot sensors are missing or fail
 
