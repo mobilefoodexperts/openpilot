@@ -56,11 +56,11 @@ class DrivingLayoutMici(NavScroller):
                                            description="Steers more into signaled turns below 18 mph when the car turns too wide or gives up halfway. " +
                                                        "Not driven on a Tesla yet.")
     self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
-                                        description="Makes the turns on your route when you confirm each one with the blinker: signal about 8 seconds " +
-                                                    "before the turn and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Replaces turns on the route. Needs " +
-                                                    "navigation and alpha longitudinal. It can't see cross traffic or people: check that it's clear, " +
-                                                    "hands on the wheel, foot over the brake. Blinker off calls it off until Turning shows. " +
-                                                    "After that, steer or brake.")
+                                        description="Makes the turns on your route when you confirm each one with the blinker: signal when the comma " +
+                                                    "asks and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Replaces turns on the " +
+                                                    "route. Needs navigation and alpha longitudinal. It can't see cross traffic or people: check " +
+                                                    "that it's clear, hands on the wheel, foot over the brake. Blinker off calls it off until " +
+                                                    "Turning shows. After that, steer or brake.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
