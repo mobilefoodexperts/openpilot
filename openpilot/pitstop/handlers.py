@@ -35,6 +35,7 @@ from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_P
 from .logs import LogMixin
 from .models import chestnut_has_model
 from .utils import UtilMixin
+from .web_guard import ACTION_KEYS, SECRET_KEYS
 
 logger = logging.getLogger("pitstop")
 
@@ -700,6 +701,8 @@ class HandlerMixin(LogMixin, UtilMixin):
     key = request.match_info.get("key")
     if key == QUICKBOOT_KEY:
       return web.json_response({"key": key, "value": "1" if os.path.exists(PREBUILT_PATH) else "0"})
+    if key in SECRET_KEYS:
+      raise web.HTTPForbidden(text=f"{key} is only shown on the comma's own screen")
     try:
       raw = self.params.get(key)
     except Exception:
@@ -710,6 +713,8 @@ class HandlerMixin(LogMixin, UtilMixin):
 
   def _check_setting_write(self, key: str) -> None:
     """The settings page's gates are also enforced here, since a queued change can outlive them (and for the raw params page)."""
+    if key in ACTION_KEYS | SECRET_KEYS:
+      raise web.HTTPConflict(text=f"{key} can't be changed here")
     if self._setting_gates is None:
       self._setting_gates = collect_setting_gates(pitstop_schema())
     reason = write_block_reason(self._setting_gates.get(key), self.params.get_bool("IsOffroad"), self._is_engaged)
@@ -850,7 +855,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     config = {}
     for k in self.params.all_keys(ParamKeyFlag.PERSISTENT):
       key = k.decode("utf-8")
-      val = self.params.get(key)
+      val = self.params.get(key) if key not in SECRET_KEYS else None
       if val is not None:
         config[key] = val.hex() if isinstance(val, bytes) else str(val)
     timestamp = time.strftime("%Y%m%d-%H%M%S")
@@ -956,6 +961,8 @@ class HandlerMixin(LogMixin, UtilMixin):
       data = json.load(f)
     restored = 0
     for key, val in data.get("params", {}).items():
+      if key in ACTION_KEYS | SECRET_KEYS:
+        continue
       # handle_backup_create() serializes each value as val.hex() for bytes params
       # and str(val) for everything else (bool/int/float/dict/list all become a
       # plain string, and a dict/list goes through Python repr, not JSON). Decode

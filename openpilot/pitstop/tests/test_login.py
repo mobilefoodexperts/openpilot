@@ -75,7 +75,7 @@ class TestLogin(unittest.TestCase):
       for _ in range(login.MAX_WRONG):
         self.assertEqual(403, (await client.post("/login", data={"code": "1"})).status)
       self.assertEqual(429, (await client.post("/login", data={"code": "012345"})).status)
-      with mock.patch.object(lock, "wait_until", 0.):
+      with mock.patch.object(login.time, "monotonic", lambda: 1e12):
         self.assertEqual(200, (await client.post("/login", data={"code": "012345"})).status)
     self.run_app(check)
 

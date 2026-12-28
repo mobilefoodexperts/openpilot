@@ -11,7 +11,7 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 5. Is **Pause Lateral Control with Blinker** off? It switches the steering off when you signal.
 6. Does it start the turn but go too wide or give up? Try **stronger turns (alpha)**.
 
-## What changed in 0.1.11
+## What changed in 0.1.12
 
 - **Something beside the car no longer drops the turn silently.** The blind spots are the parking sensors, which see anything within 10 ft: at a corner also parked cars, poles and walls. Now the turn waits, says why, and goes on when you nudge the wheel. Once the wheel is in the turn, it finishes.
 - **One turn command per turn.** The model forgets a command after about 5 seconds, so it is sent again while the car waits, but not once it is turning, and not for 5 seconds after a turn: that could take the next side street. From EVPilot.
@@ -27,7 +27,7 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 
 Always look yourself: the sensors reach about 10 ft and do not see fast cars coming from behind.
 
-## Also in 0.1.11
+## Also in 0.1.12
 
 - **GPS:** without a fresh GPS fix, the map no longer slows the car for a curve or keeps an old speed limit. The age check compared two different clocks, so it never expired. From Nitrotito.
 - **Stops:** below 2 mph a braking plan never turns into throttle, so the car no longer creeps toward a stopped car. From EVPilot. Needs alpha longitudinal.

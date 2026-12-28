@@ -1,3 +1,5 @@
+import raylib_nb as rl
+
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.qr import QR
 from openpilot.system.ui.lib.application import gui_app
@@ -11,6 +13,7 @@ class RiViewPageMici(NavScroller):
   def __init__(self):
     super().__init__()
     self._installer = Installer()
+    self._version, self._version_read = installed_version(), rl.get_time()
     phone = gui_app.texture("icons_mici/settings/device/phone.png", 85, 64)
 
     self._download = BigButton("download\nriview")
@@ -46,6 +49,8 @@ class RiViewPageMici(NavScroller):
 
   def _update_state(self):
     super()._update_state()
-    version = installed_version()
+    if rl.get_time() - self._version_read > 1.:  # it is a file
+      self._version, self._version_read = installed_version(), rl.get_time()
+    version = self._version
     self._download.set_text("downloading..." if self._installer.busy else ("download\nriview" if version is None else "update\nriview"))
     self._download.set_value(self._installer.status.lower() or ("not downloaded" if version is None else f"version {version}".strip()))

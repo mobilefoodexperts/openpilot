@@ -173,7 +173,9 @@ class ModularAssistiveDrivingSystem:
       if self.pedal_pressed_non_gas_pressed(CS):
         self.events_sp.add(EventNameSP.pedalPressedAlertOnly)
 
-      if self.block_unified_engagement_mode():
+      # HW1: right after a firm wheel turn the power steering still refuses. Start cruise only then, a second pull adds steering:
+      # with both on, that fault would end cruise as well.
+      if self.block_unified_engagement_mode() or (self.stalk_switching and CS.steerFaultTemporary):
         self.events.remove(EventName.pcmEnable)
         self.events.remove(EventName.buttonEnable)
     else:

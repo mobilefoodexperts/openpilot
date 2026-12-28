@@ -1,4 +1,6 @@
 import json
+import os
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -6,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import pytest
 
+from openpilot.common.basedir import BASEDIR
 from openpilot.system.webrtc import opview_web, webrtcd
 from openpilot.system.webrtc.helpers import StreamRequestBody
 from openpilot.system.webrtc.viewer import VIEWER_HEADER, check_viewer_request
@@ -36,6 +39,8 @@ class FakeParams:
   on: set[str] = set()
 
   def get_bool(self, key):
+    with open(os.path.join(BASEDIR, "openpilot", "common", "params_keys.h")) as f:
+      assert f'{{"{key}",' in f.read(), key  # the real one raises for a key it doesn't know
     return key in self.on
 
 
@@ -82,6 +87,19 @@ def test_viewer_only_gets_stream(server, monkeypatch):
   assert post(f"{server}/notify", {VIEWER_HEADER: "1"}, data=b"")[0] == 403
 
 
+def test_a_website_with_its_own_name_is_refused(server):
+  assert post(f"{server}/stream", {VIEWER_HEADER: "1", "Host": "evil.com"})[0] == 403
+  assert post(f"{server}/stream", {VIEWER_HEADER: "1", "Host": "192.168.1.5:5001"})[0] == 200
+
+
+def test_a_huge_body_is_not_read(server):
+  host, port = server.removeprefix("http://").split(":")
+  for length in (str(10 ** 12), "-1"):
+    with socket.create_connection((host, int(port)), timeout=5) as s:
+      s.sendall(f"POST /stream HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n".encode())
+      assert b" 500 " in s.recv(200)
+
+
 def test_other_websites_get_no_permission(server):
   status, _, headers = post(f"{server}/stream", {"Origin": "https://example.com"}, method="OPTIONS")
   assert status == 405 and "Access-Control-Allow-Origin" not in headers
@@ -92,8 +110,8 @@ def test_other_websites_get_no_permission(server):
   ({"OpviewEnabled", "BridgeEnabled"}, True, {"bridge_services_in": ["testJoystick"]}, PermissionError),
   ({"OpviewEnabled"}, True, {"raw": True}, PermissionError),
   ({"OpviewEnabled"}, True, {}, None),
-  ({"OpviewEnabled", "IsOnroad"}, False, {}, "onroad"),  # comma connect while driving
-  ({"OpviewEnabled"}, False, {}, None),  # comma connect while parked
+  ({"OpviewEnabled"}, False, {}, "onroad"),  # comma connect while driving
+  ({"OpviewEnabled", "IsOffroad"}, False, {}, None),  # comma connect while parked
   (set(), False, {}, None),
 ])
 def test_who_may_start_a_stream(monkeypatch, on, remote, kw, refused):
