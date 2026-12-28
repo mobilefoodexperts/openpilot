@@ -544,6 +544,7 @@ struct RoadAheadSP @0xc2243c65e0340384 {
   right @2 :List(Float32);
   noLaneLeft @3 :Bool;  # nothing on that side going our way
   noLaneRight @4 :Bool;
+  oneWay @5 :Bool;
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

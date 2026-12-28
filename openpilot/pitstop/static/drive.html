@@ -239,7 +239,9 @@ async function gallery() {
 const api = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-const moving = () => !!(data && data.live && data.v > 1);
+let onroad = false;  // without live data a car that is on counts as moving
+const moving = () => data && data.live ? data.v > 1 : onroad;
+const parkedOnly = f => async e => { if (e && e.preventDefault) e.preventDefault(); if (moving()) { note('Stop the car first'); closeGo(); return; } await f(e); };
 let goTimer = null;
 function closeGo() { $('go').hidden = true; $('to').textContent = 'Go to'; }
 async function goTo(p) {
@@ -250,15 +252,16 @@ async function goTo(p) {
 }
 async function openGo() {
   const box = $('go'); box.hidden = false; $('to').textContent = 'Close'; box.textContent = 'Loading';
-  let s;
-  try { s = await api('GET', '/api/nav/status'); } catch (e) { box.textContent = 'No connection to the comma'; return; }
+  let s, tesla = null;
+  try { [s, tesla] = await Promise.all([api('GET', '/api/nav/status'), api('GET', '/api/tesla/status').catch(() => null)]); } catch (e) { box.textContent = 'No connection to the comma'; return; }
   if (box.hidden) return;
+  onroad = s.onroad;
   box.textContent = '';
   const row = () => { const r = el('div', '', 'row'); box.append(r); return r; };
   const place = (r, p, title, cls) => { const b = el('button', '', cls); b.append(el('b', title || p.name)); if (title || p.address) b.append(el('span', title ? p.name : p.address, 'small')); b.onclick = () => goTo(p); r.append(b); };
   if (!s.enabled) {
     const r = row(), b = el('button', 'Navigation is off. Tap to turn it on', 'main');
-    b.onclick = async () => { try { await api('PUT', '/api/params/NavigationEnabled/bool', { value: true }); openGo(); } catch (e) { note('Could not turn it on'); closeGo(); } };
+    b.onclick = parkedOnly(async () => { try { await api('PUT', '/api/params/NavigationEnabled/bool', { value: true }); openGo(); } catch (e) { note('Could not turn it on'); closeGo(); } });
     r.append(b); return;
   }
   if (s.destination) {
@@ -271,21 +274,34 @@ async function openGo() {
   ready.append(el('b', s.turns_missing.length ? 'Before the car can make turns well' : 'Ready for turns: signal about 300 ft before the corner'));
   for (const m of s.turns_missing) {
     const line = el('div', m.text);
-    if (m.fix) { const b = el('button', 'Turn on'); b.disabled = moving(); b.onclick = async () => { try { await api('PUT', '/api/params/' + m.fix + '/bool', { value: true }); } catch (e) { note('Could not turn it on'); } openGo(); }; line.append(b); }
+    if (m.fix) { const b = el('button', 'Turn on'); b.disabled = moving(); b.onclick = parkedOnly(async () => { try { await api('PUT', '/api/params/' + m.fix + '/bool', { value: true }); } catch (e) { note('Could not turn it on'); } openGo(); }); line.append(b); }
     ready.append(line);
   }
   for (const [slot, title] of [['home', 'Home'], ['work', 'Work']]) {
     if (s.places[slot]) { place(main, s.places[slot], title, 'main'); continue; }
     const b = el('button', ''); b.append(el('b', 'Set ' + title)); b.append(el('span', here ? 'Uses where the car is now' : 'Waiting for the position', 'small')); b.disabled = !here || moving();
-    b.onclick = async () => { if (!b.sure) { b.sure = true; b.firstChild.textContent = 'Is the car at ' + title.toLowerCase() + ' now?'; return; }
-      try { await api('PUT', '/api/nav/places/' + slot, { name: title, latitude: here.latitude, longitude: here.longitude }); } catch (e) { note('Could not save it'); } openGo(); };
+    b.onclick = parkedOnly(async () => { if (!b.sure) { b.sure = true; b.firstChild.textContent = 'Is the car at ' + title.toLowerCase() + ' now?'; return; }
+      try { await api('PUT', '/api/nav/places/' + slot, { name: title, latitude: here.latitude, longitude: here.longitude }); } catch (e) { note('Could not save it'); } openGo(); });
+    main.append(b);
+  }
+  if (tesla) {
+    const ok = tesla.linked && tesla.vehicle, b = el('button', '', ok ? 'main' : '');
+    b.append(el('b', ok ? "From the Tesla's map" : "Use the Tesla's navigation"));
+    b.append(el('span', !ok ? 'Link your Tesla once' : tesla.trip ? tesla.trip.name : tesla.auto_follow ? 'Set the address on the Tesla, it follows by itself' : 'Takes the address set on the Tesla', 'small'));
+    b.onclick = ok ? async () => {
+      b.disabled = true; b.lastChild.textContent = 'Asking the Tesla';
+      let r = null;
+      try { r = await (await fetch('/api/tesla/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json(); } catch (e) { }
+      if (r && r.success) { closeGo(); note('Following the Tesla to ' + r.trip.name); return; }
+      b.disabled = false; b.lastChild.textContent = r && r.error ? r.error : 'No answer. The comma needs internet for this';
+    } : parkedOnly(() => { localStorage.setItem('pitstop_last_page', 'navigate'); location.href = '/'; });
     main.append(b);
   }
   const f = el('form', '', 'row'), q = el('input'), find = el('button', 'Search', 'main'), out = el('div', '', 'row'), stop = moving();
   q.placeholder = stop ? 'Stop the car to type a place' : 'Street or place'; q.disabled = find.disabled = stop; q.autocomplete = 'off';
   f.append(q, find); box.append(f, out);
-  f.onsubmit = async e => {
-    e.preventDefault(); const text = q.value.trim(); if (!text) return;
+  f.onsubmit = parkedOnly(async () => {
+    const text = q.value.trim(); if (!text) return;
     out.textContent = 'Searching';
     let found = [];
     for (const more of ['', '&online=1']) {  // the maps on the comma first, then the internet when it has some
@@ -294,7 +310,7 @@ async function openGo() {
     }
     out.textContent = found.length ? '' : 'Nothing found. Without internet only streets on the downloaded maps can be found';
     found.slice(0, 6).forEach(p => place(out, p));
-  };
+  });
   const seen = new Set(), rest = s.places.favorites.concat(s.places.recents).filter(p => { const k = p.latitude.toFixed(4) + p.longitude.toFixed(4); return !seen.has(k) && seen.add(k); }).slice(0, 8);
   if (rest.length) { const r = row(); rest.forEach(p => place(r, p)); }
   box.append(ready);

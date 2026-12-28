@@ -29,6 +29,7 @@ OVERRIDE_CHECK_PERIOD = 5  # updates (seconds) between looks for a new one
 # with the "offline" routing choice PitStop routes on the offline maps. Online routing only after this many tries.
 DEVICE_ROUTE_TRIES = 3
 ONLINE_RETRY = 300.  # s after a failed online request that routes come from the offline maps first
+NOTHING_HOLD = 120  # updates (seconds) after neither online nor offline gave a route
 DEVICE_ROUTE_WAIT = 15  # updates (seconds) to wait for each answer
 # NavRouting picks who routes: auto (a saved Mapbox token, else comma, else OpenStreetMap), mapbox, comma, osm, or
 # offline (PitStop, from the offline maps, with OpenStreetMap online when it finds nothing)
@@ -194,8 +195,14 @@ class RouteEngine:
 
     except requests.exceptions.RequestException:
       cloudlog.exception("failed to get route")
+      nothing_offline = time.monotonic() < self.offline_until and self.device_route_tries >= DEVICE_ROUTE_TRIES
       self.clear_route()
       if self.routing() == "offline":
+        return
+      if nothing_offline:  # neither way works here: don't keep the comma busy with it
+        self.nav_destination = destination
+        self.device_route_tries = 0
+        self.recompute_hold = NOTHING_HOLD
         return
       # most cars have no internet on the road: a route on the offline maps instead
       self.nav_destination = destination
@@ -237,15 +244,15 @@ class RouteEngine:
     if self.device_route_tries >= DEVICE_ROUTE_TRIES:
       return False
     override = self.params.get("NavRouteOverride")
-    kind = None
-    if isinstance(override, dict) and override.get("source") == "tesla":
+    kind = "offline" if time.monotonic() < self.offline_until else None  # no internet: the car can't be asked either
+    if kind is None and isinstance(override, dict) and override.get("source") == "tesla":
       try:
         end = override["destination"]
         if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) <= OVERRIDE_END_DISTANCE:
           kind = "car"
       except (KeyError, TypeError):
         pass
-    if kind is None and (self.routing() == "offline" or time.monotonic() < self.offline_until):
+    if kind is None and self.routing() == "offline":
       kind = "offline"
     if kind is None:
       return False
