@@ -10,6 +10,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log, custom
 
 from opendbc.car import structs
+from opendbc.sunnypilot.car.tesla.turn_signal import PARAM as TURN_SIGNAL_PARAM, TEST as TURN_SIGNAL_TEST, parked
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -42,6 +43,11 @@ class ControlsExt(ModelStateBase):
       self.car_param_keys += ["TeslaAutoHeightPark", "TeslaAutoHeightDrive"]
 
     self.sm_services_ext = ['radarState', 'selfdriveStateSP']
+    self.turn_signal_enabled = bool(self.CP.brand == 'tesla' and self.CP_SP.flags & TeslaFlagsSP.TURN_SIGNAL)
+    self.turn_signal_test = 0
+    self.turn_signal_frame = 0
+    if self.turn_signal_enabled:
+      self.sm_services_ext += ['longitudinalPlanSP']
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):
@@ -77,6 +83,17 @@ class ControlsExt(ModelStateBase):
 
     # MADS not available, use stock state to engage
     return bool(sm['selfdriveState'].active)
+
+  def get_turn_signal(self, sm: messaging.SubMaster) -> int:
+    """What openpilot wants from the car's turn signal: for the next turn while it steers, or PitStop's test in Park."""
+    if self.turn_signal_frame % 20 == 0:
+      self.turn_signal_test = self.params.get("TeslaTurnSignalTest") or 0
+    self.turn_signal_frame += 1
+    CS = sm['carState']
+    if parked(CS):
+      return TURN_SIGNAL_TEST + self.turn_signal_test if self.turn_signal_test in (1, 2) else 0
+    fresh = sm.alive['longitudinalPlanSP'] and sm.valid['longitudinalPlanSP']
+    return sm['longitudinalPlanSP'].turnSignal if self.lat_active and fresh else 0
 
   @staticmethod
   def get_lead_data(src: log.RadarState.LeadData) -> dict:
@@ -120,8 +137,12 @@ class ControlsExt(ModelStateBase):
       'vTarget': icbm_src.vTarget,
     }
 
+    params = self._car_params
+    if self.turn_signal_enabled:
+      params = params + [{'key': TURN_SIGNAL_PARAM, 'value': str(self.get_turn_signal(sm)).encode(), 'type': 'int'}]
+
     return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
-                                           intelligentCruiseButtonManagement=icbm, params=self._car_params)
+                                           intelligentCruiseButtonManagement=icbm, params=params)
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

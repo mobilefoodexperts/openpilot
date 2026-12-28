@@ -206,6 +206,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   aTarget @5 :Float32;
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
+  turnSignal @8 :UInt8;  # wanted from the car: 0 none, 1 left, 2 right (Tesla HW1, experimental)
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
@@ -369,6 +370,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     routeTurnAheadLeft @32;
     routeTurnAheadRight @33;
     laneChangeHeld @34;
+    routeTurnBlinking @35;  # used by the tesla-blinker build
   }
 }
 

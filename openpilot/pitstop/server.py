@@ -26,6 +26,7 @@ from .utils import UtilMixin
 from .cameras import CameraMixin
 from .drive_view import DriveViewMixin
 from .live import LiveMixin
+from .turn_signal_test import TurnSignalTestMixin
 from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
@@ -69,7 +70,7 @@ async def access_log_middleware(request, handler):
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
-                    HotspotMixin, CameraMixin, DriveViewMixin, LiveMixin):
+                    HotspotMixin, CameraMixin, DriveViewMixin, LiveMixin, TurnSignalTestMixin):
 
   def __init__(self):
     self.params = Params()
@@ -166,6 +167,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
     app.router.add_get("/report", self.handle_report_page)
     app.router.add_get("/api/drives", self.handle_drives)
+    app.router.add_post("/api/turn-signal/test", self.handle_turn_signal_test)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)

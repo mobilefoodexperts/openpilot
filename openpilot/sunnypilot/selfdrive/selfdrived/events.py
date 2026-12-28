@@ -253,6 +253,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
   },
 
+  EventNameSP.routeTurnBlinking: {
+    ET.WARNING: Alert(
+      "Right Turn Ahead",
+      "Push the lever to turn",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
+  },
+
   EventNameSP.laneChangeHeld: {
     ET.WARNING: Alert(
       "No Lane Change Here",

@@ -554,6 +554,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/cockpit/camera/{name}", "system", "Newest road, wide or driver camera frame as a JPEG (?size=small|full; 503 while the cameras are off)"),
     ("post", "/api/osm/around", "system", "Download the maps within {km} of the last position when parked on Wi-Fi; 0 stops waiting"),
     ("get", "/api/drives", "system", "How each drive went, newest first: time per mode, what ended it and why it would not start"),
+    ("post", "/api/turn-signal/test", "vehicle", "In Park: ask the car for the turn signal (side: left or right) and say whether it blinked"),
     ("get", "/api/drive/ws", "system", "WebSocket behind /drive: readouts (text), then a road picture (binary); answer {ok: 1, cam: road|wide} for the next"),
     ("get", "/api/update", "system", "Update status: branch, versions, last check"),
     ("post", "/api/update/check", "system", "Ask the updater to check now"),
