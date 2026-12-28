@@ -135,21 +135,55 @@ class TestFeed(unittest.TestCase):
     self.assertEqual(([None, 0.0], 1.5, [90, False]), (more["steer"], more["gap"], more["driver"]))  # not steering: nothing wanted
     self.assertAlmostEqual(.9, more["lanes"][0], 2)
 
+  @staticmethod
+  def events(*names):
+    ev = log.Event.new_message()
+    for e, (name, no_entry) in zip(ev.init("onroadEvents", len(names)), names, strict=True):
+      e.name, e.noEntry = name, no_entry
+    return ev.as_reader().onroadEvents
+
+  def state(self, cruise=False, steering=False, wanted=False, events=(), dead=(), started=True):
+    def sp(m):
+      m.mads.available, m.mads.active, m.mads.enabled = True, steering, steering or wanted
+
+    def dev(m):
+      m.deviceType, m.started = "mici", started
+    f = feed(onroadEvents=self.events(*events), selfdriveState=reader("selfdriveState", lambda m: setattr(m, "enabled", cruise)),
+             selfdriveStateSP=reader("selfdriveStateSP", sp))
+    f.sm["deviceState"] = reader("deviceState", dev)
+    for service in dead:
+      f.sm.alive[service] = False
+    return drive_view.driving_state(f.sm)
+
+  def test_who_is_driving(self):
+    self.assertEqual(("both", "Cruise and steering on"), self.state(cruise=True, steering=True))
+    self.assertEqual(("cruise", "Cruise only: you steer"), self.state(cruise=True))
+    self.assertEqual("steering", self.state(steering=True)[0])
+    self.assertEqual(("off", "Steering paused: you steer"), self.state(wanted=True))
+    self.assertEqual(("off", "Ready"), self.state())
+
+  def test_never_driving_or_ready_on_old_information(self):
+    for service in ("selfdriveState", "onroadEvents"):
+      self.assertEqual(("off", "Starting up"), self.state(cruise=True, steering=True, dead=(service,)))
+    self.assertEqual(("off", "Waiting for the car"), self.state(cruise=True, dead=("carState",)))
+    self.assertEqual(("off", "The car is off"), self.state(dead=("carState",), started=False))
+
   def test_says_why_it_will_not_start(self):
-    def events(*names):
-      ev = log.Event.new_message()
-      for e, (name, no_entry) in zip(ev.init("onroadEvents", len(names)), names, strict=True):
-        e.name, e.noEntry = name, no_entry
-      return ev.as_reader().onroadEvents
-    f = feed(onroadEvents=events(("calibrationIncomplete", True), ("seatbeltNotLatched", True)))
-    self.assertEqual("Seat belt is off", drive_view.blocked(f.sm))  # what the driver can fix comes first
-    f.sm["onroadEvents"] = events(("posenetInvalid", True))
-    self.assertEqual("The comma is not ready (posenetInvalid)", drive_view.blocked(f.sm))
-    f.sm["onroadEvents"] = events(("seatbeltNotLatched", False))
-    self.assertIsNone(drive_view.blocked(f.sm))
-    f.sm["onroadEvents"] = events(("doorOpen", True))
-    f.sm["selfdriveState"] = reader("selfdriveState", lambda m: setattr(m, "enabled", True))
-    self.assertIsNone(drive_view.blocked(f.sm))
+    # what the driver can fix comes first
+    self.assertEqual("Can't start: Seat belt is off", self.state(events=(("calibrationIncomplete", True), ("seatbeltNotLatched", True)))[1])
+    self.assertEqual("Can't start: the comma is not ready (posenetInvalid)", self.state(events=(("posenetInvalid", True),))[1])
+    self.assertEqual("Ready", self.state(events=(("seatbeltNotLatched", False),))[1])
+    self.assertEqual("both", self.state(cruise=True, steering=True, events=(("doorOpen", True),))[0])
+
+  def test_both_cameras_share_the_quarter(self):
+    f = feed()
+    f.cost = .02
+    f.take("road")
+    f.cost = .02
+    one = f.period
+    f.take("wide")
+    f.cost = .02
+    self.assertAlmostEqual(2 * one, f.period)
 
   def test_reasons_are_real_events(self):
     self.assertLessEqual(set(drive_view.BLOCKED), set(log.OnroadEvent.EventName.schema.enumerants))

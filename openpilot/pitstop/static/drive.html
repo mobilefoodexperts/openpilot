@@ -28,7 +28,8 @@
   #bar button, #bar a { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 10px; padding: 0 18px;
     height: 46px; line-height: 46px; text-decoration: none; }
   #edge { position: fixed; inset: 0 0 64px; border: 6px solid #39424d; pointer-events: none; }
-  #edge.on { border-color: #1f9d55; }
+  #edge.both, #edge.steering { border-color: #1f9d55; }
+  #edge.cruise { border-color: #ffb02e; }  /* cruise is on, but the driver steers */
   .blink { position: fixed; top: 42%; font-size: 64px; color: #3ddc84; }
   .blink.car { color: #ff9a3d; }
   .half #edge { right: 50%; } .half #view { width: 50%; } .half #speed { left: 25%; }
@@ -100,7 +101,7 @@ function paint() {
   const [l, r] = d.path;
   if (l.length > 1 && r.length > 1) {
     line(l.concat(r.slice().reverse()));
-    const g = ctx.createLinearGradient(0, H, 0, H * .45), c = data.on || data.steering ? '64,156,255' : '200,208,218';
+    const g = ctx.createLinearGradient(0, H, 0, H * .45), c = data.mode === 'both' || data.mode === 'steering' ? '64,156,255' : '200,208,218';
     g.addColorStop(0, `rgba(${c},.62)`); g.addColorStop(1, `rgba(${c},.12)`);
     ctx.fillStyle = g; ctx.fill();
   }
@@ -131,11 +132,10 @@ function show() {
   const al = $('alert'); al.hidden = !(d.live && d.alert);
   if (d.alert) { al.className = 'box ' + d.alert[2]; al.children[0].textContent = d.alert[0]; al.children[1].textContent = d.alert[1]; }
   $('state').hidden = !al.hidden;  // the alert takes its place
-  $('edge').classList.toggle('on', !!(d.live && (d.on || d.steering)));
+  $('edge').className = d.live ? d.mode : '';
   details();
   if (Date.now() < noteUntil) return;
-  $('state').textContent = !d.live ? 'The car is off' : d.rest ? 'Picture paused so the comma can keep up' :
-    (d.on ? 'Driving' : d.steering ? 'Steering only' : d.blocked ? "Can't start: " + d.blocked : 'Ready') + (d.brake ? ', brake pressed' : d.gas ? ', gas pressed' : '');
+  $('state').textContent = d.live && d.rest ? 'Picture paused so the comma can keep up' : d.state + (!d.live ? '' : d.brake ? ', brake pressed' : d.gas ? ', gas pressed' : '');
 }
 
 // Details: the last 30 s of each value
@@ -220,7 +220,7 @@ async function gallery() {
   }
 }
 
-function lost(text) { if (data) { data.live = false; data.draw = null; show(); } img = null; draw(); $('state').hidden = false; $('state').textContent = text; }
+function lost(text) { if (data) { data.live = false; data.draw = null; show(); data = null; } img = null; draw(); $('state').hidden = false; $('state').textContent = text; }
 
 function connect() {
   const s = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/drive/ws');
@@ -242,7 +242,7 @@ function connect() {
     fetch('/api/status').then(r => { if (r.status === 401) location.href = '/login?next=/drive'; }).catch(() => {}); } };
 }
 // an old picture must never look live
-setInterval(() => { if (ws && Date.now() - lastMsg > 2500) { const s = ws; ws = null; s.close(); lost('No connection to the comma'); setTimeout(connect, 500); } }, 500);
+setInterval(() => { if (ws && Date.now() - lastMsg > (data ? 2500 : 15000)) { const s = ws; ws = null; s.close(); lost('No connection to the comma'); setTimeout(connect, 500); } }, 500);
 
 $('cam').onclick = () => { cam = cam === 'road' ? 'wide' : 'road'; $('cam').textContent = cam === 'road' ? 'Wide' : 'Normal'; };
 $('more').onclick = () => { const on = $('details').hidden; $('details').hidden = !on; document.body.classList.toggle('half', on); resize(); };

@@ -580,8 +580,8 @@ class TestFixAge(OpenpilotTestCase):
     # navd reads a fix up to about a second late; the car drove on meanwhile
     for age, ahead in ((0., 0.), (0.8, 16.), (5., 20. * MAX_FIX_AGE), (-1., 0.)):
       drive = Drive(ROUTE, (0., 100.))
-      drive.sm.fix(0., 100., 0., 20., age=age)
-      with patch('requests.get') as get:
+      with patch('requests.get') as get, patch('time.monotonic', return_value=time.monotonic()):  # 2.5 ms of a busy PC is 0.05 m
+        drive.sm.fix(0., 100., 0., 20., age=age)
         drive.engine.update()
       get.assert_not_called()
       instruction = next(call.args[1] for call in drive.pm.send.call_args_list if call.args[0] == 'navInstruction').navInstruction

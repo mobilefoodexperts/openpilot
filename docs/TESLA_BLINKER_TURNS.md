@@ -16,9 +16,6 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 
 - **Turns work at 20 mph**, so also with cruise set to 20. The limit was below 19, which a car holding 20 never reached. At those speeds the same blinker no longer starts a lane change.
 - **Slow for turns (alpha), off by default.** Once you signal at 20 mph or below, the car slows gently to about 15 mph for a left turn and 12 for a right one, and speeds back up after it. It does not know where the corner is, so signal when you are close to it. Needs alpha longitudinal. The gas or blinker off ends it.
-
-## What changed in 0.1.12
-
 - **Something beside the car no longer drops the turn silently.** The blind spots are the parking sensors, which see anything within 10 ft: at a corner also parked cars, poles and walls. Now the turn waits, says why, and goes on when you nudge the wheel. Once the wheel is in the turn, it finishes.
 - **One turn command per turn.** The model forgets a command after about 5 seconds, so it is sent again while the car waits, but not once it is turning, and not for 5 seconds after a turn: that could take the next side street. From EVPilot.
 - **Stronger turns (alpha), off by default.** Follows the model's planned path where its steering request lags behind it, with a tighter limit for right turns, which clipped curbs. From EVPilot, driven on Rivians only. All steering limits still apply.
@@ -33,7 +30,7 @@ With **blinker turns** on (Settings > Driving), your blinker tells the driving m
 
 Always look yourself: the sensors reach about 10 ft and do not see fast cars coming from behind.
 
-## Also in 0.1.12
+## Also in 0.1.13
 
 - **GPS:** without a fresh GPS fix, the map no longer slows the car for a curve or keeps an old speed limit. The age check compared two different clocks, so it never expired. From Nitrotito.
 - **Stops:** below 2 mph a braking plan never turns into throttle, so the car no longer creeps toward a stopped car. From EVPilot. Needs alpha longitudinal.

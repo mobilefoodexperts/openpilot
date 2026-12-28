@@ -34,7 +34,7 @@ def test_counts_commas_boost_toward_the_cap(boosted, extra):
   a_model = 0.1
   assert run(SetSpeedAssist(), 200, a_e2e=a_model + boosted, a_cruise=2.0, boosted=boosted) == pytest.approx(a_model + boosted + extra)
 
-@pytest.mark.parametrize("kw, at_once", [({"a_e2e": -0.6}, True), ({"a_e2e": -0.5}, False), ({"should_stop": True}, True), ({"v_mph": 4.}, False),
+@pytest.mark.parametrize("kw, at_once", [({"a_e2e": -0.6}, True), ({"a_e2e": -0.05}, True), ({"should_stop": True}, True), ({"v_mph": 4.}, False),
                                          ({"a_cruise": -0.3}, False), ({"curvature": 0.01}, False), ({"enabled": False}, False),
                                          ({"curve_offset": -0.2}, False)])
 def test_backs_off(kw, at_once):
@@ -53,22 +53,22 @@ def test_works_down_to_5_mph(v_mph, active):
   assert (run(ssa, 100, v_mph=v_mph) > 0.1 + 0.01) == active
 
 
-@pytest.mark.parametrize("a_e2e, share", [(0.1, 1.), (-0.1, 1.), (-0.2, 0.75), (-0.3, 0.5), (-0.4, 0.25)])
+@pytest.mark.parametrize("a_e2e, share", [(0.2, 1.), (0.1, 1.), (0.075, 0.75), (0.05, 0.5), (0.025, 0.25), (0., 0.)])
 def test_a_model_slow_down_shrinks_the_cap_in_proportion(a_e2e, share):
   Params().put_bool("SetSpeedAssist", True)
   ssa = SetSpeedAssist()
   assert run(ssa, 100, a_e2e=a_e2e, a_cruise=2.0) == pytest.approx(a_e2e + MAX_BOOST[0] * share)
 
 
-def test_the_model_drifting_past_minus_0_1_trims_the_boost_without_a_drop():
+def test_the_model_easing_off_trims_the_boost_without_a_drop():
   Params().put_bool("SetSpeedAssist", True)
   ssa = SetSpeedAssist()
   run(ssa, 100, a_e2e=0.1, a_cruise=2.0)
   boosts = []
-  for a_e2e in [0.1 - 0.01 * i for i in range(31)]:  # the model eases from +0.1 to -0.2 over 1.5 s, as on route 86a69c7afc58c683/28
+  for a_e2e in [0.1 - 0.0025 * i for i in range(31)]:  # the model eases from 0.1 to 0.025 over 1.5 s
     run(ssa, 1, a_e2e=a_e2e, a_cruise=2.0)
     boosts.append(ssa.boost)
-  assert boosts[-1] == pytest.approx(MAX_BOOST[0] * 0.75)  # the old gate had it at 0 here
+  assert boosts[-1] == pytest.approx(MAX_BOOST[0] * 0.25)
   assert all(b - a > -RAMP_DOWN * DT_MDL / 2 for b, a in zip(boosts[1:], boosts, strict=False))  # never drains at the full rate
 
 
@@ -83,9 +83,10 @@ def test_a_turn_shrinks_the_cap_in_proportion(lat_accel, share):
 def test_a_lead_leaving_mid_boost_does_not_step_the_accel_down():
   Params().put_bool("SetSpeedAssist", True)
   ssa = SetSpeedAssist()
-  run(ssa, 100, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2, lead=True)  # boost near the cap, a lead far ahead, the truck easing off
-  before = run(ssa, 1, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2, lead=True)
-  assert run(ssa, 1, a_e2e=-0.12, a_cruise=2.0, a_ego=-0.2) == pytest.approx(before)  # the lead leaves: the usual capped boost goes on
+  run(ssa, 100, a_e2e=0.08, a_cruise=2.0, a_ego=-0.2, lead=True)  # boost near the cap, a lead far ahead, the truck easing off
+  before = run(ssa, 1, a_e2e=0.08, a_cruise=2.0, a_ego=-0.2, lead=True)
+  assert before > 0.08 + 0.1  # it is boosting, so there is something to lose
+  assert run(ssa, 1, a_e2e=0.08, a_cruise=2.0, a_ego=-0.2) == pytest.approx(before)  # the lead leaves: the usual capped boost goes on
 
 
 SLOWING = {"a_e2e": -0.8, "a_cruise": -0.5, "a_ego": -1.0}  # the model carries the truck's slowdown past the engage
@@ -98,7 +99,7 @@ def engaged_ssa():
   return ssa
 
 
-@pytest.mark.parametrize("a_e2e", [-0.8, -1.2, -2.0])
+@pytest.mark.parametrize("a_e2e", [-0.02, -0.15, -0.3, -0.45, -0.8, -1.2, -2.0])
 def test_never_against_the_models_braking_after_an_engage(a_e2e):
   # one pull while already slowing for a red light: the model's braking stands from the first frame
   ssa = engaged_ssa()
@@ -120,8 +121,8 @@ def test_leaves_the_planner_curve_slowdown_alone():
   # the planner's CurveSpeed slows ahead of a curve the truck isn't in yet: like a turn, no boost against it
   Params().put_bool("SetSpeedAssist", True)
   ssa = SetSpeedAssist()
-  assert run(ssa, 100, a_e2e=-0.2, a_cruise=2.0, curve_offset=-0.2) == pytest.approx(-0.2)
-  assert run(ssa, 100, a_e2e=-0.2, a_cruise=2.0) > -0.2 + 0.1  # the same model slow-down without the curve gets the boost
+  assert run(ssa, 100, a_e2e=0.05, a_cruise=2.0, curve_offset=-0.2) == pytest.approx(0.05)
+  assert run(ssa, 100, a_e2e=0.05, a_cruise=2.0) > 0.05 + 0.1  # the same model slow-down without the curve gets the boost
 
   ssa = SetSpeedAssist()
   run(ssa, 1, enabled=False)

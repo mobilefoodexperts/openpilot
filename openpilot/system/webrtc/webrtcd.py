@@ -19,7 +19,8 @@ from openpilot.system.webrtc.device.messaging import CerealIncomingMessageProxy,
 from openpilot.system.webrtc.helpers import StreamRequestBody
 from openpilot.system.webrtc.opview_nav import set_nav_destination
 from openpilot.system.webrtc.schema import generate_field
-from openpilot.system.webrtc.viewer import MAX_BODY, VIEWER_CAMERAS, VIEWER_HEADER, check_viewer_request, own_host
+from openpilot.system.webrtc.viewer import MAX_BODY, VIEWER_CAMERAS, VIEWER_HEADER, check_viewer_request
+from openpilot.common.local_network import own_host
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
@@ -370,6 +371,7 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
     length = int(self.headers.get("Content-Length", 0))
     if not 0 <= length <= MAX_BODY:
       raise ValueError("request body too large")
+    self._body_read = True
     return self.rfile.read(length) if length else b""
 
   def _run(self, coro) -> tuple[int, bytes, str]:
@@ -384,10 +386,10 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
     parsed = urlparse(self.path)
     allowed = self._routes.get(parsed.path)
     remote = self._is_remote()
+    self._body_read = self.headers.get("Content-Length", "0") == "0" and "Transfer-Encoding" not in self.headers
 
     try:
       if remote and not own_host(self.headers.get("Host", "")):
-        self.close_connection = True
         result = _json_response({"error": "forbidden"}, status=403)  # a website that points its own name at this address
       elif allowed is None:
         result = _json_response({"error": "not found"}, status=404)
@@ -411,6 +413,8 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
       logging.getLogger("webrtcd").exception("Unhandled error handling %s", self.path)
       result = _json_response({"error": "exception", "message": f"{type(e).__name__}: {e}"}, status=500)
 
+    if not self._body_read:
+      self.close_connection = True  # what is left of the body must not be read as the next request
     self._send(*result)
 
   def do_GET(self) -> None:

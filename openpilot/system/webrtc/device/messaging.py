@@ -61,7 +61,7 @@ class CerealOutgoingMessageProxy:
     return {
       **(self._car or {"CarBrand": "", "CarFlags": 0}),
       **{k: self.params.get_bool(k) for k in ("IsMetric", "RoadNameToggle", "TrueVEgoUI", "ShowTurnSignals", "BlindSpot", "NavigationEnabled")},
-      "LaneGuardEnabled": False,  # an EVPilot feature
+      "LaneGuardEnabled": self.params.get_bool("LaneGuardEnabled"),
       "SpeedLimitMode": int(self.params.get("SpeedLimitMode", return_default=True) or 0),
       "NavDestination": nav_destination(self.params),
     }

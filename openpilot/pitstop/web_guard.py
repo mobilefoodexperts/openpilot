@@ -3,25 +3,18 @@
 PitStop is open to the Wi-Fi it is on. A page from anywhere else, opened in a browser on that Wi-Fi, must still not be able to
 use it: neither by sending requests here (Origin) nor by pointing its own name at the comma's address (Host).
 """
-import ipaddress
 from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from openpilot.common.local_network import own_host
+
 TESLA_CHECK = "/online/status.html"  # the car asks for it under Tesla's name, see fathership.py
-# the manager acts on these at once: stopping it takes the steering away, so they only work through their own offroad-only buttons
-ACTION_KEYS = {"DoReboot", "DoShutdown", "DoUninstall"}
+# These stop or fool the driving software, or hand over the device. They only change through their own guarded buttons or on the comma:
+# DoReboot, DoShutdown, DoUninstall and OnroadCycleRequested take the steering away, IsOffroad and the rest are how the others tell
+# whether the car is on.
+SYSTEM_KEYS = {"DoReboot", "DoShutdown", "DoUninstall", "OnroadCycleRequested", "IsOffroad", "IsEngaged", "IsLiveStreaming", "GithubSshKeys"}
 SECRET_KEYS = {"PitStopCode"}  # only shown on the comma's own screen
-
-
-def own_host(host: str) -> bool:
-  """An address or a local name, never a public domain."""
-  name = urlsplit("//" + host).hostname or ""
-  try:
-    ipaddress.ip_address(name)
-    return True
-  except ValueError:
-    return bool(name) and ("." not in name or name.endswith(".local"))
 
 
 @web.middleware
