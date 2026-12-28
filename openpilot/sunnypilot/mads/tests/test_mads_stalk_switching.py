@@ -236,6 +236,50 @@ class TestPark(OpenpilotTestCase):
     assert not mads.enabled
 
 
+class TestCruiseEndedByCar(OpenpilotTestCase):
+  def _end(self, mocker, steering=True, stalk=True, before=None, frames=1):
+    """Cruise ends; before changes the car state of a moment earlier, frames later cruise is off."""
+    mads, sd = make_mads(mocker, stalk=stalk)
+    sd.initialized = True
+    sd.enabled = sd.enabled_prev = True
+    if steering:
+      mads.enabled = mads.active = True
+      mads.state_machine.state = State.enabled
+    seen = []
+    for i in range(frames + 100):
+      sd.state_machine.current_alert_types = []
+      cs = make_car_state()
+      cs.gearShifter = structs.CarState.GearShifter.drive
+      cs.vEgo = 20.
+      if i == 0 and before is not None:
+        before(cs)
+      sd.enabled = i < frames
+      mads.update(cs)
+      seen += [e for e in sd.events_sp.names if e == EventNameSP.cruiseEndedByCar]
+      if seen and i == frames:
+        assert ET.WARNING in sd.state_machine.current_alert_types  # so it is shown
+      sd.events.clear()
+      sd.events_sp.clear()
+    return len(seen)
+
+  def test_said_once(self, mocker):
+    assert self._end(mocker) == 1
+
+  def test_not_when_the_driver_did_it(self, mocker):
+    def brake(cs):
+      cs.brakePressed = True
+
+    def stalk(cs):
+      cs.buttonEvents = [structs.CarState.ButtonEvent(type=ButtonType.decelCruise, pressed=True)]
+    assert self._end(mocker, before=brake, frames=10) == 0
+    assert self._end(mocker, before=stalk, frames=10) == 0
+    assert self._end(mocker, before=brake, frames=200) == 1  # a brake long before is not the cause
+
+  def test_not_without_steering_or_on_other_cars(self, mocker):
+    assert self._end(mocker, steering=False) == 0
+    assert self._end(mocker, stalk=False) == 0
+
+
 class TestFeedback(OpenpilotTestCase):
   def _steering_joins(self, mocker, stalk, cruise):
     mads, sd = make_mads(mocker, stalk)

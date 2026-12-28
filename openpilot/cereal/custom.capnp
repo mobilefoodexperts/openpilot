@@ -363,6 +363,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     cruiseOnly @26;
     jetlinkReady @27;
     jetlinkLost @28;
+    cruiseEndedByCar @29;
   }
 }
 
