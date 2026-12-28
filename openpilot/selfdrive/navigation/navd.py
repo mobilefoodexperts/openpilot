@@ -68,6 +68,7 @@ class RouteEngine:
     self.reroute_counter = 0
     self.override_version = None
     self.device_route_tries = 0
+    self.asked_destination = None  # the last one a route was asked for
     self.offline_until = 0.  # no internet: the time until which to ask the offline maps first
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
@@ -111,6 +112,8 @@ class RouteEngine:
     if (waiting or self.sm.frame % OVERRIDE_CHECK_PERIOD == 0) and self.override_changed():
       self.recompute_hold = 0
       self.step_idx = None
+    if new_destination != self.asked_destination:
+      self.recompute_hold = 0  # a new place does not wait for the old one
     if new_destination != self.nav_destination:
       self.device_route_tries = 0
       self.offline_until = 0.
@@ -133,7 +136,7 @@ class RouteEngine:
   def calculate_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
-    self.nav_destination = destination
+    self.nav_destination = self.asked_destination = destination
     if self.use_override(destination):
       self.device_route_tries = 0
       return

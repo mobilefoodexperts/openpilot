@@ -16,8 +16,8 @@ On a route the car already eases down to APPROACH_SPEED before the blinker: on o
 late to slow down from 29 mph without braking hard. It never turns without the blinker. Driveways and parking lots are not on the map.
 
 Which lane we are in comes from the camera (RoadSides). On our drives every real lane change to the left started with the right road edge 1.8 to
-3 m away, every left turn on a road with more lanes with it 4.4 m or more away. In the right lane the blinker to the left is for a lane change, and
-never makes the car slow down or turn from there.
+3 m away, every left turn on a road with more lanes with it 4.4 m or more away. Near a street the car only slows down for a left turn
+when it clearly is in the left lane, decided before the last LANE_CHANGE_ROOM: closer, a side street looks like another lane. Otherwise it only holds.
 """
 import math
 
@@ -38,7 +38,7 @@ MULTI_WINDOW = 105.  # m, from the map with more lanes. On our drives the turns 
 MULTI_SPEED_MAX = 35 * CV.MPH_TO_MS
 SINGLE_SPEED_MAX = 45 * CV.MPH_TO_MS  # no slowing from the map above it
 TURN_LANE_MAX = 200.  # m, a blinker in the left lane this long before a street is for its turn lane
-LANE_CHANGE_ROOM = 60.  # m, enough to change lanes before the turn
+LANE_CHANGE_ROOM = 60.  # m, enough to change lanes before the turn. Closer, the lane we are in is settled
 SIDES_SPEED_MAX = 45 * CV.MPH_TO_MS  # faster, a shoulder looks like a lane
 EDGE_NO_LANE = 4.3  # m from the middle of the car to the road edge, closer there is no lane between
 LANE_WIDTH = 3.6
@@ -86,11 +86,6 @@ class RoadSides:
   def nothing_right(self) -> bool:
     return self.edge is not None and self.edge < EDGE_NO_LANE and self.outer < 0.25
 
-  @property
-  def in_right_lane(self) -> bool:
-    """The edge right beside us and no lane marking in between."""
-    return self.nothing_right and self.line < 0.5
-
   def in_left_lane(self, lanes: int) -> bool:
     """Of a road with this many lanes our way."""
     return self.edge is not None and lanes >= 2 and self.edge > EDGE_NO_LANE + LANE_WIDTH * (lanes - 2) and self.line > 0.5
@@ -129,6 +124,7 @@ class RouteTurn:
     self.blinker = NONE
     self.hold = False
     self.map_turn = False
+    self.lane_ok = False  # in the lane that turns to that side
     self.may_slow = False
     # what we ask from the turn signal
     self.signal = NONE
@@ -222,28 +218,24 @@ class RouteTurn:
     nothing_right = sides_ok and blinker == RIGHT and self.sides.nothing_right
     # in the left lane, or on a road of unknown width, there is only a turn lane to go to
     left_only_turn_lane = blinker == LEFT and known and (self.road[0] or (sides_ok and not self.road[2] and self.sides.in_left_lane(lanes)))
-    # nobody turns left from the right lane, or right from the left one
-    wrong_lane = sides_ok and lanes >= 2 and (self.sides.in_right_lane if blinker == LEFT else self.sides.in_left_lane(lanes))
-    getting_over = wrong_lane and blinker == LEFT
     nav_turn = blinker != NONE and blinker == self.nav_direction and -AFTER_TURN < self.nav_distance < WINDOW
     if blinker != NONE:
       streets = self.streets[blinker]
+      if came_on or (self.nav_distance if nav_turn else streets[0] if streets else math.inf) > LANE_CHANGE_ROOM:
+        in_left = sides_ok and self.sides.in_left_lane(lanes)
+        self.lane_ok = lanes < 2 or (in_left if blinker == LEFT else not in_left)
       if came_on and known and not no_lane and not on_route and not gas and v_ego < MULTI_SPEED_MAX and \
-         streets and streets[0] < MULTI_WINDOW and not (getting_over and streets[0] > LANE_CHANGE_ROOM):
-        self.hold = True
-        self.map_turn = not wrong_lane
+         streets and streets[0] < MULTI_WINDOW:
+        self.hold = self.map_turn = True
       if came_on and left_only_turn_lane and not (lanes >= 2 and streets and MULTI_WINDOW <= streets[0] < TURN_LANE_MAX):
         self.hold = True
       if no_lane or nothing_right:
         self.hold = self.map_turn = True
-      if nav_turn and getting_over and self.nav_distance > LANE_CHANGE_ROOM:
-        nav_turn = False
       if nav_turn or (self.nav_uturn and blinker == LEFT and self.nav_distance < WINDOW):
         self.hold = True
 
-    nav_turn = nav_turn and not wrong_lane
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
-    if self.direction == NONE and self.may_slow and blinker != NONE:
+    if self.direction == NONE and self.may_slow and self.lane_ok and blinker != NONE:
       if nav_turn:
         self.direction, self.distance, self.from_map = blinker, self.nav_distance, False
       elif self.map_turn and road_ok and v_ego < (SINGLE_SPEED_MAX if no_lane else MULTI_SPEED_MAX):
