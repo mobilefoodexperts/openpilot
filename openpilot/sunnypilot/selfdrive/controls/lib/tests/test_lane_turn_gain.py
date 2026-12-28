@@ -189,11 +189,24 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
       g = LaneTurnGain()
       helped = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05) for _ in range(100)][-1]
       self.assertGreater(helped, 0.07)
-      out = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05, against=i < 5) for i in range(200)]
+      out = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05, against=5.2 * (i < 5)) for i in range(200)]
       self.assertAlmostEqual(out[40], 0.05, places=6)  # gone within half a second
       self.assertAlmostEqual(out[-1], 0.05, places=6)  # and it stays away for this turn
       settle(g, 0.0, 4.0, NONE)
       self.assertGreater(k * settle(g, k * 0.05, 4.0, side, plan_k=k * 0.12), 0.07)  # the next turn is a new one
+
+  def test_the_wheel_pushing_back_is_not_the_driver(self):
+    # as measured on a Model X while the comma turned the wheel: up to 2.1 Nm for up to 0.16 s, every 0.3 s or so
+    g = LaneTurnGain()
+    out = [g.update(0.05, 4.0, RIGHT, True, 0.12, 0.2, 0.05, against=2.1 * (i % 40 < 16)) for i in range(200)]
+    self.assertGreater(min(out[60:120]), 0.07)
+
+  def test_a_light_hand_that_stays_ends_it(self):
+    g = LaneTurnGain()
+    settle(g, 0.05, 4.0, RIGHT, plan_k=0.12)
+    out = [g.update(0.05, 4.0, RIGHT, True, 0.12, 0.2, 0.05, against=1.3) for _ in range(100)]
+    self.assertGreater(out[20], 0.06)
+    self.assertAlmostEqual(out[60], 0.05, places=6)
 
   def test_a_curved_street_before_the_turn_is_not_the_corner(self):
     # 60 m of street that bends 34 deg toward the turn, the blinker on, then creeping up to a gap in the traffic

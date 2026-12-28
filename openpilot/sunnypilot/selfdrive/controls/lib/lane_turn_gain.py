@@ -60,6 +60,9 @@ TURN_LEFT_MAX_RATIO = 1.6          # the same for left turns
 TURN_LEFT_MIN_CAP = 0.08
 TURN_EXIT_FRACTION = 0.8           # once the action falls below this share of its peak in the turn, the turn is unwinding...
 TURN_EXIT_MIN_PEAK = 0.04          # 1/m ...(only for a real turn: peak tighter than ~25 m radius)
+AGAINST_TORQUE = 3.0               # Nm out of the turn is the driver, at once. As the comma turns the wheel it pushes back by itself: on the
+                                   # drives of Dec 28, 2026 up to 2.1 Nm for 0.02 to 0.16 s, many times in a turn. A real pull had 5.2 Nm
+AGAINST_SECONDS = 0.3              # s, a lighter hand has to stay this long
 TURN_EXIT_RATE = 4.0               # follow-the-plan fades out at this rate once unwinding (1 -> 0 in 0.25 s)
 
 
@@ -90,6 +93,7 @@ class LaneTurnGain:
     self.exit = 0.0       # 0 -> 1 as following fades out at the turn exit
     self.turned = 0.0     # rad turned toward the signalled side
     self.far_k = None     # low-passed plan curvature further ahead
+    self.pushed = 0.0     # s of the driver steering out of the turn, forgotten half as fast
 
   def reset(self):
     self.blend = 0.0
@@ -99,6 +103,7 @@ class LaneTurnGain:
     self.exit = 0.0
     self.turned = 0.0
     self.far_k = None
+    self.pushed = 0.0
 
   @staticmethod
   def _smooth(old: float | None, new: float | None) -> float | None:
@@ -107,9 +112,10 @@ class LaneTurnGain:
     return old + DT_CTRL / (TURN_PLAN_SMOOTH_TAU + DT_CTRL) * (new - old)
 
   def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, far_k: float | None = None,
-             car_curvature: float | None = None, against: bool = False) -> float:
-    """far_k: the plan's curvature TURN_PLAN_FAR_LEAD ahead. car_curvature: what the car drives now, None if not known. against: the
-    driver steers out of the turn, which ends the help until the next one."""
+             car_curvature: float | None = None, against: float = 0.0) -> float:
+    """far_k: the plan's curvature TURN_PLAN_FAR_LEAD ahead. car_curvature: what the car drives now, None if not known. against:
+    Nm on the wheel out of the turn. The driver steering out ends the help until the next turn."""
+    self.pushed = self.pushed + DT_CTRL if against > 0.0 else max(self.pushed - DT_CTRL / 2, 0.0)
     plan_k = self.plan_k = self._smooth(self.plan_k, plan_k)
     far_k = self.far_k = self._smooth(self.far_k, far_k)
     sign = turn_sign(turn_direction) if active else 0.0
@@ -136,7 +142,8 @@ class LaneTurnGain:
     self.turned += self.direction * (car_curvature or 0.) * gone - self.turned * gone / TURN_IN_CORNER_OVER
     self.peak = max(self.peak, s_action)
     stalling = car_curvature is not None and v_ego < TURN_PLAN_SPEED_BP[1] and self.turned < TURN_EXIT_HEADING
-    if against or self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak and not stalling):
+    let_go = against > AGAINST_TORQUE or self.pushed > AGAINST_SECONDS
+    if let_go or self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak and not stalling):
       self.exit = min(1.0, self.exit + TURN_EXIT_RATE * DT_CTRL)
 
     # follow the plan: move toward the plan's curvature when it bends further into the turn than the action
