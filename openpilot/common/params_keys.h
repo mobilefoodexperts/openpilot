@@ -279,6 +279,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FollowBufferReduced", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneGuardEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"WideTurns", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
@@ -305,6 +306,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmWayTest", {PERSISTENT, STRING}},
     {"RoadName", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"AlwaysShowSetSpeed", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"OnroadEyes", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RoadNameToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     // Speed Limit

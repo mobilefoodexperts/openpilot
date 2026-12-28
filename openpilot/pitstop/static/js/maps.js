@@ -64,6 +64,7 @@ function renderAround() {
     ? '<button class="btn btn-sm" onclick="downloadAround(0)">Stop</button>'
     : AROUND_MILES.map(mi => `<button class="btn btn-sm btn-primary" onclick="downloadAround(${Math.round(mi * 1.609344)})">${mi} miles</button>`).join('');
   document.getElementById('map-around-note').textContent = mapsData.waiting_for_parked ? 'Starts when the car is off.'
+    : waiting && mapsData.low_space ? 'The comma is almost full. The download goes on when there is room.'
     : waiting && mapsData.waiting_for_wifi ? 'Waiting for Wi-Fi.'
     : waiting ? 'Downloading. The old maps stay until the new ones are complete.'
     : 'Only the roads within this distance of where the car last was. Replaces the maps on the comma.';
@@ -297,6 +298,7 @@ function updateMapProgress() {
 
     progressFill.style.width = pct + '%';
     if (mapsData.waiting_for_parked) progressText.textContent = 'Starts when the car is off';
+    else if (mapsData.low_space) progressText.textContent = 'Waiting: the comma is almost full';
     else if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
     else if (!total) progressText.textContent = 'Starting download...';
     else progressText.textContent = `${pct}% (${done}/${total} files)`;

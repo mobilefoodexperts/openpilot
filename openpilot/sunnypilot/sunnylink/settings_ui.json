@@ -20,6 +20,12 @@
               "widget": "toggle",
               "title": "Lane Guard (Alpha)",
               "description": "Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. Off while Blendful is on."
+            },
+            {
+              "key": "WideTurns",
+              "widget": "toggle",
+              "title": "Wider Turns (Alpha)",
+              "description": "Takes tight turns a few inches wider, because the back wheels cut inside."
             }
           ]
         },
@@ -1704,6 +1710,12 @@
                   "label": "Right & Bottom"
                 }
               ]
+            },
+            {
+              "key": "OnroadEyes",
+              "widget": "toggle",
+              "title": "Eyes (comma four)",
+              "description": "Shows a pair of eyes on the comma four instead of the road picture. Alerts and your set speed stay."
             },
             {
               "key": "TrueVEgoUI",

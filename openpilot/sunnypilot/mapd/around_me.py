@@ -3,6 +3,7 @@
 PitStop's Maps page sets OsmAroundKm. It stays set until every tile is in, so a restart or lost Wi-Fi only delays it.
 The maps on the device are kept until the new ones are complete.
 """
+import json
 import os
 import shutil
 import threading
@@ -12,12 +13,19 @@ from datetime import datetime
 
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
+from openpilot.common.utils import atomic_write
 from openpilot.sunnypilot.mapd.tile_download import Stopped, Tile, download_tiles, last_known_position, tiles_around
 
 REQUEST_KEY = "OsmAroundKm"
 MAX_KM = 800
 RETRY_S = 300.
 MIN_FREE_BYTES = 3 * 10 ** 9
+MIN_FREE_PART = .08  # below 7% the comma refuses to drive
+
+
+def low_space(root: str) -> bool:
+  disk = shutil.disk_usage(root if os.path.isdir(root) else "/data" if os.path.isdir("/data") else "/")
+  return disk.free < max(MIN_FREE_BYTES, MIN_FREE_PART * disk.total)
 
 
 def remove_other_tiles(root: str, keep: list[Tile]) -> None:
@@ -36,7 +44,8 @@ def remove_other_tiles(root: str, keep: list[Tile]) -> None:
 class AroundMe:
   def __init__(self, params, root: str, mapd_downloading: Callable[[], bool] = lambda: False, clock: Callable[[], float] = time.monotonic):
     self.params, self.root, self.mapd_downloading, self.clock = params, root, mapd_downloading, clock
-    self.have: set[Tile] = set()  # already in, so a retry or a drive in between does not start over
+    self.have_file = os.path.join(root, "around_tiles")
+    self.have: set[Tile] = self._load_have()  # already in, so a retry, a drive or a restart in between does not start over
     self.thread: threading.Thread | None = None
     self.next_try = float("-inf")
 
@@ -48,10 +57,24 @@ class AroundMe:
     """Still asked for, parked, and on Wi-Fi."""
     return self.params.get(REQUEST_KEY) == km and self.params.get_bool("IsOffroad") and not self.params.get_bool("NetworkMetered")
 
+  def _load_have(self) -> set[Tile]:
+    try:
+      with open(self.have_file) as f:
+        return {(int(lat), int(lon)) for lat, lon in json.load(f)}
+    except (OSError, ValueError, TypeError):
+      return set()
+
+  def _save_have(self) -> None:
+    with atomic_write(self.have_file, overwrite=True) as f:
+      json.dump(sorted(self.have), f)
+
   def update(self) -> None:
     """Called once a second. Starts a waiting request when parked and on Wi-Fi."""
     km = self.params.get(REQUEST_KEY) or 0
     if km <= 0 or self.busy or self.clock() < self.next_try or not self._wanted(km) or self.mapd_downloading():
+      return
+    if low_space(self.root):  # stays asked for: PitStop says why it waits, and it goes on once there is room
+      self.next_try = self.clock() + RETRY_S
       return
     position = last_known_position(self.params)
     if position is None:
@@ -66,23 +89,21 @@ class AroundMe:
     self.thread.start()
 
   def _progress(self, done: int, failed: int, total: int) -> None:
+    self._save_have()
     self.params.put("OSMDownloadProgress", {"total_files": total, "downloaded_files": done, "failed_files": failed,
                                             "locations_to_download": ["AROUND"], "location_details": {}})
 
   def _run(self, km: int, tiles: list[Tile]) -> None:
     drop_realtime()  # mapd_manager runs with real-time priority, and a new thread gets the same
     try:
-      if shutil.disk_usage(self.root).free < MIN_FREE_BYTES:
-        cloudlog.warning("mapd: not enough free space for maps")
-        self.params.remove(REQUEST_KEY)
-        return
-      done, failed = download_tiles(tiles, self.root, self._progress, lambda: self._wanted(km), self.have)
+      done, failed = download_tiles(tiles, self.root, self._progress, lambda: self._wanted(km) and not low_space(self.root), self.have)
       if failed or not done:
         cloudlog.warning(f"mapd: {failed} of {len(tiles)} map tiles failed, trying again in {RETRY_S:.0f}s")
         return
       if not self._wanted(km):
         raise Stopped
       self.have.clear()
+      self._save_have()
       remove_other_tiles(self.root, tiles)
       with open(os.path.join(self.root, "offline_location"), "w") as f:
         f.write("around")  # so that choosing a state or country later replaces these

@@ -191,6 +191,8 @@ def secure_url() -> str:
 
 
 class Handler(SimpleHTTPRequestHandler):
+  timeout = 30  # a phone that drops off the Wi-Fi must not hold a thread for good
+
   def end_headers(self):
     # check for a new app on every launch (an unchanged file is a quick 304): without this, Safari keeps an old app for hours
     self.send_header("Cache-Control", "no-cache")
@@ -237,6 +239,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 class SetupHandler(BaseHTTPRequestHandler):
   """the http port: the certificate, and the page that sets a phone up for the app on https"""
+  timeout = 30
+
   def __init__(self, *args, cert: str, **kwargs):
     self.cert = cert
     super().__init__(*args, **kwargs)

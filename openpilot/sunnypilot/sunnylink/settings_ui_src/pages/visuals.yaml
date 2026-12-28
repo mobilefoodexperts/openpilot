@@ -89,6 +89,10 @@ sections:
       label: Right
     - value: 3
       label: Right & Bottom
+  - key: OnroadEyes
+    widget: toggle
+    title: Eyes (comma four)
+    description: Shows a pair of eyes on the comma four instead of the road picture. Alerts and your set speed stay.
   - key: TrueVEgoUI
     widget: toggle
     title: 'Speedometer: Always Display True Speed'

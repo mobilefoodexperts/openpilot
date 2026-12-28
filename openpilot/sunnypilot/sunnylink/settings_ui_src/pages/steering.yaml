@@ -16,6 +16,10 @@ sections:
     title: Lane Guard (Alpha)
     description: Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. Off while Blendful
       is on.
+  - key: WideTurns
+    widget: toggle
+    title: Wider Turns (Alpha)
+    description: Takes tight turns a few inches wider, because the back wheels cut inside.
 - id: mads
   title: Modular Assistive Driving System (MADS)
   description: ''
