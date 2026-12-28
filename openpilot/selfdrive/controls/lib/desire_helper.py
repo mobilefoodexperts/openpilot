@@ -64,6 +64,8 @@ class DesireHelper:
       self.route_turn.sides.update(model)
     self.route_turn.update(carstate.leftBlinker, carstate.rightBlinker, v_ego, time.monotonic(),
                            getattr(carstate, "gasPressed", False))
+    if self.route_turn.too_early:  # the car slows down first, the model turns in as soon as it is told
+      self.lane_turn_direction = TurnDirection.none
     held = self.route_turn.hold and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
     if not lateral_active or held or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off

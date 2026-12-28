@@ -57,6 +57,12 @@ BEFORE_TURN = 28.  # m, be slow this long before the middle of the crossing: the
 IN_CROSSING = 25.  # m, from here on the slow speed stays until AFTER_TURN, whatever the blinker and the route do
 AFTER_TURN = 15.  # m past the middle
 
+# The model starts to steer 2 to 4 s after it is told, wherever the corner is. On Dec 28, 2026 the car had slowed to 10 mph by then and turned in
+# 85 and 95 ft before the middle of the corner, the driver had to pull it back. Told 75 ft before it, it turned in at 46 ft and made it. Turns
+# that were not too early began 44 to 62 ft before the middle
+TELL_AT = 14.  # m to the middle where the wheel should start to turn, and
+TELL_AHEAD = 2.1  # s that the model needs until then
+
 NAV_TIMEOUT = 12.  # s, navd is silent while it asks for a new route. The distance goes on with the car
 MAP_TIMEOUT = 2.5  # s
 MAP_STEADY = 1.  # s, the same kind of road this long, and
@@ -127,6 +133,8 @@ class RouteTurn:
     self.lane_ok = False  # in the lane that turns to that side
     self.may_slow = False
     self.for_next = False  # it came on in the crossing of the turn before
+    self.turn_at = math.inf  # m to the turn it is for, also when the car no longer slows down for it. inf: not known
+    self.told = False  # close enough once: that stays
     # slowing for it
     self.direction = NONE
     self.distance = math.inf
@@ -182,6 +190,7 @@ class RouteTurn:
     self.nav_distance -= traveled
     self.distance -= traveled
     self.passing -= traveled
+    self.turn_at -= traveled
     self.streets = {side: [d - traveled for d in streets if d > traveled] for side, streets in self.streets.items()}
     if nav is not None:
       self.set_nav(nav, nav_valid, v_ego, t)
@@ -197,6 +206,7 @@ class RouteTurn:
       self.blinker = blinker
       self.hold = self.map_turn = False
       self.may_slow = blinker != NONE
+      self.turn_at, self.told = math.inf, False
       self.for_next = blinker != NONE and self.direction != NONE and self.distance < AFTER_TURN
 
     # a tap to get going in the corner is not a no, going faster on the way out of it is
@@ -245,6 +255,11 @@ class RouteTurn:
         if street < (WINDOW if no_lane else MULTI_WINDOW):
           self.direction, self.distance, self.from_map, self.street_t, self.for_next = blinker, street, True, t, False
 
+    if self.direction != NONE and self.direction == blinker:
+      self.turn_at = self.distance
+    if blinker != NONE and self.turn_at < TELL_AT + TELL_AHEAD * v_ego:
+      self.told = True
+
     # through the crossing without a blinker, or with the route already at the next maneuver
     if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed:
       self.passing, self.passed = self.nav_distance, True
@@ -271,10 +286,17 @@ class RouteTurn:
     else:
       gone = False
     if self.distance > IN_CROSSING and (blinker != self.direction or gone):
+      if gone:
+        self.turn_at = math.inf  # a wrong match: as without a map
       self._stop_slowing()
 
   def _stop_slowing(self) -> None:
     self.direction, self.distance = NONE, math.inf
+
+  @property
+  def too_early(self) -> bool:
+    """The blinker is on for a corner that is still too far away to tell the model about it."""
+    return self.blinker != NONE and not self.told and self.turn_at < math.inf
 
   @property
   def active(self) -> bool:

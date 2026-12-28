@@ -109,6 +109,38 @@ class TestRouteTurn(OpenpilotTestCase):
     turn.step(False, False, 12., .05)
     assert not turn.active
 
+  def test_tells_the_model_only_close_to_the_corner(self):
+    def told_at(v, distance, gas_at=None):
+      turn, t = RouteTurn(), 0.
+      while distance > -10:
+        turn.step(True, False, v, t, nav(distance), gas=gas_at is not None and abs(distance - gas_at) < .5)
+        if not turn.too_early:
+          return distance
+        t, distance = t + DT_MDL, distance - v * DT_MDL
+      return None
+    assert 23 < told_at(10 * MPH, 55.) < 24  # Dec 28, 2026: told at 53 and 40 m the car turned in 85 and 95 ft before the corner
+    assert 28 < told_at(16 * MPH, 55.) < 29.1
+    assert told_at(12 * MPH, 20.) == 20.  # a late blinker counts at once
+    assert told_at(16 * MPH, 55., gas_at=45.) < 29.1  # the gas ends the slowing, the corner stays where it is
+
+  def test_tells_the_model_at_once_without_a_known_corner(self):
+    turn = RouteTurn()
+    turn.step(True, False, 7., 0.)
+    assert not turn.too_early
+    turn = one_step(50, v=7.)
+    assert turn.too_early
+    turn.step(True, False, 7., .05, nav(900.))  # the route changed: not that corner
+    assert not turn.too_early
+    turn = one_step(50, v=7.)
+    turn.step(False, False, 7., .05)
+    assert not turn.too_early
+
+  def test_told_stays_told(self):
+    turn = one_step(20, v=5.)
+    assert not turn.too_early
+    turn.step(True, False, 5., .05, nav(35.))  # the position jumps back
+    assert not turn.too_early
+
   def test_off(self):
     Params().put_bool("RouteTurns", False, block=True)
     turn = RouteTurn(FakeNav(50.))
