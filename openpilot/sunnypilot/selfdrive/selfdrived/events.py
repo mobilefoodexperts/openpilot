@@ -221,6 +221,38 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.),
   },
 
+  EventNameSP.routeTurnLeft: {
+    ET.WARNING: Alert(
+      "Slowing for Left Turn",
+      "Watch for traffic",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.routeTurnRight: {
+    ET.WARNING: Alert(
+      "Slowing for Right Turn",
+      "Watch for traffic",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.routeTurnAheadLeft: {
+    ET.WARNING: Alert(
+      "Left Turn Ahead",
+      "Signal to turn",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.routeTurnAheadRight: {
+    ET.WARNING: Alert(
+      "Right Turn Ahead",
+      "Signal to turn",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
   EventNameSP.speedLimitActive: {
     ET.WARNING: Alert(
       "Auto adjusting to speed limit",

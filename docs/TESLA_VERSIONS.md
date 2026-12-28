@@ -13,7 +13,8 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.18 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.17 with the boxes on the Tesla view no longer touching when Details is open | No |
+| 0.1.19 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.18 plus turns on the route: with a destination set, the car eases down to 22 mph before a turn, and the blinker within about 120 m of it slows to 15 mph and makes the turn. Before, a blinker above 20 mph started a lane change there. Without a route nothing changes | No |
+| 0.1.18 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.17 with the boxes on the Tesla view no longer touching when Details is open | No |
 | 0.1.17 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.15 with clearer names: the Drive view is now the Tesla view, at `100.100.0.1/tesla`, and RiView is marked as a separate phone app (0.1.16 is the Jetlink build) | No |
 | 0.1.15 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.14 plus an alert when the car itself turns cruise off while steering stays on. Before, nothing said so. Installs download 765 MB less | No |
 | 0.1.14 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.12 plus credits in PitStop for the people whose work this is. Nothing else changed (0.1.13 is the separate Jetlink build, `tesla-jetlink`) | No |
