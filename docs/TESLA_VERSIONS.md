@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.63 | Dec 28, 2026 | `tesla-next` | 0.1.62, and with a destination set the comma says "Left Turn Ahead" or "Right Turn Ahead" about 9 seconds before each turn, also with Smarter turns off and with the driver steering. Over 20 mph it says to slow down first, there the blinker starts a lane change. Words only, it changes no steering and no speed | No |
 | 0.1.62 | Dec 28, 2026 | `tesla-next` | 0.1.61, and Smarter turns does not come and go around 20 mph: off at 20, back below 19 | No |
 | 0.1.61 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.60. With Smarter turns on, nothing at all changes from 20 mph up: no slowing for a turn on the route, no held lane change. Stronger turns adds at most 30% to what the model asks for, and nothing when it asks for nothing: a least amount had turned 41 degrees of wheel into 98. A wrong map match no longer counts for the next corner | No |
 | 0.1.60 | Dec 28, 2026 | `tesla-car` | Back toward the original. Smarter turns no longer slows below 15 mph: slowed to 10, the model itself turned in up to 102 ft before the corner. The turn command goes out about 115 ft before the middle of the crossing. No blind spots from the parking sensors on the Model X: they read as occupied 60% of the time. Meant to be driven first with Smarter turns and Stronger turns off | No |

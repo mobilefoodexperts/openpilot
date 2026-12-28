@@ -38,6 +38,15 @@ def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.
     Priority.LOW, VisualAlert.none, AudibleAlert.none, 4.)
 
 
+def turn_ahead_alert(text: str):
+  def alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+    # over 20 mph the blinker starts a lane change
+    slow = CS.vEgo < 20 * CV.MPH_TO_MS
+    return Alert(text, "Signal to turn" if slow else "Slow down, then signal", AlertStatus.normal, AlertSize.mid,
+                 Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2)
+  return alert
+
+
 def speed_limit_pre_active_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speed_conv = CV.MS_TO_KPH if metric else CV.MS_TO_MPH
   v_cruise_cluster = CS.vCruiseCluster
@@ -237,20 +246,13 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
   },
 
+  # only words, also with the driver steering
   EventNameSP.routeTurnAheadLeft: {
-    ET.WARNING: Alert(
-      "Left Turn Ahead",
-      "Signal to turn",
-      AlertStatus.normal, AlertSize.mid,
-      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
+    ET.PERMANENT: turn_ahead_alert("Left Turn Ahead"),
   },
 
   EventNameSP.routeTurnAheadRight: {
-    ET.WARNING: Alert(
-      "Right Turn Ahead",
-      "Signal to turn",
-      AlertStatus.normal, AlertSize.mid,
-      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
+    ET.PERMANENT: turn_ahead_alert("Right Turn Ahead"),
   },
 
   EventNameSP.laneChangeHeld: {
