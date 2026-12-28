@@ -27,7 +27,7 @@ from .constants import STATIC_DIR
 
 logger = logging.getLogger("pitstop")
 
-SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "radarState", "extrinsicsCalibration", "deviceState",
+SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "selfdriveStateSP", "radarState", "extrinsicsCalibration", "deviceState",
             "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction", "driverMonitoringState"]
 PERIOD = 0.05  # s between pictures at best, the camera's own rate
 MAX_PERIOD = 0.5
@@ -133,18 +133,32 @@ def details(sm) -> dict[str, Any]:
   }
 
 
-def blocked(sm) -> str | None:
-  """The reason it can't be turned on right now, None when nothing is in the way or it is already on."""
-  if not sm.alive["onroadEvents"] or sm["selfdriveState"].enabled or sm["carControl"].latActive:
-    return None
+def driving_state(sm) -> tuple[str, str]:
+  """(mode, what to tell the driver). mode: both, cruise, steering, or off. Never says it is driving on old information."""
+  if not sm.alive["carState"]:
+    return "off", "Waiting for the car" if sm.alive["deviceState"] and sm["deviceState"].started else "The car is off"
+  if not sm.alive["selfdriveState"] or not sm.alive["onroadEvents"]:
+    return "off", "Starting up"
+  ss, mads = sm["selfdriveState"], sm["selfdriveStateSP"].mads
+  separate = sm.alive["selfdriveStateSP"] and mads.available  # steering can be on without cruise and the other way round
+  steering, paused = (mads.active, mads.enabled and not mads.active) if separate else (ss.active, False)
+  if ss.enabled:
+    return ("both", "Cruise and steering on") if steering else ("cruise", "Cruise only: you steer")
+  if steering:
+    return "steering", "Steering only: you control the speed"
+  if paused:
+    return "off", "Steering paused: you steer"
   names = [str(e.name) for e in sm["onroadEvents"] if e.noEntry]
-  return next((text for name, text in BLOCKED.items() if name in names), f"The comma is not ready ({names[0]})" if names else None)
+  if names:
+    return "off", "Can't start: " + next((text for name, text in BLOCKED.items() if name in names), f"the comma is not ready ({names[0]})")
+  return "off", "Ready"
 
 
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
   nav = sm["navInstruction"] if sm.alive["navInstruction"] and sm.valid["navInstruction"] else None
+  mode, state = driving_state(sm)
   unset = cs.vCruiseCluster in (0, V_CRUISE_UNSET) or not cs.cruiseState.enabled
   return {
     "live": bool(sm.alive["carState"]),
@@ -156,10 +170,9 @@ def readouts(sm) -> dict[str, Any]:
     "blink": [bool(cs.leftBlinker), bool(cs.rightBlinker)],
     "bsm": [bool(cs.leftBlindspot), bool(cs.rightBlindspot)],
     "gas": bool(cs.gasPressed), "brake": bool(cs.brakePressed),
-    "on": bool(ss.enabled), "state": str(ss.state), "steering": bool(sm["carControl"].latActive),
-    "blocked": blocked(sm),
-    "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 else None,
-    "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present else None,
+    "mode": mode, "state": state,
+    "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 and sm.alive["selfdriveState"] else None,
+    "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present and sm.alive["radarState"] else None,
     "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
   }
 
@@ -191,7 +204,8 @@ class DriveFeed:
 
   @property
   def period(self) -> float:
-    return min(max(PERIOD, self.cost / MAX_SHARE), MAX_PERIOD)
+    cameras = sum(time.monotonic() - taken < 2. for taken, *_ in self.last.values())  # both share the quarter
+    return min(max(PERIOD, max(cameras, 1) * self.cost / MAX_SHARE), MAX_PERIOD)
 
   def take(self, name: str) -> tuple[str, bytes]:
     """(JSON readouts and overlay, JPEG) for one camera; the JPEG is empty when there is no picture."""

@@ -22,6 +22,7 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+from openpilot.common.local_network import wifi_address
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.webrtc.viewer import MAX_BODY, VIEWER_HEADER
 
@@ -168,7 +169,9 @@ class Installer:
 
 
 def local_ip() -> str | None:
-  """the comma's address on its network (Wi-Fi or a phone's hotspot), None if it has none"""
+  """the comma's address on its network (Wi-Fi, or its own hotspot), None if it has none"""
+  if address := wifi_address():
+    return address
   try:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
       s.connect(("8.8.8.8", 53))  # UDP: picks the route, sends nothing

@@ -10,8 +10,9 @@ well. Today both are 0.1.3.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.11 | Dec 28, 2026 | `tesla-route-turns` | 0.1.10 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
-| 0.1.10 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.9 after a full review: 12 problems fixed, among them a way to reboot the comma over Wi-Fi while driving. With the driving switches off, its steering, speed and alert programs gave the same output as the original project's on a recorded drive | No |
+| 0.1.12 | Dec 28, 2026 | `tesla-route-turns` | 0.1.11 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
+| 0.1.11 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.10 after a second review and a live test on a PC: the drive view says who is steering, PitStop can no longer be used to stop the steering, the maps can be stopped and deleted, and Set Speed Assist never speeds up while the model slows down | No |
+| 0.1.10 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.9 after a full review: 12 problems fixed, among them a way to reboot the comma over Wi-Fi while driving. With the driving switches off, its steering, speed and alert programs gave the same output as the original project's on a recorded drive | No |
 | 0.1.9 | Dec 28, 2026 | `tesla-maps` | 0.1.8 plus a QR code on the comma four that opens the drive view on a phone | No |
 | 0.1.8 | Dec 28, 2026 | `tesla-maps` | Everything so far: 0.1.7 plus Lane Guard, Set Speed Assist and the closer gap (all off by default), set speed always on the comma's screen, and maps around you | No |
 | 0.1.7 | Dec 28, 2026 | `tesla-screen` | 0.1.4 with smoother video (up to 20 pictures a second) and a clear message for why it won't start. Without the driving features of 0.1.5 and the maps of 0.1.6, which come back once this one drives well | No |

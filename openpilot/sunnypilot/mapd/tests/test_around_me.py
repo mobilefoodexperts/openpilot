@@ -112,6 +112,13 @@ def test_stops_when_you_drive_off_or_cancel(tmp_path, server, monkeypatch, chang
   assert seen[0] == 1 and "OsmAroundKm" not in params  # goes on where it was
 
 
+def test_maps_deleted_in_between_are_fetched_again(tmp_path, server):
+  params, a, _ = setup(tmp_path)
+  a.have = {(42, -98)}  # from a download that was stopped, and then the maps were deleted
+  finish(a)
+  assert (tmp_path / "offline" / "42" / "-98" / "roads").exists() and "OsmAroundKm" not in params
+
+
 def test_waits_for_mapds_own_download(tmp_path):
   _, a, _ = setup(tmp_path)
   a.mapd_downloading = lambda: True

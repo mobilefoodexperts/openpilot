@@ -22,6 +22,11 @@ def warn_once(what: str, exc: Exception) -> None:
     logger.warning(what, exc_info=exc)
 
 
+def target(v: float) -> float | None:
+  """A planner's speed in m/s, None for 255: it has nothing to say."""
+  return v if v < 255 else None
+
+
 def car_speeds(cs) -> dict[str, Any]:
   """The car's own speeds in m/s from carState, None for what it doesn't report."""
   if cs is None:
@@ -258,18 +263,18 @@ class SubscriberMixin(PitStopBase):
 
           plan_sp = None
           if lpsp is not None:
-            plan_sp = {"vTarget": lpsp.vTarget}
+            plan_sp = {"vTarget": target(lpsp.vTarget)}
             if lpsp.smartCruiseControl is not None:
-              plan_sp["sccVisionVTarget"] = lpsp.smartCruiseControl.vision.vTarget
-              plan_sp["sccMapVTarget"] = lpsp.smartCruiseControl.map.vTarget
+              plan_sp["sccVisionVTarget"] = target(lpsp.smartCruiseControl.vision.vTarget)
+              plan_sp["sccMapVTarget"] = target(lpsp.smartCruiseControl.map.vTarget)
             if lpsp.speedLimit is not None:
-              plan_sp["speedLimitAssistVTarget"] = lpsp.speedLimit.assist.vTarget
+              plan_sp["speedLimitAssistVTarget"] = target(lpsp.speedLimit.assist.vTarget)
 
           slr = lpsp.speedLimit.resolver if lpsp is not None and lpsp.speedLimit is not None else None
 
           icbm_vtarget = None
           if sdsps is not None and sdsps.intelligentCruiseButtonManagement is not None:
-            icbm_vtarget = sdsps.intelligentCruiseButtonManagement.vTarget
+            icbm_vtarget = target(sdsps.intelligentCruiseButtonManagement.vTarget)
 
           self._speed_data = {
             **car_speeds(car_now),

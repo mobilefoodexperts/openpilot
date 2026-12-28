@@ -34,7 +34,6 @@ function renderMapsUI() {
   }
   document.getElementById('map-size').textContent = sizeText;
 
-  renderAround();
   renderCountryList();
 
   if (mapsData?.country === 'US') {
@@ -58,7 +57,9 @@ const AROUND_MILES = [50, 100, 200, 300, 500];
 
 function renderAround() {
   const box = document.getElementById('map-around');
+  if (!box || !mapsData) return;
   const waiting = mapsData.around_km > 0;
+  document.getElementById('map-delete').style.display = mapsData.size_bytes > 0 && !mapsData.downloading ? '' : 'none';
   box.innerHTML = waiting
     ? '<button class="btn btn-sm" onclick="downloadAround(0)">Stop</button>'
     : AROUND_MILES.map(mi => `<button class="btn btn-sm btn-primary" onclick="downloadAround(${Math.round(mi * 1.609344)})">${mi} miles</button>`).join('');
@@ -272,12 +273,13 @@ function pollMapProgress() {
       const status = await api('/api/osm/status');
       mapsData = status;
       updateMapProgress();
-      if (!mapsData?.downloading) stopMapProgressPoll();
+      if (!mapsData?.downloading) { stopMapProgressPoll(); renderMapsUI(); }
     } catch {}
   }, 2000);
 }
 
 function updateMapProgress() {
+  renderAround();
   const progressSection = document.getElementById('map-progress');
   const progressFill = document.getElementById('map-progress-fill');
   const progressText = document.getElementById('map-progress-text');
@@ -294,7 +296,8 @@ function updateMapProgress() {
     if (total > 0) pct = Math.round((done / total) * 100);
 
     progressFill.style.width = pct + '%';
-    if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
+    if (mapsData.waiting_for_parked) progressText.textContent = 'Starts when the car is off';
+    else if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
     else if (!total) progressText.textContent = 'Starting download...';
     else progressText.textContent = `${pct}% (${done}/${total} files)`;
 

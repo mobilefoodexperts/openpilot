@@ -9,6 +9,7 @@ from aiohttp import web
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
+from openpilot.sunnypilot.mapd.around_me import MIN_FREE_BYTES
 
 from .constants import PITSTOP_DATA_DIR
 from .base import PitStopBase
@@ -193,6 +194,8 @@ class OsmMixin(PitStopBase):
       raise web.HTTPBadRequest(text="km must be 0 to 800")
     if km == 0:
       self.params.remove("OsmAroundKm")
+    elif shutil.disk_usage(Paths.mapd_root() if os.path.isdir(Paths.mapd_root()) else "/").free < MIN_FREE_BYTES:
+      raise web.HTTPConflict(text="Not enough free space on the comma: maps need 3 GB.")
     elif not self.params.get("LastGPSPositionFused"):
       raise web.HTTPConflict(text="The comma doesn't know where it is yet. Drive a little with GPS first.")
     else:

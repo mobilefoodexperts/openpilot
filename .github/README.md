@@ -17,7 +17,7 @@
 On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter:
 
 ```
-mobilefoodexperts/sunnypilot-dec-2026
+mobilefoodexperts/tesla
 ```
 
 Keep the comma on car power while it builds the first time. After that it updates itself from this branch: it downloads new versions while the car is off and starts them at the next restart. **Disable Updates** in the Software settings turns that off.
@@ -48,7 +48,7 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - The brake is read by the same rule as the safety code.
 - A radar that goes quiet gives an error instead of repeating old positions.
 - The ignition signal is tracked separately on each of the car's networks.
-- PitStop can't reboot the comma while the car is on.
+- PitStop can't reboot the comma, restore a backup or change system settings while the car is on.
 - Cars without a blind-spot reading no longer count as having one.
 
 **Fixed from our earlier builds:** open doors were not detected in `sunnypilot-nov-2026` and in `sunnypilot-dec-2026` before Dec 27. Don't use the November build.
