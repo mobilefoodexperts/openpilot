@@ -52,6 +52,7 @@ TURN_PLAN_FAR_LEAD = 1.0           # s ahead on the plan in a slow corner
 TURN_IN_CORNER = np.radians(6.)    # turned toward the signalled side over about the last...
 TURN_IN_CORNER_OVER = 8.           # m, so a street that bends before the turn is not the corner
 TURN_EXIT_HEADING = np.radians(30.)  # a slow car that turned less than this is not on its way out: there the action also drops as it stalls
+TURN_WAIT_SPEED = [3.6, 4.5]       # m/s (8 to 10 mph), slower a car that has not turned yet may be rolling up to a gap: no help before the corner
 TURN_SLOW_BP = [1.0, 1.6]          # m/s, in the corner: from a walk, never as the car stands
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
 TURN_RIGHT_MAX_RATIO = 1.3         # right turns: follow the plan to at most 1.3x the action's curvature...
@@ -93,6 +94,7 @@ class LaneTurnGain:
     self.exit = 0.0       # 0 -> 1 as following fades out at the turn exit
     self.turned = 0.0     # rad turned toward the signalled side
     self.far_k = None     # low-passed plan curvature further ahead
+    self.corner = 0.0     # 0 -> 1 over 0.5 s once the car has turned TURN_IN_CORNER in this turn
     self.pushed = 0.0     # s of the driver steering out of the turn, forgotten half as fast
 
   def reset(self):
@@ -104,6 +106,7 @@ class LaneTurnGain:
     self.turned = 0.0
     self.far_k = None
     self.pushed = 0.0
+    self.corner = 0.0
 
   @staticmethod
   def _smooth(old: float | None, new: float | None) -> float | None:
@@ -126,6 +129,7 @@ class LaneTurnGain:
       self.peak = 0.0
       self.exit = 0.0
       self.turned = 0.0
+      self.corner = 0.0
     target = 1.0 if sign != 0.0 else 0.0
     step = TURN_BLEND_RATE * DT_CTRL
     self.blend = float(np.clip(target, self.blend - step, self.blend + step))
@@ -134,6 +138,7 @@ class LaneTurnGain:
       self.peak = 0.0
       self.exit = 0.0
       self.turned = 0.0
+      self.corner = 0.0
       return curvature
 
     # turn exit: the action is unwinding from its peak, so stop pulling it back toward the plan
@@ -143,6 +148,8 @@ class LaneTurnGain:
     self.peak = max(self.peak, s_action)
     stalling = car_curvature is not None and v_ego < TURN_PLAN_SPEED_BP[1] and self.turned < TURN_EXIT_HEADING
     let_go = against > AGAINST_TORQUE or self.pushed > AGAINST_SECONDS
+    if against > AGAINST_TORQUE:
+      self.exit = 1.0  # the driver pulls it out: gone at once
     if let_go or self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak and not stalling):
       self.exit = min(1.0, self.exit + TURN_EXIT_RATE * DT_CTRL)
 
@@ -154,6 +161,9 @@ class LaneTurnGain:
         # further ahead only as far as the near plan drops out, so nothing jumps as the car slows down
         near = plan_k if plan_k is not None else far_k
         plan_k, speed = near + (1. - speed) * (far_k - near), slow
+    if self.corner > 0.0 or self.turned > TURN_IN_CORNER:
+      self.corner = min(self.corner + step, 1.0)
+    speed *= max(self.corner, float(np.interp(v_ego, TURN_WAIT_SPEED, [0., 1.])))
     follow = self.blend * (1.0 - self.exit) * speed
     if plan_k is not None and follow > 0.0:
       s, p = self.direction * curvature, self.direction * plan_k

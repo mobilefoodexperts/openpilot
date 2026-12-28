@@ -33,8 +33,8 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
 
   def test_follows_plan_into_the_turn(self):
     # route 0000009e seg 16 before the driver steered: action 0.019, plan ahead 0.076
-    self.assertAlmostEqual(settle(LaneTurnGain(), 0.019, 4.0, RIGHT, plan_k=0.076), 0.076, places=6)
-    self.assertAlmostEqual(settle(LaneTurnGain(), -0.025, 3.5, LEFT, plan_k=-0.072), -0.072, places=6)
+    self.assertAlmostEqual(settle(LaneTurnGain(), 0.019, 5.0, RIGHT, plan_k=0.076), 0.076, places=6)
+    self.assertAlmostEqual(settle(LaneTurnGain(), -0.025, 5.0, LEFT, plan_k=-0.072), -0.072, places=6)
 
   def test_no_plan_no_change(self):
     # nothing beyond the model's action without a plan: no fixed gain any more
@@ -43,21 +43,21 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
 
   def test_plan_never_loosens(self):
     # the plan bending less than the action: keep the action
-    self.assertEqual(settle(LaneTurnGain(), 0.09, 4.0, RIGHT, plan_k=0.05), 0.09)
+    self.assertEqual(settle(LaneTurnGain(), 0.09, 5.0, RIGHT, plan_k=0.05), 0.09)
     # plan bending the other way
-    self.assertEqual(settle(LaneTurnGain(), 0.03, 4.0, RIGHT, plan_k=-0.08), 0.03)
+    self.assertEqual(settle(LaneTurnGain(), 0.03, 5.0, RIGHT, plan_k=-0.08), 0.03)
 
   def test_plan_ignored_for_lane_keeping(self):
-    self.assertEqual(settle(LaneTurnGain(), 0.004, 4.0, RIGHT, plan_k=0.015), 0.004)
+    self.assertEqual(settle(LaneTurnGain(), 0.004, 5.0, RIGHT, plan_k=0.015), 0.004)
 
   def test_plan_needs_turn_desire(self):
-    self.assertEqual(settle(LaneTurnGain(), 0.02, 4.0, NONE, plan_k=0.1), 0.02)
-    self.assertEqual(settle(LaneTurnGain(), 0.02, 4.0, None, plan_k=0.1), 0.02)  # modelDataV2SP not alive
-    self.assertEqual(settle(LaneTurnGain(), 0.02, 4.0, RIGHT, active=False, plan_k=0.1), 0.02)
+    self.assertEqual(settle(LaneTurnGain(), 0.02, 5.0, NONE, plan_k=0.1), 0.02)
+    self.assertEqual(settle(LaneTurnGain(), 0.02, 5.0, None, plan_k=0.1), 0.02)  # modelDataV2SP not alive
+    self.assertEqual(settle(LaneTurnGain(), 0.02, 5.0, RIGHT, active=False, plan_k=0.1), 0.02)
 
   def test_plan_capped(self):
     # both sides also have a cap relative to the action (test_right_turn_capped_relative_to_action)
-    self.assertAlmostEqual(settle(LaneTurnGain(), -0.1, 3.0, LEFT, plan_k=-0.3), -TURN_PLAN_MAX_CURVATURE, places=6)
+    self.assertAlmostEqual(settle(LaneTurnGain(), -0.1, 5.0, LEFT, plan_k=-0.3), -TURN_PLAN_MAX_CURVATURE, places=6)
     # the action alone past the cap is left alone
     self.assertEqual(settle(LaneTurnGain(), 0.19, 3.0, RIGHT, plan_k=0.3), 0.19)
     self.assertEqual(settle(LaneTurnGain(), -0.19, 3.0, LEFT, plan_k=-0.3), -0.19)
@@ -73,18 +73,18 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
 
   def test_never_pre_turns_the_wheel_at_a_crawl(self):
     # waiting to turn left across traffic: the wheel stays where the model asks for it
-    for v in (0.0, 0.5, 1.25, 2.0):
+    for v in (0.0, 0.5, 1.25, 2.0, 3.0, 3.6):
       self.assertAlmostEqual(settle(LaneTurnGain(), -0.012, v, LEFT, plan_k=-0.13), -0.012, places=6)
-    self.assertAlmostEqual(settle(LaneTurnGain(), -0.012, 3.0, LEFT, plan_k=-0.13), -TURN_LEFT_MIN_CAP, places=6)
+    self.assertAlmostEqual(settle(LaneTurnGain(), -0.012, 5.0, LEFT, plan_k=-0.13), -TURN_LEFT_MIN_CAP, places=6)
 
   def test_plan_blends_in_and_out(self):
     g = LaneTurnGain()
-    outs = [g.update(0.02, 4.0, RIGHT, True, 0.1) for _ in range(FULL_BLEND_FRAMES)]
+    outs = [g.update(0.02, 5.0, RIGHT, True, 0.1) for _ in range(FULL_BLEND_FRAMES)]
     steps = [abs(b - a) for a, b in itertools.pairwise(outs)]
     self.assertLess(max(steps), 0.002)  # no step in the command
-    first_off = g.update(0.02, 4.0, NONE, True, 0.1)
+    first_off = g.update(0.02, 5.0, NONE, True, 0.1)
     self.assertLess(abs(first_off - outs[-1]), 0.002)  # no jump when the turn desire ends
-    self.assertEqual(settle(g, 0.02, 4.0, NONE, plan_k=0.1), 0.02)
+    self.assertEqual(settle(g, 0.02, 5.0, NONE, plan_k=0.1), 0.02)
 
   def test_enum_read_from_message(self):
     # controlsd gets the direction from a capnp reader, not a plain int: a dict lookup on it missed once
@@ -94,7 +94,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
       msg.modelDataV2SP.laneTurnDirection = name
       with log.Event.from_bytes(msg.to_bytes()) as ev:
         direction = ev.modelDataV2SP.laneTurnDirection
-        out = settle(LaneTurnGain(), k, 3.0, direction, plan_k=p)
+        out = settle(LaneTurnGain(), k, 5.0, direction, plan_k=p)
       self.assertAlmostEqual(out, p, places=6, msg=name)
 
   def test_plan_lead_reasonable(self):
@@ -104,22 +104,22 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # route 000000b3: the plan jumps frame to frame; the command must not follow every jump
     rng = np.random.default_rng(0)
     g = LaneTurnGain()
-    outs = [g.update(-0.07, 3.0, LEFT, True, -0.10 + rng.normal(0, 0.01)) for _ in range(500)]
+    outs = [g.update(-0.07, 5.0, LEFT, True, -0.10 + rng.normal(0, 0.01)) for _ in range(500)]
     tail = np.array(outs[200:])
     self.assertAlmostEqual(float(tail.mean()), -0.10, delta=0.005)
     self.assertLess(float(np.std(np.diff(tail))), 0.002)
 
   def test_right_turn_capped_relative_to_action(self):
     # route 000000b3 468 s: action 0.071, plan ~0.14 -> clipped the curb; capped at 1.3x
-    out = settle(LaneTurnGain(), 0.071, 3.5, RIGHT, frames=300, plan_k=0.14)
+    out = settle(LaneTurnGain(), 0.071, 5.0, RIGHT, frames=300, plan_k=0.14)
     self.assertAlmostEqual(out, TURN_RIGHT_MAX_RATIO * 0.071, places=4)
     # a lagging action can still turn in up to the floor
-    out = settle(LaneTurnGain(), 0.019, 3.5, RIGHT, frames=300, plan_k=0.14)
+    out = settle(LaneTurnGain(), 0.019, 5.0, RIGHT, frames=300, plan_k=0.14)
     self.assertAlmostEqual(out, TURN_RIGHT_MIN_CAP, places=4)
     # left turns get more, up to HW1's wheel limit
-    out = settle(LaneTurnGain(), -0.071, 3.5, LEFT, frames=300, plan_k=-0.14)
+    out = settle(LaneTurnGain(), -0.071, 5.0, LEFT, frames=300, plan_k=-0.14)
     self.assertAlmostEqual(out, -TURN_LEFT_MAX_RATIO * 0.071, places=4)
-    out = settle(LaneTurnGain(), -0.1, 3.5, LEFT, frames=300, plan_k=-0.16)
+    out = settle(LaneTurnGain(), -0.1, 5.0, LEFT, frames=300, plan_k=-0.16)
     self.assertAlmostEqual(out, -TURN_PLAN_MAX_CURVATURE, places=4)
 
   def test_exit_follows_action_unwind(self):
@@ -142,7 +142,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     g = LaneTurnGain()
     out = 0.0
     for i in range(150):
-      out = g.update(0.02 + 0.0004 * i, 3.5, RIGHT, True, 0.12)
+      out = g.update(0.02 + 0.0004 * i, 5.0, RIGHT, True, 0.12)
     self.assertGreater(out, 0.02 + 0.0004 * 149 + 0.005)
     self.assertEqual(g.exit, 0.0)
     self.assertGreater(TURN_EXIT_RATE, 0.0)
@@ -187,24 +187,40 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # Dec 28, 2026, 10:06 min: the driver straightened the wheel in a left turn
     for side, k in ((RIGHT, 1.), (LEFT, -1.)):
       g = LaneTurnGain()
-      helped = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05) for _ in range(100)][-1]
+      helped = [k * g.update(k * 0.05, 5.0, side, True, k * 0.12, k * 0.2, k * 0.05) for _ in range(100)][-1]
       self.assertGreater(helped, 0.07)
-      out = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05, against=5.2 * (i < 5)) for i in range(200)]
+      out = [k * g.update(k * 0.05, 5.0, side, True, k * 0.12, k * 0.2, k * 0.05, against=5.2 * (i < 5)) for i in range(200)]
       self.assertAlmostEqual(out[40], 0.05, places=6)  # gone within half a second
       self.assertAlmostEqual(out[-1], 0.05, places=6)  # and it stays away for this turn
-      settle(g, 0.0, 4.0, NONE)
-      self.assertGreater(k * settle(g, k * 0.05, 4.0, side, plan_k=k * 0.12), 0.07)  # the next turn is a new one
+      settle(g, 0.0, 5.0, NONE)
+      self.assertGreater(k * settle(g, k * 0.05, 5.0, side, plan_k=k * 0.12), 0.07)  # the next turn is a new one
+
+  def test_no_help_before_the_corner(self):
+    """Rolling up to a gap with the blinker on: whatever the plan says, the steering stays the model's."""
+    for side, k in ((LEFT, -1.), (RIGHT, 1.)):
+      for v in (0.5, 1., 2., 3., 3.5):
+        for request in (0., .01, .03):
+          for wheel in (0., .008, None):  # straight, a bend, not known
+            g = LaneTurnGain()
+            for _ in range(600):
+              out = g.update(k * request, v, side, True, k * .08, k * .3, None if wheel is None else k * wheel)
+              self.assertEqual(out, k * request, (side, v, request, wheel))
+
+  def test_a_strong_pull_ends_it_at_once(self):
+    g = LaneTurnGain()
+    self.assertGreater(settle(g, 0.05, 5.0, RIGHT, plan_k=0.12), 0.07)
+    self.assertEqual(g.update(0.05, 5.0, RIGHT, True, 0.12, against=3.1), 0.05)
 
   def test_the_wheel_pushing_back_is_not_the_driver(self):
     # as measured on a Model X while the comma turned the wheel: up to 2.1 Nm for up to 0.16 s, every 0.3 s or so
     g = LaneTurnGain()
-    out = [g.update(0.05, 4.0, RIGHT, True, 0.12, 0.2, 0.05, against=2.1 * (i % 40 < 16)) for i in range(200)]
+    out = [g.update(0.05, 5.0, RIGHT, True, 0.12, 0.2, 0.05, against=2.1 * (i % 40 < 16)) for i in range(200)]
     self.assertGreater(min(out[60:120]), 0.07)
 
   def test_a_light_hand_that_stays_ends_it(self):
     g = LaneTurnGain()
-    settle(g, 0.05, 4.0, RIGHT, plan_k=0.12)
-    out = [g.update(0.05, 4.0, RIGHT, True, 0.12, 0.2, 0.05, against=1.3) for _ in range(100)]
+    settle(g, 0.05, 5.0, RIGHT, plan_k=0.12)
+    out = [g.update(0.05, 5.0, RIGHT, True, 0.12, 0.2, 0.05, against=1.3) for _ in range(100)]
     self.assertGreater(out[20], 0.06)
     self.assertAlmostEqual(out[60], 0.05, places=6)
 
