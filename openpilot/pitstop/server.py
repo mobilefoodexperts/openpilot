@@ -11,6 +11,7 @@ from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
 from openpilot.sunnypilot.common.tesla_version import get_tesla_version
 
 from .handlers import HandlerMixin
+from .stop_points import StopsMixin
 from .subscribers import SubscriberMixin
 from .drive_recorder import DriveRecorder
 from .drive_report import DriveReport
@@ -69,7 +70,7 @@ async def access_log_middleware(request, handler):
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
-                    HotspotMixin, CameraMixin, DriveViewMixin, LiveMixin):
+                    HotspotMixin, CameraMixin, DriveViewMixin, LiveMixin, StopsMixin):
 
   def __init__(self):
     self.params = Params()
@@ -106,6 +107,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} can't be created or written: {e}") from e
     self.tesla_setup()
     self.map_setup()
+    self.stops_setup()
     for target in (
       self._model_manager_loop,
       self._device_state_loop,
@@ -116,6 +118,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._tesla_loop,
       self._map_prebuild_loop,
       self._map_route_loop,
+      self._stops_loop,
     ):
       threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
 

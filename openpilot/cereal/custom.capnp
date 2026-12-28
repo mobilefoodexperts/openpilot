@@ -380,6 +380,8 @@ struct OnroadEventSP @0xda96579883444c35 {
     navTurnTooLate @42;
     navTurnCue @43;
     turnWaiting @44;
+    stopSignAhead @45;
+    trafficLightAhead @46;
   }
 }
 
@@ -573,6 +575,8 @@ struct RoadAheadSP @0xc2243c65e0340384 {
   noLaneLeft @3 :Bool;  # nothing on that side going our way
   noLaneRight @4 :Bool;
   oneWay @5 :Bool;
+  stopSign @6 :Float32;  # m to the next one for us on the map, 0 for none
+  trafficLight @7 :Float32;  # where it is, never what it shows
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {
