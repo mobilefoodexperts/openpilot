@@ -13,6 +13,8 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.47 | Dec 28, 2026 | `tesla-next` | 0.1.44 plus **Stronger turns**, off by default. From the neighborhood drive of Dec 28 on the released version: in slow, tight corners the driving model asked for 35 to 180 degrees of wheel where the corner needed 280 to 470, and the driver took over 7 times. In a turn the driver signaled for, the car now follows the model's own planned path when that turns more than its request, with a limit. Made by the turns session (0.1.45), idea from EVPilot. Only this part of it is here | No |
+| 0.1.45 | Dec 28, 2026 | `tesla-turns-next` | For after 0.1.47 has driven well. 0.1.32 and 0.1.47 together: a speed that fits the corner, a message when to signal, the wait after a stop, the turn score | No |
 | 0.1.32 | Dec 28, 2026 | `tesla-turn-fixes` | 0.1.31 plus better turns with the blinker, now at 20 mph instead of below 19, switches for them on the comma, slowing down for a signaled turn by itself, more for a tight corner (off by default), blind spots that say when their sensors fail, no slowing on an old GPS position, and no creeping toward a stopped car. See [Blinker turns](TESLA_BLINKER_TURNS.md) | No |
 | 0.1.31 | Dec 28, 2026 | `tesla-route-turns` | 0.1.39 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
 | 0.1.44 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.43, and a car that waits at a light never counts as having turned, whatever direction the GPS gives | No |
