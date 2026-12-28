@@ -38,6 +38,10 @@ CORNER_START = 0.7  # the corner starts where the plan bends this much of its ti
 CORNER_RESPONSE = 0.4  # s the car takes to follow
 CORNER_MIN_ROOM = 3.  # m; in the corner itself a fraction of a mph too much must not brake hard
 
+# A driver who signals late for a route turn: this far above the slowdown's profile it brakes harder than NAV_TURN_MAX_DECEL, up to
+# CORNER_MAX_DECEL, or the car would still be too fast for the turn command and drive on straight.
+LATE_EXCESS_BP = [2.5, 4.5]  # m/s
+
 
 def planned_corner(model, sign: float) -> tuple[float, float]:
   """(The tightest curvature (1/m) the model plans toward the side of sign (+ right), m to where that corner starts), 0 without."""
@@ -95,7 +99,7 @@ class NavTurnSpeedController:
     speed = min(turn_speed, max(math.sqrt(CORNER_LAT_ACCEL / max(self.corner, 1e-4)), NAV_TURN_SPEED))
     room = max(distance - v_ego * CORNER_RESPONSE, 0.)
     allowed = math.sqrt(speed ** 2 + 2. * NAV_TURN_DECEL * distance)
-    if k <= 0. or v_ego <= speed:
+    if k <= 0. or v_ego <= speed or speed > turn_speed - 1e-3:  # no corner tighter than the turn speed: the gentle profile does it
       return speed, allowed, 0.
     return speed, allowed, min((v_ego ** 2 - speed ** 2) / (2. * max(room, CORNER_MIN_ROOM)), CORNER_MAX_DECEL)
 
@@ -115,8 +119,9 @@ class NavTurnSpeedController:
       # follow the profile: its own deceleration plus a correction toward it. Only more braking is jerk limited, from the
       # planner's last output, so harder braking the planner had for something else never lingers here.
       profile_decel = NAV_TURN_DECEL if slowing else 0.
-      a_desired = float(np.clip(self.v_target - v_ego - profile_decel, -NAV_TURN_MAX_DECEL, ACCEL_MAX))
-      jerk = NAV_TURN_JERK
+      max_decel = float(np.interp(v_ego - self.v_target, LATE_EXCESS_BP, [NAV_TURN_MAX_DECEL, CORNER_MAX_DECEL]))
+      a_desired = float(np.clip(self.v_target - v_ego - profile_decel, -max_decel, ACCEL_MAX))
+      jerk = NAV_TURN_JERK if max_decel <= NAV_TURN_MAX_DECEL else CORNER_JERK
       if corner_decel > max(-a_desired, NAV_TURN_DECEL):
         a_desired, jerk = -corner_decel, CORNER_JERK
       self.a_target = max(a_desired, a_prev - jerk * DT_MDL)

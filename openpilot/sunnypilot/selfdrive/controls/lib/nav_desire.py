@@ -199,13 +199,16 @@ NAV_AGREE_DISTANCE = 8.0  # m navd's distance may be beyond the dead reckoned on
 # A car standing still cannot change its distance to the maneuver, so navd's changes then are only GPS noise
 NAV_STANDSTILL_SPEED = 0.1  # m/s
 
+TOO_FAST_TIME = 3.  # s a turn that could not start is reported
 TURN_DUE_DISTANCE = 40.  # m before a signaled turn from which something beside the car is worth telling the driver about
 
 # The slowdown: from the highest speed the car can slow to turn speed from at a gentle deceleration, to turn speed by the turn
 NAV_TURN_SPEED = 4.5  # m/s; 10 mph keeps a tight right turn within openpilot's 3 m/s^2 lateral acceleration cap: sharp turns
-# openpilot's cap makes the tightest turn 9.7 m of radius at 12 mph and 15 m at 15 mph, about an ordinary near side corner and
-# the wider far side turn. Faster, the car would run wide, toward the far curb or the oncoming lane, not turn faster.
-NAV_TURN_NEAR_SPEED = 5.4  # m/s (12 mph) for a near side turn (right, where traffic keeps right), the tight one
+# openpilot's cap makes the tightest turn 9.7 m of radius at 12 mph and 15 m at 15 mph, about a street corner and a wide
+# one. Faster, the car would run wide, toward the far curb or the oncoming lane, not turn faster.
+# Both sides come down to the same speed: plannerd lowers it for the corner the driving model plans (nav_turn_speed.py), so a wide
+# near side corner isn't taken at a tight one's speed.
+NAV_TURN_NEAR_SPEED = 6.7  # m/s (15 mph) for a near side turn (right, where traffic keeps right)
 NAV_TURN_FAR_SPEED = 6.7  # m/s (15 mph) for a far side turn
 NAV_TURN_MARGIN = 15.  # m before the maneuver point the car is down to turn speed
 NAV_TURN_DECEL = 0.8  # m/s^2
@@ -803,6 +806,8 @@ class NavDesireController:
     self.started = False  # the current maneuver's turn desire went out to the model
     self.called_off = False  # the current maneuver's automatic turn and slowdown are off, until the driver signals for it
     self.auto_off = False  # the current maneuver's automatic turn is off, until the driver signals for it
+    self.too_fast_maneuver = -1  # the maneuver that was reported for
+    self.too_fast_frame = -1  # the frame a signaled turn could no longer start, the car being too fast for it
     self.signal_prompt = False  # a far side turn that will not start, or go on, by itself: signal for it
     self.turn_across = False  # an automatic far side turn holds its desire
     self.handed_back = False  # the current maneuver's automatic far side turn started, and was handed back to the driver
@@ -860,6 +865,10 @@ class NavDesireController:
   def turn_due(self) -> bool:
     """The driver signaled for the route's next turn and it is close, or under way: what is beside the car matters now."""
     return self.route_turn_signal and not self.tracker.passed and self.tracker.distance <= TURN_DUE_DISTANCE
+
+  @property
+  def too_fast(self) -> bool:
+    return self.too_fast_frame >= 0 and (self.frame - self.too_fast_frame) * DT_MDL < TOO_FAST_TIME
 
   @property
   def asked(self) -> bool:
@@ -1045,6 +1054,7 @@ class NavDesireController:
     self.signal_prompt = prompt
     self.turn_across = self.turning is not None and not self.turn_by_blinker and self.turning == nav.right_hand_traffic
 
+    self._watch_too_fast(carstate, nav, lateral_active, v_ego, pending, turn)
     self._update_speed_limit(carstate, pending, turn)
     self._log_turns(carstate, nav, lateral_active, v_ego, pending)
 
@@ -1058,6 +1068,17 @@ class NavDesireController:
     # Taking Exit, for as long as the model may still have the automatic keep's last pulse, up to the split
     self.auto_exit = bool(self.exit_maneuver == self.maneuver_id and self.tracker.distance >= 0.
                           and (self.frame - self.exit_edge_frame) * DT_MDL < EXIT_PULSE_MEMORY)
+
+  def _watch_too_fast(self, carstate, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool, turn: bool | None) -> None:
+    """The driver signaled for the turn, late or on a fast road, and the car reaches the last point a turn can start from too
+    fast: no turn command comes, so it drives on straight. Said once per maneuver, instead of missing the turn silently."""
+    if self.too_fast_frame >= 0 and (self.route_blinker is None or self.started or not lateral_active):
+      self.too_fast_frame = -1
+    if (pending and turn is not None and self.route_blinker == turn and lateral_active and nav.instruction is not None
+        and self.pulsed_maneuver != self.maneuver_id and self.too_fast_maneuver != self.maneuver_id and not carstate.standstill
+        and v_ego > self.turn_speed + NAV_TURN_REACH_MARGIN and not (carstate.leftBlindspot if turn else carstate.rightBlindspot)
+        and self.tracker.distance <= NAV_TURN_STEER_DISTANCE + NAV_TURN_LAG * v_ego):
+      self.too_fast_frame, self.too_fast_maneuver = self.frame, self.maneuver_id
 
   def _time_to_steer(self, nav: NavInputs, distance: float, v_ego: float, to: float = NAV_TURN_STEER_DISTANCE) -> float:
     return time_to_steer(distance, v_ego, nav.long_active and self.slowing, to, self.turn_speed)

@@ -14,12 +14,11 @@ With a route set, the car slows for the next turn and makes it, after you confir
 - Signal about 8 seconds before the turn, from the lane you will turn from, and keep the blinker on. On roads faster than about 45 mph, signal about 15 seconds before.
 - **Slowing for Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
 - Before **Turning** shows, blinker off calls it off. After that, steer or brake.
-- Too late or too fast, and it skips the turn and goes straight.
+- Signal late and it brakes harder, up to 2.5 m/s². In simulation 6 seconds is enough from 40 mph and 7 from 50. Later than that it goes straight and says **Too Fast for This Turn**.
 
 | Turn | Speed |
 |---|---|
-| Left | about 15 mph |
-| Right | about 12 mph |
+| Left or right | about 15 mph, less for a tight corner: about 11 mph at 29 ft of radius |
 | Sharp | about 10 mph |
 
 The speeds come from openpilot's cornering limit (3 m/s2): the tightest path is about 49 ft of radius at 15 mph, 32 ft at 12 and 87 ft at 20. Faster, the car would swing wide, not turn quicker. They are `NAV_TURN_FAR_SPEED`, `NAV_TURN_NEAR_SPEED` and `NAV_TURN_SPEED` in `nav_desire.py` (left and right swap where traffic keeps left).

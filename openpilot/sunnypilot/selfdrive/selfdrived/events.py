@@ -207,6 +207,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.WARNING: turn_held_alert,
   },
 
+  # a route turn the driver signaled for that the car cannot start anymore
+  EventNameSP.navTurnTooFast: {
+    ET.WARNING: Alert(
+      "Too Fast for This Turn",
+      "The Car Goes Straight",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
+  },
+
   EventNameSP.blindSpotUnavailable: {
     ET.WARNING: Alert(
       "Blind Spot Sensors Not Working",

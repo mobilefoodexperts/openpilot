@@ -54,7 +54,7 @@ class DrivingLayoutMici(NavScroller):
                                                        "Not driven on a Tesla yet.")
     self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
                                         description="Makes the turns on your route when you confirm each one with the blinker: signal about 8 seconds " +
-                                                    "before the turn and keep it on. Slows to about 15 mph for a left and 12 for a right. Needs " +
+                                                    "before the turn and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Needs " +
                                                     "navigation and alpha longitudinal. It can't see cross traffic or people: check that it's clear, " +
                                                     "hands on the wheel, foot over the brake. Blinker off calls it off until Turning shows. " +
                                                     "After that, steer or brake.")

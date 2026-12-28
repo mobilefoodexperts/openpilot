@@ -60,8 +60,8 @@ class TestSideSpeeds(OpenpilotTestCase):
     assert route_turn_speed(None, True) == NAV_TURN_SPEED
 
   def test_corners_fit_the_lateral_cap(self):
-    # the tightest path at turn speed: an ordinary near side corner, the wider far side turn, and a tight sharp one
-    for speed, radius in [(NAV_TURN_NEAR_SPEED, 10.), (NAV_TURN_FAR_SPEED, 15.), (NAV_TURN_SPEED, 7.)]:
+    # the tightest path at turn speed: a wide corner to either side, and a tight sharp one. Tighter ones: test_blinker_turns.py
+    for speed, radius in [(NAV_TURN_NEAR_SPEED, 15.), (NAV_TURN_FAR_SPEED, 15.), (NAV_TURN_SPEED, 7.)]:
       assert speed ** 2 / MAX_LATERAL_ACCEL <= radius
 
   @parameterized.expand([(modifier, speed, mph) for modifier, speed in (('right', NAV_TURN_NEAR_SPEED), ('left', NAV_TURN_FAR_SPEED), ('sharp right',

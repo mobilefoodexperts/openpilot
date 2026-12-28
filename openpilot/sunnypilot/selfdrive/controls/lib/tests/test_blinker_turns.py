@@ -1,4 +1,5 @@
 """Turns the driver signals for: what is beside the car, sensors that fail, and one turn command per turn."""
+import math
 import time
 from types import SimpleNamespace
 
@@ -252,6 +253,13 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     self.corner(s, 4.7, a, limit=0.)
     assert s.corner == s.corner_side == 0.  # nothing left for the next turn
 
+  def test_a_gentle_bend_never_brakes_hard(self):
+    """Above a 12 mph turn speed with the road bending a little, as coming out of a right turn."""
+    s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
+    for _ in range(40):
+      a = self.corner(s, 6.7, a, TurnDirection.turnLeft, radius=60., limit=5.4)
+    assert -1.5 <= a < -1.
+
   def test_a_corner_far_ahead_does_not_slow_it_yet(self):
     s, a = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True)), 0.
     for _ in range(20):
@@ -303,6 +311,52 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     dh = helper(route_turns=True, slowdown=True)
     run(dh, .5, 'right', nav=RIGHT_ROUTE)
     assert dh.blinker_turn_speed.limit == 0. and dh.turn_speed_limit == (dh.nav_desire.speed_limit, dh.nav_desire.limit_turn_speed)
+
+
+class TestTooFastForARouteTurn(OpenpilotTestCase):
+  @staticmethod
+  def approach(mph, side='right', signal_at=60., turn_at=0., beside=False):
+    """At a steady speed toward the route's right turn, 120 m ahead. The distances the alert showed at, and the turn commands."""
+    dh, d, v, shown, turned = helper(route_turns=True), 120., mph * CV.MPH_TO_MS, [], []
+    while d > turn_at:
+      nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d, distanceRemaining=500. + d, lanes=[]),
+                      long_active=True)
+      out = run(dh, DT_MDL, side if d < signal_at else None, v=v, nav=nav, beside=beside)
+      shown += [d] * dh.nav_desire.too_fast
+      turned += [d] * (out[0] == Desire.turnRight)
+      d -= v * DT_MDL
+    return shown, turned
+
+  def test_says_so_when_it_goes_straight(self):
+    for mph in (25., 30., 45.):
+      shown, turned = self.approach(mph)
+      assert shown and not turned and shown[0] > 8., mph  # before the corner
+
+  def test_quiet_when_it_turns_or_nobody_signaled_for_it(self):
+    shown, turned = self.approach(13.)
+    assert turned and not shown
+    assert not self.approach(30., side=None)[0]
+    assert not self.approach(30., side='left')[0]
+    assert not self.approach(30., beside=True)[0]  # something beside the car has its own alert
+
+  def test_text(self):
+    from openpilot.sunnypilot.selfdrive.selfdrived.events import ET, EVENTS_SP, EventNameSP
+    alert = EVENTS_SP[EventNameSP.navTurnTooFast][ET.WARNING]
+    assert (alert.alert_text_1, alert.alert_text_2) == ("Too Fast for This Turn", "The Car Goes Straight")
+
+  def test_signaled_late_brakes_harder(self):
+    s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))
+    msg = messaging.new_message('modelDataV2SP').modelDataV2SP
+    msg.navTurnSpeedFinal = 6.7
+    hardest = {}
+    for limit in (17., 12.):  # m/s the profile allows here, at 17.9 (40 mph)
+      msg.navTurnSpeed, a = limit, 0.
+      for _ in range(30):
+        sm = type('SM', (dict,), {'seen': {'modelDataV2SP': True}, 'recv_time': {'modelDataV2SP': time.monotonic()}})(modelDataV2SP=msg)
+        s.update(sm, True, False, 17.9, a, SimpleNamespace(add=lambda e: None))
+        a = s.a_target
+      hardest[limit] = a
+    assert hardest[17.] >= -1.71 and math.isclose(hardest[12.], -2.5, abs_tol=.01)
 
 
 class TestAlerts(OpenpilotTestCase):
