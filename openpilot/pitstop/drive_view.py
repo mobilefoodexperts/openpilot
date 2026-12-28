@@ -3,8 +3,9 @@
 Made for the car's own browser. A Tesla's browser won't open 192.168.x.x addresses and may not play video while driving, so
 this is a page of small pictures drawn on a canvas, reached on the comma's hotspot (http://100.100.0.1/drive).
 
-One picture at a time: the next is only made once the page says it has drawn the last one, so a slow browser or weak Wi-Fi
-lowers the picture rate instead of falling behind. Nothing runs while no page is open. Read-only: the page can only pick a camera.
+At most two pictures are on their way: the next is only made once the page says it has drawn one, so a slow browser or weak
+Wi-Fi lowers the picture rate instead of falling behind. Making pictures may take a quarter of one processor core at most:
+when the comma is busy they take longer to make, and the rate drops by itself. Nothing runs while no page is open. Read-only: the page can only pick a camera.
 """
 import asyncio
 import io
@@ -28,7 +29,10 @@ logger = logging.getLogger("pitstop")
 
 SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "radarState", "extrinsicsCalibration", "deviceState",
             "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction", "driverMonitoringState"]
-PERIOD = 0.1  # s between pictures at best
+PERIOD = 0.05  # s between pictures at best, the camera's own rate
+MAX_PERIOD = 0.5
+MAX_SHARE = 0.25  # of one core
+IN_FLIGHT = 2  # pictures sent and not yet drawn
 STEP = 2  # every 2nd pixel
 MAX_VIEWERS = 3
 PATH_HALF_WIDTH = 0.9  # m
@@ -171,6 +175,7 @@ class DriveFeed:
     self.metric_at = float("-inf")
     self.rest_until = float("-inf")
     self.last: dict[str, tuple[float, str, bytes]] = {}
+    self.cost = 0.  # s of processor time a picture takes, smoothed
 
   @staticmethod
   def lower_priority() -> None:
@@ -184,12 +189,16 @@ class DriveFeed:
       self.rest_until = now + REST_S
     return now < self.rest_until
 
+  @property
+  def period(self) -> float:
+    return min(max(PERIOD, self.cost / MAX_SHARE), MAX_PERIOD)
+
   def take(self, name: str) -> tuple[str, bytes]:
     """(JSON readouts and overlay, JPEG) for one camera; the JPEG is empty when there is no picture."""
     from openpilot.common.transformations.camera import DEVICE_CAMERAS
     now = time.monotonic()
     hit = self.last.get(name)
-    if hit is not None and now - hit[0] < PERIOD * .8:
+    if hit is not None and now - hit[0] < self.period * .8:
       return hit[1], hit[2]
     if self.sm is None:
       from openpilot.cereal import messaging
@@ -197,6 +206,7 @@ class DriveFeed:
     if now - self.metric_at > 5.:
       self.metric, self.metric_at = self.params.get_bool("IsMetric"), now
 
+    cpu = time.thread_time()
     rest, jpg = self.resting(now), b""
     if not rest:
       jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=frame_to_jpeg, max_age=0.)).jpeg(STEP) or b""
@@ -213,6 +223,8 @@ class DriveFeed:
         height = float(calib.height[0]) if len(calib.height) else 1.22
         data["draw"] = overlay(m, model, height, float(lead.dRel) if lead.present else None, -float(lead.yRel))
     text = json.dumps(data)
+    if jpg:
+      self.cost += (time.thread_time() - cpu - self.cost) * .1
     self.last[name] = (time.monotonic(), text, jpg)
     return text, jpg
 
@@ -246,21 +258,28 @@ class DriveViewMixin(PitStopBase):
       if self._drive_feed is None:
         self._drive_feed = make_feed(self.params)
         self._drive_pool = ThreadPoolExecutor(1, "drive_view", initializer=DriveFeed.lower_priority)
-      loop, cam = asyncio.get_running_loop(), "road"
+      loop, cam, waiting = asyncio.get_running_loop(), "road", 0
       while not ws.closed:
         start = time.monotonic()
         text, jpg = await loop.run_in_executor(self._drive_pool, self._drive_feed.take, cam)
         await ws.send_str(text)
         await ws.send_bytes(jpg)
-        msg = await ws.receive()
-        if msg.type != WSMsgType.TEXT:
-          break
-        try:
-          want = json.loads(msg.data).get("cam")
-        except (ValueError, AttributeError):
-          break
-        cam = want if want in ("road", "wide") else cam
-        await asyncio.sleep(max(0., (PERIOD if jpg else .5) - (time.monotonic() - start)))
+        waiting += 1
+        left = (self._drive_feed.period if jpg else .5) - (time.monotonic() - start)
+        while waiting:  # answers that are already here, and, with enough pictures on their way, the next one
+          try:
+            msg = await ws.receive(timeout=None if waiting >= IN_FLIGHT else 1e-3)
+          except TimeoutError:
+            break
+          if msg.type != WSMsgType.TEXT:
+            return ws
+          try:
+            want = json.loads(msg.data).get("cam")
+          except (ValueError, AttributeError):
+            return ws
+          cam = want if want in ("road", "wide") else cam
+          waiting -= 1
+        await asyncio.sleep(max(0., min(left, (self._drive_feed.period if jpg else .5) - (time.monotonic() - start))))
     except ConnectionError:
       pass  # the page was closed
     finally:
