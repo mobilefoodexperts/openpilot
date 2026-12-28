@@ -63,6 +63,7 @@
     .half #set { min-width: 50px; padding: 8px 10px; } .half #set .num, .half #limit .num { font-size: 30px; } }
   @media (max-width: 480px) { #speed { min-width: 80px; padding: 6px 14px 8px; } #speed b { font-size: 54px; } #set { left: 10px; } #limit { right: 10px; } #nav { max-width: 80%; } }
   [hidden] { display: none !important; }
+.going #state{display:none}
 </style>
 </head>
 <body>
@@ -240,7 +241,7 @@ const api = (method, url, body) => fetch(url, { method, headers: { 'Content-Type
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 let goTimer = null;
-function closeGo() { $('go').hidden = true; $('to').textContent = 'Go to'; }
+function closeGo() { $('go').hidden = true; document.body.classList.remove('going'); $('to').textContent = 'Go to'; }
 async function goTo(p) {
   try { await api('POST', '/api/nav/destination', p); } catch (e) { note('The comma did not take that destination'); closeGo(); return; }
   closeGo(); note('Going to ' + p.name + ', looking for the way');
@@ -248,7 +249,7 @@ async function goTo(p) {
   goTimer = setTimeout(async () => { try { const s = await api('GET', '/api/nav/status'); if (s.onroad && s.destination && !s.instruction) note('No route yet. The comma needs its position, and maps or internet'); } catch (e) { } }, 15000);
 }
 async function openGo() {
-  const box = $('go'); box.hidden = false; $('to').textContent = 'Close'; box.textContent = 'Loading';
+  const box = $('go'); box.hidden = false; document.body.classList.add('going'); $('to').textContent = 'Close'; box.textContent = 'Loading';
   let s, tesla = null;
   try { [s, tesla] = await Promise.all([api('GET', '/api/nav/status'), api('GET', '/api/tesla/status').catch(() => null)]); } catch (e) { box.textContent = 'No connection to the comma'; return; }
   if (box.hidden) return;
@@ -267,7 +268,7 @@ async function openGo() {
   }
   const main = row(), here = s.position;
   const ready = el('div', '', 'ready' + (s.turns_missing.length ? '' : ' ok'));
-  ready.append(el('b', s.turns_missing.length ? 'Before the car can make turns well' : 'Ready for turns: signal about 300 ft before the corner'));
+  ready.append(el('b', s.turns_missing.length ? 'Still missing for a route' : 'Ready for turns: signal about 300 ft before the corner'));
   for (const m of s.turns_missing) {
     const line = el('div', m.text);
     if (m.fix) { const b = el('button', 'Turn on'); b.onclick = async () => { try { await api('PUT', '/api/params/' + m.fix + '/bool', { value: true }); } catch (e) { note('Could not turn it on'); } openGo(); }; line.append(b); }

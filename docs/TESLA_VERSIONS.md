@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.67 | Dec 28, 2026 | `tesla-next`, `tesla-car` | 0.1.66, and the Go to page no longer asks to turn on Smarter turns, and nothing covers its text | No |
 | 0.1.66 | Dec 28, 2026 | `tesla-next` | 0.1.65, and the address set on the Tesla's own map can come through Tessie, a paid service Tesla has approved. The older sign in was closed by Tesla in 2026. It only reads the address, the comma makes its own route there. Never tried with a real car | No |
 | 0.1.65 | Dec 28, 2026 | `tesla-next`, `tesla-car` | 0.1.64, and with a linked Tesla the comma asks for the address every 10 seconds at the start of a drive, then every 30. On a phone hotspot it was every 60 | No |
 | 0.1.64 | Dec 28, 2026 | `tesla-next` | 0.1.63, and saved loops for test drives: one tap under Go to, the route starts where the car drives onto the loop and goes around until it is stopped. The loops are a file on the device (`/data/pitstop/nav_loops.json`), none come with the software | No |

@@ -182,11 +182,11 @@ class NavigationMixin(NavLoopsMixin, PitStopBase):
     return web.json_response({"success": 1, "routing_choice": choice, "routing": self._nav_routing(choice)})
 
   def _nav_turns_missing(self) -> list[dict]:
-    """What keeps the car from making turns by itself, in the order to fix it. fix: the setting a tap can turn on."""
+    """What keeps the car from making turns with the blinker, in the order to fix it. fix: the setting a tap can turn on.
+    Smarter turns is not among them: the turns work without it, and it is still being tested."""
     out = []
     for key, text in (("NavigationEnabled", "Navigation is off"),
                       ("LaneTurnDesire", "Turns with the blinker are off"),
-                      ("RouteTurns", "Smarter turns is off"),
                       ("AlphaLongitudinalEnabled", "The comma does not control the gas and brakes, so it can't slow down for a turn")):
       if not self.params.get_bool(key):
         # gas and brakes turn off the car's own emergency braking: that one is only switched on its own page

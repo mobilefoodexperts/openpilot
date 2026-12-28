@@ -86,8 +86,8 @@ class TestHandlers(unittest.TestCase):
 
   def test_ready_for_turns(self):
     missing = self.server._nav_turns_missing()
-    self.assertEqual(["NavigationEnabled", "LaneTurnDesire", "RouteTurns"], [m["fix"] for m in missing if m["fix"]])
-    self.assertEqual(6, len(missing))
+    self.assertEqual(["NavigationEnabled", "LaneTurnDesire"], [m["fix"] for m in missing if m["fix"]])
+    self.assertEqual(5, len(missing))
     self.params.values.update(NavigationEnabled=True, LaneTurnDesire=True, RouteTurns=True, AlphaLongitudinalEnabled=True)
     self.server._nav_position = {"latitude": 47.4, "longitude": 8.5}
     self.server._tiles = mock.Mock(covered=lambda lat, lon: False)
