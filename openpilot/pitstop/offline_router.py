@@ -21,6 +21,8 @@ LOCAL_M = 6000.           # small roads (below tertiary) count this close to the
 TERTIARY_M = 30000.       # tertiary roads this close
 SNAP_M = 250.             # the start and the end must be this close to a road
 TURN_BACK_S = 240.        # what turning around at the start costs, when the car faces the other way: driving around the block is better
+UTURN_S = 180.            # what a U-turn across a median costs: the driver has to make it, a few blocks more are better
+UTURN_M = 45.             # the median is at most this wide
 MAX_SPEED = 36.           # m/s, the fastest any road is assumed to be (keeps the search's estimate optimistic)
 MAX_EXPANSIONS = 400_000
 SEARCH_SECONDS = 25.
@@ -349,6 +351,59 @@ class OfflineRouter:
       if END in best_cost:
         heapq.heappush(heap, (best_cost[END], best_cost[END], END))
 
+    pieces_at: dict = {}  # the headings of a piece, at its start and at its end
+
+    def end_heading(prev, node, how, at_end: bool) -> float | None:
+      """Of the piece from prev to node, where it ends or where it starts."""
+      if prev == START:
+        if how not in ("fwd", "back"):
+          return None
+        line = s_after if how == "fwd" else list(reversed(s_before))
+      else:
+        if how in pieces_at:
+          return pieces_at[how][at_end]
+        graph = self.graphs.get(how[0])
+        line = graph.line(how[1])
+        if not how[2]:
+          line = list(reversed(line))
+      line = [p for k, p in enumerate(line) if k == 0 or meters(line[k - 1], p) > 0.5]
+      both = (_heading(*line[:2]), _heading(*line[-2:])) if len(line) > 1 else (None, None)
+      if prev != START:
+        pieces_at[how] = both
+      return both[at_end]
+
+    def back_the_other_way(node, how) -> bool:
+      """Whether another piece leads back beside this one: where the two halves of a divided street meet."""
+      tk = tile_key(*_ll(node))
+      if tk not in loaded:
+        load(tk)
+      if len(adj.get(node, ())) < 2:
+        return False
+      h = end_heading(None, node, how, True)
+      return h is not None and any(q[2:4] != how[:2] and turned(h, end_heading(node, q[0], q[2:], False)) for q in adj[node])
+
+    def turned(before: float, out: float | None) -> bool:
+      return out is not None and abs((out - before + 180) % 360 - 180) > 150
+
+    def before_here(node):
+      """The headings the car came to this crossing with, and to the ones a median's width before it."""
+      width, here = 0., node
+      h = end_heading(came[node][0], node, came[node][1], True)
+      if h is not None:
+        yield h
+      while came[here][0] != START:
+        prev, _ = came[here]
+        width += meters(_ll(prev), _ll(here))
+        if width > UTURN_M or uturns.get(here, 0.) != uturns.get(prev, 0.):  # that U-turn is counted
+          return
+        here = prev
+        h = end_heading(came[here][0], here, came[here][1], True)
+        if h is not None:
+          yield h
+
+    # a crossing reached over a short piece, or one that has a way back beside it, is kept apart from the same crossing reached another way (its key has a third
+    # value): from there one direction may be a U-turn, and the way around the block can lead to the same crossing
+    uturns: dict = {}  # s of the cost that is not driving time
     expansions = 0
     while heap:
       _, cost, node = heapq.heappop(heap)
@@ -362,19 +417,34 @@ class OfflineRouter:
       tk = tile_key(*_ll(node))
       if tk not in loaded:
         load(tk)
-      if node in last:
-        c = cost + last[node][0]
+      headings = list(before_here(node))
+      if node[:2] in last:
+        c, how = cost + last[node[:2]][0], last[node[:2]][1]
+        line = [_ll(node), *(e_before if how == "fwd" else reversed(e_after))]
+        out = next((_heading(line[0], p) for p in line[1:] if meters(line[0], p) > 0.5), None)
+        end_extra = UTURN_S if any(turned(h, out) for h in headings) else 0.
+        c += end_extra
         if c < best_cost.get(END, math.inf):
-          best_cost[END], came[END] = c, (node, last[node][1])
+          best_cost[END], came[END] = c, (node, how)
+          uturns[END] = uturns.get(node, 0.) + end_extra
           heapq.heappush(heap, (c, c, END))
       from_start = came[node][0] == START
-      for nxt, t, key, i, fwd in adj.get(node, ()):
+      for nxt, t, key, i, fwd in adj.get(node[:2], ()):
         c = cost + t
         if from_start and bearing is not None and key == s.key and i == s.i:
           c += TURN_BACK_S  # back along the road the car just came on
+        extra = uturns.get(node, 0.)
+        if headings:
+          out = end_heading(node, nxt, (key, i, fwd), False)
+          if out is not None and any(turned(h, out) for h in headings):
+            c += UTURN_S
+            extra += UTURN_S
+        if meters(_ll(node), _ll(nxt)) < UTURN_M or back_the_other_way(nxt, (key, i, fwd)):
+          nxt = (*nxt, 1)
         if c < best_cost.get(nxt, math.inf):
           best_cost[nxt] = c
           came[nxt] = (node, (key, i, fwd))
+          uturns[nxt] = extra
           heapq.heappush(heap, (c + estimate(nxt), c, nxt))
     if END not in came:
       return None
@@ -410,5 +480,5 @@ class OfflineRouter:
         line = graph.line(i)
         extend(line if fwd else list(reversed(line)))
     dist = sum(meters(points[k - 1], points[k]) for k in range(1, len(points)))
-    return {"points": points, "seconds": best_cost[END], "meters": dist, "expansions": expansions}
+    return {"points": points, "seconds": best_cost[END] - uturns.get(END, 0.), "meters": dist, "expansions": expansions}
 
