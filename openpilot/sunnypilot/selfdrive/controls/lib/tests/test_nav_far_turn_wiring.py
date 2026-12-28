@@ -50,15 +50,18 @@ MODELDS = ('openpilot.selfdrive.modeld.modeld', 'openpilot.sunnypilot.modeld_v2.
 
 NAV_TURN_10_MPH = 4.5
 NAV_TURN_SIDE_SPEEDS = nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED
+NAV_APPROACH_SPEED = nav_desire_module.NAV_APPROACH_SPEED
 
 
 def setUpModule():
   # these tests were written for one turn speed of 10 mph; test_nav_turn_side_speeds covers the speeds by side
   nav_desire_module.NAV_TURN_NEAR_SPEED = nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_10_MPH
+  nav_desire_module.NAV_APPROACH_SPEED = float("inf")  # no easing off before the signal here: test_blinker_turns.py has it
 
 
 def tearDownModule():
   nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_SIDE_SPEEDS
+  nav_desire_module.NAV_APPROACH_SPEED = NAV_APPROACH_SPEED
 
 
 def calls(tree: ast.AST, name: str) -> list[ast.Call]:
@@ -160,8 +163,8 @@ class TestSelfdrived(OpenpilotTestCase):
 
 class TestEvents(OpenpilotTestCase):
   @parameterized.expand([
-    ('navTurnAcross', 31, "Turning Across Traffic", "Brake for oncoming traffic", AudibleAlertSP.prompt),
-    ('navTurnSignal', 32, "Signal for Route Turn", "It won't turn by itself here", AudibleAlertSP.promptSingleLow),
+    ('navTurnAcross', 35, "Turning Across Traffic", "Brake for oncoming traffic", AudibleAlertSP.prompt),
+    ('navTurnSignal', 36, "Signal for Route Turn", "It won't turn by itself here", AudibleAlertSP.promptSingleLow),
   ])
   def test_alert(self, name, number, text_1, text_2, sound):
     event = getattr(EventNameSP, name)

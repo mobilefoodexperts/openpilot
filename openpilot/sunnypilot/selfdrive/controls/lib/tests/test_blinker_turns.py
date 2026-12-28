@@ -420,6 +420,42 @@ class TestTooLateForARouteTurn(OpenpilotTestCase):
     assert hardest[17.] >= -1.71 and math.isclose(hardest[12.], -2.5, abs_tol=.01)
 
 
+class TestEasesOffBeforeTheSignal(OpenpilotTestCase):
+  at = staticmethod(TestTooLateForARouteTurn.at)
+
+  def test_slows_gently_to_22_mph(self):
+    dh, d, v, slowest = helper(route_turns=True), 260., 40. * CV.MPH_TO_MS, 0.
+    while d > 1.:
+      d, _, limits = self.at(dh, d, DT_MDL, v, side=None)
+      v_new = min(v, limits[-1]) if limits[-1] else v
+      slowest, v = max(slowest, (v - v_new) / DT_MDL), v_new
+      if d > 200.:
+        assert v > 39. * CV.MPH_TO_MS  # not from far away
+    assert 21.5 < v / CV.MPH_TO_MS < 22.5 and dh.desire == Desire.none  # and it never turns without the signal
+
+  def test_a_new_route_with_the_turn_close_ahead_never_brakes_hard(self):
+    dh = helper(route_turns=True)
+    _, _, limits = self.at(dh, 45., .5, 17.9, side=None)
+    assert all(17. < limit < 17.9 for limit in limits)
+
+  def test_who_calls_it_off(self):
+    for how in ({'gas': True}, {'side': 'left'}):
+      dh = helper(route_turns=True)
+      d, _, limits = self.at(dh, 100., .5, 13., **({'side': None} | {}))
+      assert limits[-1] > 0.
+      d, _, _ = self.at(dh, d, .3, 13., **({'side': None} | how))
+      _, _, limits = self.at(dh, d, .5, 13., side=None)
+      assert limits[-1] == 0., how  # and it stays off for this turn
+
+  def test_only_with_route_turns_and_openpilot_on_the_speed(self):
+    _, _, limits = self.at(helper(), 60., .5, 17.9, side=None)
+    assert not any(limits)
+    dh = helper(route_turns=True)
+    nav = NavInputs(instruction=RIGHT_ROUTE.instruction, long_active=False)
+    run(dh, .5, None, v=17.9, nav=nav)
+    assert dh.turn_speed_limit[0] == 0.
+
+
 class TestSignalCue(OpenpilotTestCase):
   @staticmethod
   def drive(mph, side='right', signal_at=0., route_turns=True, active=True):

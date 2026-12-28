@@ -199,6 +199,11 @@ NAV_AGREE_DISTANCE = 8.0  # m navd's distance may be beyond the dead reckoned on
 # A car standing still cannot change its distance to the maneuver, so navd's changes then are only GPS noise
 NAV_STANDSTILL_SPEED = 0.1  # m/s
 
+# With no blinker yet the car already eases down to this for the turn on the route. On 164 of our drives the blinker came only 20 to 80 m
+# before the corner (measured for route_turn.py), too late from 40 mph; from 22 mph 40 m is enough.
+NAV_APPROACH_SPEED = 9.8  # m/s (22 mph)
+NAV_APPROACH_MARGIN = 28.  # m before the maneuver point
+NAV_APPROACH_LAG = 0.5  # m/s below the car's speed at most
 # "Signal Right": when the driver should signal for the route's turn. A signal then leaves time to react to it and still slows the car
 # gently: about 12 s before the turn at 40 mph, 9 at 25 mph.
 CUE_REACTION_TIME = 4.5  # s; a driver takes 1 to 3
@@ -535,6 +540,13 @@ def route_turn_speed(maneuver: tuple[str, str] | None, right_hand_traffic: bool)
 def turn_speed_limit(distance: float, turn_speed: float = NAV_TURN_SPEED) -> float:
   """The highest speed this far before a turn from which the car slows to turn speed at the profile's deceleration."""
   return math.sqrt(turn_speed ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_TURN_MARGIN, 0.))
+
+
+def approach_speed_limit(distance: float, v_ego: float) -> float:
+  """The highest speed this far before a route turn nobody signaled for yet, never far below the car's: it brakes no harder for it than
+  gently, also when a new route puts the turn close ahead."""
+  limit = math.sqrt(NAV_APPROACH_SPEED ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_APPROACH_MARGIN, 0.))
+  return max(limit, v_ego - NAV_APPROACH_LAG)
 
 
 def cue_distance(v_ego: float, turn_speed: float) -> float:
@@ -1075,7 +1087,7 @@ class NavDesireController:
 
     self._watch_too_late(carstate, nav, lateral_active, v_ego, pending, turn)
     self._update_signal_cue(nav, lateral_active, v_ego, pending, turn, side)
-    self._update_speed_limit(carstate, pending, turn)
+    self._update_speed_limit(carstate, nav, lateral_active, v_ego, pending, turn)
     self._log_turns(carstate, nav, lateral_active, v_ego, pending)
 
     if (self.exit_enabled and self.turning is None and nav.instruction is not None and self.tracker.maneuver is not None and lateral_active
@@ -1426,7 +1438,7 @@ class NavDesireController:
     nearest, farthest, _ = self.pins.get(self.maneuver_id, (math.inf, -math.inf, 0.))
     self.pins[self.maneuver_id] = (min(nearest, point), max(farthest, point), self.turn_speed)
 
-  def _update_speed_limit(self, carstate, pending: bool, turn: bool | None) -> None:
+  def _update_speed_limit(self, carstate, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool, turn: bool | None) -> None:
     # the route turn's slowdown: a started turn's until the car passes it, whatever the route gap, else every turn's with
     # automatic turns on, or the one the driver signals for, while nothing called it off. A lane change with the turn's
     # blinker goes toward the turn, and the other blinker calls it off, so it keeps going through a lane change: with
@@ -1448,6 +1460,9 @@ class NavDesireController:
     limits = [(turn_speed_limit(nearest - self.odometer, speed), speed) for nearest, _, speed in self.pins.values()]
     if self.slowing:
       limits.append((turn_speed_limit(self.tracker.distance, self.turn_speed), self.turn_speed))
+    if (pending and not self.slowing and self.turn_enabled and not self.auto_enabled and side is None and not self.called_off
+        and lateral_active and nav.long_active and nav.instruction is not None):
+      limits.append((approach_speed_limit(self.tracker.distance, v_ego), NAV_APPROACH_SPEED))
     limit, turn_speed = min(limits, default=(math.inf, 0.))
     self.speed_limit, self.limit_turn_speed = (limit, turn_speed) if math.isfinite(limit) else (0., 0.)
 

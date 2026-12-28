@@ -12,11 +12,13 @@ With a route set, the car slows for the next turn and makes it, after you confir
 ## Use it
 
 - The comma says **Signal Left** or **Signal Right** when it is time: about 320 ft before the turn at 25 mph, 690 at 40. Signal within 3 seconds, from the lane you will turn from, and keep the blinker on. With no signal the car goes straight.
+- The car already eases off to about 22 mph before the turn, also with no signal yet. In simulation a signal 130 ft before a tight corner is then enough, from 30, 40 and 50 mph. The gas or the other blinker calls it off for that turn.
+- **Turns on the route**, a simpler version of the same thing that is on by default, is off while Route turns is on. The two never run together.
 - PitStop > Navigate says what is in the way when route turns can't work. The route is only made once the car is on.
 - Signaling by yourself, do it about 8 seconds before the turn. On roads faster than about 45 mph, signal about 15 seconds before.
 - **Slowing for Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
 - Before **Turning** shows, blinker off calls it off. After that, steer or brake.
-- Signal late and it brakes harder, up to 2.5 m/s². In simulation 6 seconds is enough from 40 mph and 7 from 50. Later than that it goes straight without braking for it and says **Too Late for This Turn**.
+- Signal late and it brakes harder, up to 2.5 m/s². Too late for that, it goes straight without braking for the turn and says **Too Late for This Turn**.
 
 | Turn | Speed |
 |---|---|
@@ -34,7 +36,7 @@ The speeds come from openpilot's cornering limit (3 m/s2): the tightest path is 
 
 ## First drives
 
-1. Get 0.1.18 working and driven first, as [Tesla versions](TESLA_VERSIONS.md) says, so a problem can be told apart from route turns.
+1. Get 0.1.19 working and driven first, as [Tesla versions](TESLA_VERSIONS.md) says, so a problem can be told apart from route turns.
 2. A quiet neighborhood by day, no traffic, one block at a time. Hands on the wheel, foot over the brake.
 3. Easy right turns first, then left turns with nobody coming.
 4. Save the drives: each turn command is in the log as `nav_turn_pulse`.

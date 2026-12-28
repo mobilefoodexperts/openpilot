@@ -82,15 +82,18 @@ LEFT_ONLY = guidance((('left',), 'left'), (('straight', 'right'), None))
 
 NAV_TURN_10_MPH = 4.5
 NAV_TURN_SIDE_SPEEDS = nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED
+NAV_APPROACH_SPEED = nav_desire_module.NAV_APPROACH_SPEED
 
 
 def setUpModule():
   # these tests were written for one turn speed of 10 mph; test_nav_turn_side_speeds covers the speeds by side
   nav_desire_module.NAV_TURN_NEAR_SPEED = nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_10_MPH
+  nav_desire_module.NAV_APPROACH_SPEED = float("inf")  # no easing off before the signal here: test_blinker_turns.py has it
 
 
 def tearDownModule():
   nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_SIDE_SPEEDS
+  nav_desire_module.NAV_APPROACH_SPEED = NAV_APPROACH_SPEED
 
 
 class Road:
@@ -1321,7 +1324,7 @@ class TestTurnLaneWiring(OpenpilotTestCase):
 
   def test_alert(self):
     event = EventNameSP.navTurnLane
-    assert event == 33 and list(EVENTS_SP[event]) == [ET.WARNING]
+    assert event == 37 and list(EVENTS_SP[event]) == [ET.WARNING]
     alert = EVENTS_SP[event][ET.WARNING]
     assert (alert.alert_text_1, alert.alert_text_2, alert.alert_status, alert.alert_size, alert.priority, alert.visual_alert, alert.duration) == \
            ("Moving to Turn Lane", "Steer to stay in your lane", AlertStatus.userPrompt, AlertSize.mid, Priority.LOW, VisualAlert.none, int(0.1 / DT_CTRL))

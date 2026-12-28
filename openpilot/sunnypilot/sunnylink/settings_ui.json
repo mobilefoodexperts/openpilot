@@ -26,6 +26,12 @@
               "widget": "toggle",
               "title": "Wider Turns (Alpha)",
               "description": "Takes tight turns a few inches wider, because the back wheels cut inside."
+            },
+            {
+              "key": "RouteTurns",
+              "widget": "toggle",
+              "title": "Turns on the Route (Alpha)",
+              "description": "With a route set, the car slows down before a turn, and the blinker there makes the turn instead of changing lanes."
             }
           ]
         },

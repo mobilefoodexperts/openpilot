@@ -35,6 +35,9 @@ class DrivingLayoutMici(NavScroller):
                                                    "Off while Blendful is on.")
     wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
                                  description="Takes tight turns a few inches wider, because the back wheels cut inside.")
+    route_turns = BigParamControl("turns on the route (alpha)", "RouteTurns",
+                                  description="With a route set, the car slows down before a turn, " +
+                                              "and the blinker there makes the turn instead of changing lanes.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
@@ -54,7 +57,7 @@ class DrivingLayoutMici(NavScroller):
                                                        "Not driven on a Tesla yet.")
     self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
                                         description="Makes the turns on your route when you confirm each one with the blinker: signal about 8 seconds " +
-                                                    "before the turn and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Needs " +
+                                                    "before the turn and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Replaces turns on the route. Needs " +
                                                     "navigation and alpha longitudinal. It can't see cross traffic or people: check that it's clear, " +
                                                     "hands on the wheel, foot over the brake. Blinker off calls it off until Turning shows. " +
                                                     "After that, steer or brake.")
@@ -68,6 +71,7 @@ class DrivingLayoutMici(NavScroller):
       eyes,
       self._lane_guard,
       wide_turns,
+      route_turns,
       self._set_speed_assist,
       self._follow_buffer,
       self._blinker_turns,
@@ -83,6 +87,7 @@ class DrivingLayoutMici(NavScroller):
       ("AlwaysShowSetSpeed", always_set_speed),
       ("LaneGuardEnabled", self._lane_guard),
       ("WideTurns", wide_turns),
+      ("RouteTurns", route_turns),
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
