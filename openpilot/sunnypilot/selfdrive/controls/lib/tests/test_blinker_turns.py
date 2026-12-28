@@ -124,7 +124,8 @@ class TestOneTurn(OpenpilotTestCase):
 
   def test_waiting_at_a_light_keeps_telling_the_model(self):
     out = run(helper(), 30., 'right', v=0.)
-    assert 8 <= sum(a == Desire.none and b == Desire.turnRight for a, b in itertools.pairwise(out)) <= 11
+    # every 5 s, and never more often: told every second before the corner, the model steered too much in it (Dec 28, 2026)
+    assert 5 <= sum(a == Desire.none and b == Desire.turnRight for a, b in itertools.pairwise(out)) <= 7
 
   def test_no_new_command_once_the_car_turns(self):
     dh = helper()
