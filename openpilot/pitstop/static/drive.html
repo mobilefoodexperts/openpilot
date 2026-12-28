@@ -69,7 +69,7 @@
   <div><span class="small">DRIVER ATTENTION</span><b></b><canvas></canvas><span class="small"></span></div>
 </div>
 <div id="clips" hidden></div>
-<div id="bar"><span id="state">Connecting</span><button id="rec">Record</button><button id="gal">Clips</button><button id="more">Details</button><button id="cam">Wide</button><a href="/" onclick="localStorage.setItem('pitstop_last_page', 'navigate')">Map</a><a href="/">PitStop</a></div>
+<div id="bar"><span id="state">Connecting</span><button id="rec">Record</button><button id="gal">Clips</button><button id="more">Details</button><button id="cam">Wide</button><a href="/" onclick="localStorage.setItem('pitstop_last_page', 'navigate')">Map</a><a href="/features">Features</a><a href="/">PitStop</a></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -132,7 +132,7 @@ function show() {
   details();
   if (Date.now() < noteUntil) return;
   $('state').textContent = !d.live ? 'The car is off' : d.rest ? 'Picture paused so the comma can keep up' :
-    (d.on ? 'Driving' : d.steering ? 'Steering only' : 'Not engaged') + (d.brake ? ', brake pressed' : d.gas ? ', gas pressed' : '');
+    (d.on ? 'Driving' : d.steering ? 'Steering only' : d.blocked ? "Can't start: " + d.blocked : 'Ready') + (d.brake ? ', brake pressed' : d.gas ? ', gas pressed' : '');
 }
 
 // Details: the last 30 s of each value

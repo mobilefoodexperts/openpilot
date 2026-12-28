@@ -150,6 +150,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
 
     # Drive view, the full-screen page for the car's browser
     app.router.add_get("/drive", self.handle_drive_page)
+    app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
 
     # Params

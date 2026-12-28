@@ -38,6 +38,25 @@ V_CRUISE_UNSET = 255
 OVERLOAD_EVENTS = {"commIssue", "commIssueAvgFreq", "selfdrivedLagging", "locationdTemporaryError", "modeldLagging", "cameraFrameRate"}
 REST_S = 30.
 
+# why it won't start, in plain words; the first match is shown, so what the driver can fix comes first
+BLOCKED = {
+  "seatbeltNotLatched": "Seat belt is off", "doorOpen": "A door is open", "parkBrake": "The parking brake is on", "brakeHold": "Brake hold is on",
+  "wrongGear": "Not in Drive", "reverseGear": "In Reverse", "pedalPressed": "A pedal is pressed", "steerDisengage": "The wheel is being turned",
+  "driverDistracted3": "Eyes on the road",
+  "tooDistracted": "Locked after too many attention warnings: restart the car", "driverUnresponsive3": "Hands on the wheel",
+  "wrongCarMode": "Cruise is not ready in the car", "wrongCruiseMode": "Cruise is not in the right mode", "cruiseDisabled": "Cruise is off",
+  "belowEngageSpeed": "Too slow to start", "speedTooLow": "Too slow", "speedTooHigh": "Too fast", "espDisabled": "Traction control is off",
+  "resumeRequired": "Press the gas or resume to go", "manualRestart": "Press the gas or resume to go", "accFaulted": "The car's cruise reports a fault",
+  "steerTempUnavailable": "Steering is not available right now", "steerTempUnavailableSilent": "Steering is not available right now",
+  "steerUnavailable": "Steering fault: restart the car", "calibrationIncomplete": "Still learning the camera position: keep driving",
+  "calibrationRecalibrating": "Learning the camera position again: keep driving", "calibrationInvalid": "The comma is mounted at a wrong angle",
+  "overheat": "The comma is too hot", "outOfSpace": "The comma is out of space", "lowMemory": "The comma is low on memory: restart it",
+  "selfdriveInitializing": "Still starting up", "bigModelLoading": "Still loading the driving model",
+  "carNotReady": "The car is still starting up",
+  "radarFault": "Radar fault", "radarTempUnavailable": "Radar is not available right now", "canError": "Bad data from the car",
+  "canBusMissing": "No data from the car",
+}
+
 VIEW_FROM_DEVICE = np.array([[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]])
 
 
@@ -110,6 +129,14 @@ def details(sm) -> dict[str, Any]:
   }
 
 
+def blocked(sm) -> str | None:
+  """The reason it can't be turned on right now, None when nothing is in the way or it is already on."""
+  if not sm.alive["onroadEvents"] or sm["selfdriveState"].enabled or sm["carControl"].latActive:
+    return None
+  names = [str(e.name) for e in sm["onroadEvents"] if e.noEntry]
+  return next((text for name, text in BLOCKED.items() if name in names), f"The comma is not ready ({names[0]})" if names else None)
+
+
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
@@ -126,6 +153,7 @@ def readouts(sm) -> dict[str, Any]:
     "bsm": [bool(cs.leftBlindspot), bool(cs.rightBlindspot)],
     "gas": bool(cs.gasPressed), "brake": bool(cs.brakePressed),
     "on": bool(ss.enabled), "state": str(ss.state), "steering": bool(sm["carControl"].latActive),
+    "blocked": blocked(sm),
     "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 else None,
     "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present else None,
     "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
@@ -200,6 +228,9 @@ class DriveViewMixin(PitStopBase):
 
   async def handle_drive_page(self, request):
     return web.FileResponse(os.path.join(STATIC_DIR, "drive.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_features_page(self, request):
+    return web.FileResponse(os.path.join(STATIC_DIR, "features.html"), headers={"Cache-Control": "no-cache"})
 
   async def handle_drive_ws(self, request):
     """Sends the readouts (text) then the picture (binary, may be empty), and waits for {"ok": 1} or {"cam": "road"|"wide"}."""

@@ -36,6 +36,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                 "properties": {
                   "enabled": {"type": "boolean"},
                   "is_offroad": {"type": "boolean"},
+                  "tesla_version": {"type": "string", "description": "this fork's own version"},
                   "is_metric": {"type": "boolean"},
                   "version": {"type": "integer"},
                 },
