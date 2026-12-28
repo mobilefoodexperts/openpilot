@@ -718,7 +718,7 @@ function nvRenderSettings() {
       <h3 class="nv-h">Routing</h3>
       <label class="nv-field">Routes come from
         <select id="nv-routing-choice" onchange="nvSetRouting(this.value)">
-          <option value="auto">Automatic (Mapbox with a token, else comma, else OpenStreetMap)</option>
+          <option value="auto">Automatic (online, or the maps on the comma without internet)</option>
           <option value="mapbox">Mapbox (needs a token, live traffic)</option>
           <option value="comma">comma (needs comma prime)</option>
           <option value="osm">OpenStreetMap (free, no traffic)</option>

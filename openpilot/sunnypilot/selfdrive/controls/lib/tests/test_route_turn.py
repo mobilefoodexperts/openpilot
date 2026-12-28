@@ -68,7 +68,7 @@ class TestRouteTurn(OpenpilotTestCase):
     assert not one_step(100, kind="off ramp").active
     assert not one_step(100, kind="fork").active
     assert not one_step(300).active  # too far: a lane change
-    assert one_step(190, v=25.).active  # sooner at speed
+    assert not one_step(190, v=25.).active
 
   def test_eases_down_before_the_blinker(self):
     for kwargs in ({}, {"modifier": "right"}):
@@ -94,7 +94,7 @@ class TestRouteTurn(OpenpilotTestCase):
     turn.step(True, False, 12., .05, nav(900.))
     assert not turn.active
     turn = one_step(100, v=0.)
-    turn.step(True, False, 0., 5.)
+    turn.step(True, False, 0., 15.)
     assert not turn.active
     # in the crossing it finishes
     turn = one_step(5)
@@ -117,77 +117,133 @@ class TestRouteTurn(OpenpilotTestCase):
 
 
 def road(lanes, left=(), right=()):
-  return SimpleNamespace(lanes=lanes, left=list(left), right=list(right))
+  """lanes our way on a two way road, 0 unknown."""
+  return SimpleNamespace(lanes=lanes, left=list(left), right=list(right), noLaneLeft=lanes <= 1, noLaneRight=lanes == 1)
 
 
-def signal(lanes, v=12., left=(), right=(), side="left", nav_msg=None, gas=False):
-  """No blinker, then one, with the map known."""
-  turn = RouteTurn()
-  turn.set_road(road(lanes, left, right), True, 0.)
-  turn.step(False, False, v, 0., nav_msg)
-  turn.step(side == "left", side == "right", v, .05, gas=gas)
-  return turn
+class Car:
+  """Steps a RouteTurn at 20 Hz with the map shifting under the car."""
+  def __init__(self, lanes=2, left=(), right=(), v=12., route=None):
+    self.turn, self.t, self.v, self.driven = RouteTurn(), 0., v, 0.
+    self.lanes, self.left, self.right, self.map_on, self.route = lanes, left, right, True, route
+    self.run(1.5)
+
+  def run(self, seconds, left=False, right=False, gas=False, v=None):
+    self.v = self.v if v is None else v
+    for _ in range(round(seconds / DT_MDL)):
+      self.t += DT_MDL
+      self.driven += self.v * DT_MDL
+      if self.map_on:
+        self.turn.set_road(road(self.lanes, [d - self.driven for d in self.left if d > self.driven],
+                                [d - self.driven for d in self.right if d > self.driven]), self.t)
+      message = nav(self.route[0] - self.driven, *self.route[1:]) if self.route else None
+      self.turn.step(left, right, self.v, self.t, message, True, gas)
+    return self.turn
 
 
 class TestMap(OpenpilotTestCase):
+  # the first 18 m are driven before the blinker
   def test_street_close_is_a_turn(self):
     for lanes in (0, 1, 2):
-      assert signal(lanes, left=[60.]).direction == TurnDirection.turnLeft
-      assert signal(lanes, right=[60.], side="right").direction == TurnDirection.turnRight
-      assert not signal(lanes, right=[60.]).active  # the other side
-      assert not signal(lanes, left=[200.]).active
-      assert not signal(lanes).active
+      for side in ("left", "right"):
+        turn = Car(lanes, **{side: [80.]}).run(.1, **{side: True})
+        assert turn.hold and turn.active, (lanes, side)
+    assert not Car(2, right=[80.]).run(.1, left=True).hold  # the other side
+    assert not Car(2, left=[250.]).run(.1, left=True).hold
+    assert not Car(2, left=[140.]).run(.1, left=True).hold
+    assert not Car(2, left=[80.], v=17.).run(.1, left=True).hold  # 38 mph
+    assert not Car(2, left=[80.]).run(.1, left=True, gas=True).hold
+    assert not Car(2, left=[80.], route=(900., "turn", "right")).run(.1, left=True).hold  # the route goes on
 
-  def test_street_too_close_to_be_the_one(self):
-    assert not signal(2, v=14., left=[8.]).active
-    assert abs(signal(2, v=14., left=[8., 90.]).distance - 90.) < 1.
+  def test_late_blinker_holds_without_braking_hard(self):
+    turn = Car(2, left=[34.], v=13.).run(.1, left=True)
+    assert turn.hold and not turn.active
 
-  def test_more_lanes_decides_as_the_blinker_comes_on(self):
-    turn = signal(2, left=[150.])
-    for i in range(100):
-      turn.step(True, False, 12., .1 + i * DT_MDL)
-      turn.set_road(road(2, [150. - 12. * i * DT_MDL]), True, .1 + i * DT_MDL)
-    assert not turn.active  # the lane change is on its way
-    assert not signal(2, v=17., left=[60.]).active  # 38 mph
-    assert not signal(2, left=[60.], gas=True).active
-    assert not signal(2, left=[115.]).active
-    assert signal(1, left=[115.]).active
-    assert not signal(2, left=[60.], nav_msg=nav(900., modifier="right")).active  # the route goes on
+  def test_no_lane_on_that_side(self):
+    for v in (12., 25.):
+      assert Car(1, v=v).run(.1, left=True).hold
+      assert Car(1, v=v).run(.1, right=True).hold
+      assert Car(0, v=v).run(.1, left=True).hold
+      assert not Car(0, v=v).run(.1, right=True).hold
+      assert not Car(2, v=v).run(.1, left=True).hold
 
-  def test_one_lane_has_no_lane_to_change_to(self):
-    assert signal(1).no_lane
-    assert signal(1, v=25.).no_lane
-    assert not signal(2).no_lane
-    assert not signal(0).no_lane
-    turn = signal(1, left=[160.])
-    assert not turn.active
-    for i in range(60):
-      turn.step(True, False, 12., .1 + i * DT_MDL)
-      turn.set_road(road(1, [160. - 12. * i * DT_MDL]), True, .1 + i * DT_MDL)
-    assert turn.active
+  def test_hold_lasts_as_long_as_the_blinker(self):
+    car = Car(1)
+    car.run(.5, left=True)
+    car.map_on = False
+    assert car.run(10., left=True).hold
+    car.map_on, car.lanes = True, 2
+    assert car.run(5., left=True).hold
+    assert not car.run(.1).hold
 
-  def test_gas_and_passing_the_street_end_it(self):
-    turn = signal(2, left=[60., 100.])
-    turn.step(True, False, 12., .1, gas=True)
-    turn.step(True, False, 12., .15)
-    assert not turn.active
-    turn = signal(2, v=6., left=[20., 70.])
-    for i in range(200):
-      t = .1 + i * DT_MDL
-      turn.set_road(road(2, [d - 6. * t for d in (20., 70.) if d > 6. * t]), True, t)
-      turn.step(True, False, 6., t)
-    assert not turn.active
+  def test_one_wrong_match_on_a_highway(self):
+    car = Car(2, v=29.)
+    car.lanes, car.left = 1, [car.driven + 200.]
+    car.run(.2)
+    assert not car.run(.2, left=True).active
+    car.lanes, car.left = 2, ()
+    turn = car.run(1., left=True)
+    assert not turn.active and turn.speed(29.) == math.inf
+
+  def test_street_that_goes_away(self):
+    car = Car(1, left=[100.])
+    assert car.run(.5, left=True).active
+    car.left = ()
+    assert not car.run(1.5, left=True).active
+
+  def test_gas(self):
+    # before the corner it ends the slowing, and only that
+    car = Car(1, left=[100.])
+    car.run(.2, left=True)
+    turn = car.run(.2, left=True, gas=True)
+    assert turn.hold and not turn.active
+    assert not car.run(1., left=True).active
+    # overtaking on a two lane road: no braking when the foot lifts
+    car = Car(1, left=[300.], v=18.)
+    car.run(2., left=True, gas=True)
+    assert not car.run(3., left=True).active
+    # a tap in the corner keeps the slow speed
+    car = Car(1, left=[60.])
+    car.run(2.5, left=True, v=6.)
+    car.run(.3, left=True, gas=True)
+    assert car.run(.5, left=True).active
+
+  def test_slow_until_through_and_not_the_next_street(self):
+    car = Car(2, left=[60., 120.], v=6.)
+    assert car.run(7., left=True).active  # just past the middle
+    assert car.run(.2).active  # the blinker goes off while the car still turns
+    assert not car.run(6.).active
+    car = Car(2, left=[60., 120.], v=6.)
+    car.run(13., left=True)
+    assert not car.run(.5, left=True).active
 
   def test_no_slowing_before_the_blinker(self):
-    turn = RouteTurn()
-    turn.set_road(road(1, [60.], [60.]), True, 0.)
-    turn.step(False, False, 12., 0.)
-    assert turn.speed(12.) == math.inf
+    assert Car(1, left=[80.], right=[80.]).turn.speed(12.) == math.inf
 
-  def test_old_map_position_does_not_count(self):
-    turn = signal(1)
-    turn.step(False, False, 12., 5.)
-    assert not turn.no_lane
+
+class TestRoute(OpenpilotTestCase):
+  def test_uturn_only_holds(self):
+    turn = Car(2, route=(100., "continue", "uturn")).run(.1, left=True)
+    assert turn.hold and not turn.active
+
+  def test_navd_silent_or_repeating_itself(self):
+    car = Car(2, route=(120., "turn", "left"))
+    car.run(.5, left=True)
+    car.route = None
+    turn = car.run(3., left=True)
+    assert turn.active and abs(turn.distance - (120. - car.driven)) < 1.
+    for _ in range(40):
+      car.t += DT_MDL
+      car.driven += car.v * DT_MDL
+      turn.step(True, False, car.v, car.t, nav(turn.nav_last))
+    assert abs(turn.distance - (120. - car.driven)) < 1.
+
+  def test_through_the_corner_by_hand_without_a_blinker(self):
+    car = Car(2, route=(60., "turn", "left"), v=8.)
+    car.run((60. - car.driven) / 8.)
+    car.route = (500., "turn", "right")
+    assert car.run(1.).speed(8.) < 10.
+    assert car.run(3.).speed(8.) > 15.
 
 
 class TestDrive(OpenpilotTestCase):
@@ -265,24 +321,30 @@ class TestDrive(OpenpilotTestCase):
 class TestWithTheOtherRouteTurns(OpenpilotTestCase):
   """NavTurnDesire (nav_desire.py) makes the turns on the route its own way: this one leaves them alone, and keeps the map's."""
   @staticmethod
-  def signal(distance, nav, elsewhere, lanes=2):
+  def signal(route, elsewhere, one_lane=False, v=9.):
+    """A left blinker 2 s after the start, 60 m before a street, for half a second."""
     turn = RouteTurn()
     turn.route_elsewhere = elsewhere
-    streets = SimpleNamespace(lanes=lanes, left=[distance], right=[])
-    for i in range(20):
-      turn.set_road(streets, True, i * .05)
-      turn.step(i > 5, False, 9., i * .05, nav)
+    d = 60. + 2.5 * v
+    for i in range(50):
+      t, d = i * .05, d - v * .05
+      turn.set_road(SimpleNamespace(noLaneLeft=one_lane, noLaneRight=False, left=[d], right=[]), t)
+      turn.step(t >= 2., False, v, t, nav(d) if route else None)
     return turn
 
   def test_never_both_on_a_route(self):
-    for lanes in (1, 2):
-      assert self.signal(60., nav(60.), False, lanes).active
-      turn = self.signal(60., nav(60.), True, lanes)
-      assert not turn.active and turn.speed(9.) == math.inf and turn.no_lane is (lanes == 1)
+    turn = self.signal(True, False)
+    assert turn.active and turn.hold and turn.speed(9.) < 20.
+    turn = self.signal(True, True)
+    assert not turn.active and not turn.hold and turn.speed(9.) == math.inf and not turn.in_window
+
+  def test_still_no_lane_change_into_oncoming_traffic(self):
+    turn = self.signal(True, True, one_lane=True)
+    assert turn.hold and not turn.active and turn.speed(9.) == math.inf
 
   def test_the_map_still_counts_without_a_route(self):
-    turn = self.signal(60., None, True)
-    assert turn.active and turn.from_map
+    turn = self.signal(False, True)
+    assert turn.active and turn.from_map and turn.hold
 
   def test_setting(self):
     params = Params()

@@ -15,6 +15,7 @@ from .mapd_tiles import LINKS, Road, TileStore, bearing, meters
 
 LOOK_AHEAD = 200.  # m
 SNAP_M = 20.  # the car must be this close to a road
+STAY_M = 10.
 SNAP_HEADING = 35.  # deg, and drive along it
 STRAIGHT = 40.  # deg, a smaller bend is the same road going on
 TURN_MAX = 140.  # deg, more is a turn back
@@ -30,6 +31,8 @@ SMALL_ROADS = (11, 12, 13)  # unclassified, residential, living street: one lane
 class RoadAhead:
   name: str = ""
   lanes: int = 0  # the car's way, 0 unknown
+  no_lane_left: bool = False  # nothing on that side going our way: oncoming traffic, or the edge of the road
+  no_lane_right: bool = False
   left: list[float] = field(default_factory=list)  # m to the next streets on that side, nearest first
   right: list[float] = field(default_factory=list)
 
@@ -41,7 +44,8 @@ def angle(a: float, b: float) -> float:
 
 def lanes_our_way(road: Road) -> int:
   if road.oneway:
-    return road.lanes
+    # one lane is an on-ramp about to merge, or a street with nobody coming: not a reason to hold a lane change back
+    return road.lanes if road.lanes > 1 else 0
   if road.lanes:
     return max(road.lanes // 2, 1)  # an odd one is the turn lane in the middle
   return 1 if road.cls in SMALL_ROADS else 0
@@ -55,6 +59,7 @@ class RoadAheadFinder:
   def __init__(self, tiles: TileStore):
     self.tiles = tiles
     self.center = None
+    self.on: Road | None = None
     self.roads: list[Road] = []
     self.nodes: dict[tuple, list] = {}
 
@@ -92,6 +97,12 @@ class RoadAheadFinder:
         on = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
         dist = meters(here, on)
         cost = dist + abs(off) / 5.
+        # past its end the car is on another road, whatever is still close
+        past = (f >= 1. and i == len(r.points) - 1) if way > 0 else (f <= 0. and i == 1)
+        if past:
+          cost += STAY_M
+        elif self.on is not None and (r is self.on or (r.label and r.label == self.on.label)):
+          cost -= STAY_M  # not over to a road beside it and back
         if dist < SNAP_M and cost < best_cost:
           ahead = i if way > 0 else i - 1
           best, best_cost = (r, ahead, way, meters(on, r.points[ahead])), cost
@@ -113,6 +124,7 @@ class RoadAheadFinder:
     here = (lat, lon)
     self._load(here)
     snap = self._snap(here, heading)
+    self.on = snap[0] if snap else None
     if snap is None:
       return None
     road, i, way, gone = snap
@@ -145,21 +157,24 @@ class RoadAheadFinder:
       came = bearing(r.points[k], r.points[k + w])
       road, i, way = r, k + w, w
       gone += step
-    return RoadAhead(name, lanes, left, right)
+    # left on a two way road of unknown width may be the oncoming side
+    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, left, right)
 
 
 def main():
   rk = Ratekeeper(5.0, print_delay_threshold=None)
   sm = messaging.SubMaster(["gpsLocation", "gpsLocationExternal"])
   pm = messaging.PubMaster(["roadAheadSP"])
-  finder = RoadAheadFinder(TileStore(cache_tiles=2))
+  finder = RoadAheadFinder(TileStore(cache_tiles=4))
   retry_at = 0.
   while True:
     sm.update(0)
     msg = messaging.new_message("roadAheadSP", valid=False)
-    gps = next((sm[s] for s in ("gpsLocationExternal", "gpsLocation") if sm.alive[s] and sm.valid[s] and sm[s].hasFix), None)
-    # the direction is noise when the car stands or the position is poor
-    if gps is not None and gps.speed > 2. and gps.horizontalAccuracy < 10. and time.monotonic() > retry_at:
+    # only a new fix: an old one sent again would hold the distances still while the car drives on
+    source = next((s for s in ("gpsLocationExternal", "gpsLocation") if sm.updated[s] and sm.valid[s] and sm[s].hasFix), None)
+    gps = sm[source] if source else None
+    # the direction is noise when the car stands or the position is poor. A receiver that doesn't say how good it is counts as poor
+    if gps is not None and gps.speed > 2. and 0. < gps.horizontalAccuracy < 10. and time.monotonic() > retry_at:
       try:
         road = finder.look(gps.latitude, gps.longitude, gps.bearingDeg)
       except Exception:  # a damaged map square
@@ -168,6 +183,8 @@ def main():
       if road is not None:
         msg.valid = True
         msg.roadAheadSP.lanes = min(road.lanes, 255)
+        msg.roadAheadSP.noLaneLeft = road.no_lane_left
+        msg.roadAheadSP.noLaneRight = road.no_lane_right
         msg.roadAheadSP.left = road.left[:3]
         msg.roadAheadSP.right = road.right[:3]
     pm.send("roadAheadSP", msg)

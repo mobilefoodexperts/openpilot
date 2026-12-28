@@ -167,7 +167,7 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # the last three only show the road on another screen while driving (RiView)
-    self.ignored_processes = {'mapd', 'pitstop', 'webrtcd', 'stream_encoderd', 'opview_web'}
+    self.ignored_processes = {'mapd', 'roadaheadd', 'pitstop', 'webrtcd', 'stream_encoderd', 'opview_web'}
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote

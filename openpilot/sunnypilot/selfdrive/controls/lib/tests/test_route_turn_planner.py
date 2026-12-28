@@ -1,7 +1,7 @@
 import math
 from types import SimpleNamespace
 
-from openpilot.cereal import custom
+from openpilot.cereal import custom, log
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import TurnDirection
@@ -10,7 +10,7 @@ EventNameSP = custom.OnroadEventSP.EventName
 
 
 class TestRouteTurnPlanner(OpenpilotTestCase):
-  def run_targets(self, enabled=True, longitudinal=True, override=False, active=True, v_ego=12.):
+  def run_targets(self, enabled=True, longitudinal=True, override=False, active=True, v_ego=12., hold=True, changing=False):
     """update_targets with every other source out of the way."""
     idle = SimpleNamespace(update=lambda *a: None, output_v_target=99., output_a_target=0.)
     planner = SimpleNamespace(
@@ -19,18 +19,23 @@ class TestRouteTurnPlanner(OpenpilotTestCase):
       nav_turn=SimpleNamespace(update=lambda *a: None, v_target=99.),
       resolver=SimpleNamespace(update=lambda *a: None, speed_limit_valid=False, speed_limit_last_valid=False, speed_limit=0.,
                                speed_limit_final_last=0., distance=0.),
-      route_turn=SimpleNamespace(speed=lambda v: 7., decel_max=lambda: 2., active=active, in_window=True, turn_speed=6.7,
+      route_turn=SimpleNamespace(speed=lambda v: 7., decel_max=lambda: 2., active=active, hold=hold, in_window=True, turn_speed=6.7,
                                  direction=TurnDirection.turnLeft, nav_direction=TurnDirection.turnLeft))
     planner.events_sp.add = planner.events_sp.names.append
     sm = {"carState": SimpleNamespace(vCruiseCluster=50.),
-          "carControl": SimpleNamespace(enabled=enabled, cruiseControl=SimpleNamespace(override=override))}
+          "modelV2": SimpleNamespace(meta=SimpleNamespace(laneChangeState=getattr(log.LaneChangeState, "laneChangeStarting" if changing else "off"))),
+          "carControl": SimpleNamespace(enabled=enabled, latActive=True, cruiseControl=SimpleNamespace(override=override))}
     v_target, _ = LongitudinalPlannerSP.update_targets(planner, sm, v_ego, 0., 13.)
     assert math.isfinite(v_target)
     return v_target, planner.turn_a_min, planner.events_sp.names
 
   def test_slows_and_says_so(self):
     assert self.run_targets() == (7., -2., [EventNameSP.routeTurnLeft])
-    assert self.run_targets(active=False)[2] == [EventNameSP.routeTurnAheadLeft]
+    assert self.run_targets(active=False, hold=False)[2] == [EventNameSP.routeTurnAheadLeft]
+    assert EventNameSP.laneChangeHeld in self.run_targets(active=False)[2]
+
+  def test_never_while_changing_lanes(self):
+    assert self.run_targets(changing=True) == (13., 0., [])
 
   def test_no_braking_when_already_slow(self):
     assert self.run_targets(v_ego=6.) == (7., 0., [])

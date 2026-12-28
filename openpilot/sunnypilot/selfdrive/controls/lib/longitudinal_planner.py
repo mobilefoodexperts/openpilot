@@ -8,7 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 import math
 import time
 
-from openpilot.cereal import messaging, custom
+from openpilot.cereal import messaging, custom, log
 from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
@@ -16,6 +16,7 @@ from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.follow_buffer import FollowBuffer
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LANE_CHANGE_SPEED_MIN
 from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn, TurnDirection
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
@@ -26,6 +27,7 @@ from openpilot.sunnypilot.models.helpers import get_active_bundle
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 EventNameSP = custom.OnroadEventSP.EventName
+LaneChangeState = log.LaneChangeState
 
 
 class NoCurveSpeed:
@@ -102,7 +104,9 @@ class LongitudinalPlannerSP:
     self.output_v_target, self.output_a_target = targets[self.source]
 
     # slow down for the turn on the route that the blinker is on for
-    turn_speed = self.route_turn.speed(v_ego) if long_enabled and self.openpilot_longitudinal else math.inf
+    # modeld decides on lane changes by itself: never brake for a turn while the car changes lanes
+    changing = sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
+    turn_speed = self.route_turn.speed(v_ego) if long_enabled and self.openpilot_longitudinal and not changing else math.inf
     self.turn_a_min = 0.
     if turn_speed < self.output_v_target:
       self.output_v_target, self.output_a_target = turn_speed, a_ego
@@ -116,6 +120,8 @@ class LongitudinalPlannerSP:
       elif self.route_turn.in_window:
         left = self.route_turn.nav_direction == TurnDirection.turnLeft
         self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
+    if self.route_turn.hold and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
+      self.events_sp.add(EventNameSP.laneChangeHeld)
     return self.output_v_target, self.output_a_target
 
   def nav_turn_accel(self) -> float | None:

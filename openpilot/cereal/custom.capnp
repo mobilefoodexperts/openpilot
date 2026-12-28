@@ -369,15 +369,16 @@ struct OnroadEventSP @0xda96579883444c35 {
     routeTurnRight @31;
     routeTurnAheadLeft @32;
     routeTurnAheadRight @33;
-    navTurnSlowing @34;
-    navTurnAcross @35;
-    navTurnSignal @36;
-    navTurnLane @37;
-    navExit @38;
-    turnHeld @39;
-    blindSpotUnavailable @40;
-    navTurnTooLate @41;
-    navTurnCue @42;
+    laneChangeHeld @34;
+    navTurnSlowing @35;
+    navTurnAcross @36;
+    navTurnSignal @37;
+    navTurnLane @38;
+    navExit @39;
+    turnHeld @40;
+    blindSpotUnavailable @41;
+    navTurnTooLate @42;
+    navTurnCue @43;
   }
 }
 
@@ -568,6 +569,8 @@ struct RoadAheadSP @0xc2243c65e0340384 {
   lanes @0 :UInt8;  # going the car's way, 0 unknown
   left @1 :List(Float32);  # m to the next streets on that side, nearest first
   right @2 :List(Float32);
+  noLaneLeft @3 :Bool;  # nothing on that side going our way
+  noLaneRight @4 :Bool;
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {
