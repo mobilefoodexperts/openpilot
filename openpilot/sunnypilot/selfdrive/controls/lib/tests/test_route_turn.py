@@ -385,8 +385,8 @@ class TestDrive(OpenpilotTestCase):
     while distance > -20 and clock[0] < 60:
       source.distance, source.v = distance, v
       left = distance < blinker_at
-      CS = SimpleNamespace(vEgo=v, leftBlinker=left, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
-                           steeringPressed=False, steeringTorque=0, brakePressed=False)
+      CS = SimpleNamespace(vEgo=v, standstill=False, steeringAngleDeg=0., gasPressed=False, leftBlinker=left, rightBlinker=False,
+                           leftBlindspot=False, rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False)
       helper.update(CS, True, 1.0)
       desires.add(helper.desire)
       a = get_cruise_accel(min(mph * MPH, helper.route_turn.speed(v)), v, a, a, DT_MDL,
@@ -437,6 +437,76 @@ class TestDrive(OpenpilotTestCase):
       assert log.Desire.laneChangeLeft not in self.drive(29, blinker, lanes=1)[0]
     assert log.Desire.laneChangeLeft in self.drive(29, 200., lanes=2)[0]
 
+
+class TestWithTheOtherRouteTurns(OpenpilotTestCase):
+  """NavTurnDesire (nav_desire.py) makes the turns on the route its own way: this one leaves them alone, and keeps the map's."""
+  @staticmethod
+  def signal(route, elsewhere, one_lane=False, v=9., see=LEFT_LANE):
+    """A left blinker 2 s after the start, 60 m before a street, for half a second."""
+    turn = RouteTurn()
+    turn.sides.edge, turn.sides.line, turn.sides.outer = see
+    turn.route_elsewhere = elsewhere
+    d = 60. + 2.5 * v
+    for i in range(50):
+      t, d = i * .05, d - v * .05
+      turn.set_road(SimpleNamespace(lanes=1 if one_lane else 2, noLaneLeft=one_lane, noLaneRight=False, oneWay=False, left=[d], right=[]), t)
+      turn.step(t >= 2., False, v, t, nav(d) if route else None)
+    return turn
+
+  def test_never_both_on_a_route(self):
+    turn = self.signal(True, False)
+    assert turn.active and turn.hold and turn.speed(9.) < 20.
+    # in the left lane there is still no lane to change to. Where the camera can't tell, nav_desire.py holds the lane change for its turns
+    for see, hold in ((LEFT_LANE, True), ((None, 0., 0.), False)):
+      turn = self.signal(True, True, see=see)
+      assert not turn.active and turn.hold is hold and turn.speed(9.) == math.inf and not turn.in_window
+
+  def test_still_no_lane_change_into_oncoming_traffic(self):
+    turn = self.signal(True, True, one_lane=True)
+    assert turn.hold and not turn.active and turn.speed(9.) == math.inf
+
+  def test_a_route_that_comes_up_mid_turn_does_not_end_the_slowdown(self):
+    for appears_at in (60., 40., 22., 5.):
+      turn = RouteTurn()
+      turn.sides.edge, turn.sides.line, turn.sides.outer = LEFT_LANE
+      turn.route_elsewhere = True
+      d, v = 130., 9.
+      for i in range(400):
+        t, d = i * .05, d - v * .05
+        turn.set_road(SimpleNamespace(lanes=2, noLaneLeft=False, noLaneRight=False, oneWay=False, left=[d] if d > 0. else [], right=[]), t)
+        turn.step(t >= 4., False, v, t, nav(d + 300., modifier="right") if d < appears_at else None)
+        if t > 5. and d > -10.:  # through the corner, and a little past it
+          assert turn.active and turn.speed(v) < 13., (appears_at, d)
+        if d < -30.:
+          assert not turn.active and turn.speed(v) == math.inf
+          break
+      else:
+        raise AssertionError("never past the corner")
+
+  def test_no_lane_change_while_navd_is_silent(self):
+    for silent, hold in ((.5, False), (4., True), (11., True), (13., False)):
+      turn = RouteTurn()
+      turn.sides.edge, turn.sides.line, turn.sides.outer = LEFT_LANE
+      turn.route_elsewhere = True
+      v, d = 13., 60. + 13. * silent
+      for i in range(round(silent / .05)):
+        turn.step(False, False, v, i * .05, nav(d) if i == 0 else None)
+      turn.step(True, False, v, silent, None)
+      assert turn.hold is hold, silent
+      assert not turn.active and turn.speed(v) == math.inf  # nor does it slow for a turn it does not have
+
+  def test_the_map_still_counts_without_a_route(self):
+    turn = self.signal(False, True)
+    assert turn.active and turn.from_map and turn.hold
+
+  def test_setting(self):
+    params = Params()
+    for other in (False, True):
+      params.put_bool("NavTurnDesire", other, block=True)
+      turn = RouteTurn(FakeNav(50.))
+      turn.read_params()
+      assert turn.route_elsewhere is other
+
   def two_turns(self, gap, first, second, wait, lag, mph=30.):
     """Two turns `gap` m apart. The lever goes back 8 m past the first, the driver signals again `wait` s later."""
     params = Params()
@@ -460,7 +530,8 @@ class TestDrive(OpenpilotTestCase):
         off = t
       side = first if 120. < x and off is None else second if off is not None and t - off >= wait else None
       CS = SimpleNamespace(vEgo=v, leftBlinker=side == "left", rightBlinker=side == "right", leftBlindspot=False, rightBlindspot=False,
-                           steeringPressed=False, steeringTorque=0, brakePressed=False)
+                           steeringPressed=False, steeringTorque=0, brakePressed=False, gasPressed=False, standstill=False,
+                           steeringAngleDeg=0., cruiseState=SimpleNamespace(enabled=True, speed=mph * MPH))
       helper.update(CS, True, 1.0)
       a = get_cruise_accel(min(mph * MPH, helper.route_turn.speed(v)), v, a, a, DT_MDL,
                            a_min=-helper.route_turn.decel_max() if helper.route_turn.speed(v) < v else A_CRUISE_MIN)

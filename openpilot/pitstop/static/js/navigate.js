@@ -278,6 +278,17 @@ function nvRouteSource() {
   return base;
 }
 
+// whether the car can make this route's turns, and what is in the way
+function nvTurns() {
+  const t = NV.state.turns;
+  if (!t) return '';
+  if (!t.on) return '<div class="nv-muted nv-small">Route turns are off: the car follows its lane, you make the turns.</div>';
+  if (t.problems.length) {
+    return `<div class="nv-notice warn"><span><b>Route turns</b><br>${t.problems.map(escHtml).join('<br>')}</span></div>`;
+  }
+  return `<div class="nv-muted nv-small">Route turns are ready${NV.state.onroad ? '' : ' for when the car is on'}. Signal when the comma asks. You watch for traffic and people.</div>`;
+}
+
 function nvRenderTrip() {
   const s = NV.state;
   const el = document.getElementById('nv-trip');
@@ -308,7 +319,7 @@ function nvRenderTrip() {
         ${extra.join('')}
       </div>`;
   } else {
-    const why = !s.enabled ? 'Turn navigation on to get a route.' : !s.onroad ? 'The route is made once the car is on.' : 'Making the route…';
+    const why = !s.enabled ? 'Turn navigation on to get a route.' : !s.onroad ? 'Turn the car on: the route is made then, and shows here.' : 'Making the route…';
     body = `<div class="nv-hint">${why}</div>`;
   }
   const t = NV.tesla;
@@ -323,6 +334,7 @@ function nvRenderTrip() {
         <button class="nv-btn nv-btn-danger" onclick="navClearDestination()">End</button>
       </div>
       ${body}
+      ${nvTurns()}
       <div class="nv-trip-foot">
         <span class="nv-muted nv-small">${nvRouteSource()}</span>
         ${canSend ? `<button class="nv-btn nv-btn-sm" onclick="nvSendRef(${ref})">Send to car</button>` : ''}

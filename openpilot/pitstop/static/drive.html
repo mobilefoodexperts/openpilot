@@ -18,6 +18,9 @@
   #limit .small { color: #111; }
   #lead { bottom: 78px; right: 14px; padding: 8px 16px; }
   #nav { top: 124px; left: 14px; padding: 10px 16px; max-width: 44%; text-align: left; }
+  #nav .row { display: flex; align-items: center; gap: 14px; } #nav .arrow { font-size: 64px; line-height: .9; font-weight: 700; }
+  #nav .now { display: block; font-size: 24px; font-weight: 600; margin-top: 4px; }
+  #nav.signal { background: #a34700; } #nav.turning { background: #14663a; } #nav.late { background: #39424d; }
   #alert { left: 14px; right: 14px; bottom: 78px; padding: 16px; font-size: 26px; font-weight: 600; background: #20262e; }
   #alert.userPrompt { background: #a34700; }
   #alert.critical { background: #b3121d; }
@@ -71,7 +74,7 @@
 <div id="set" class="box" hidden><span class="small">SET</span><span class="num"></span></div>
 <div id="speed" class="box"><b>--</b><span class="small">mph</span></div>
 <div id="limit" class="box" hidden><span class="small">LIMIT</span><span class="num"></span></div>
-<div id="nav" class="box" hidden><span class="num"></span><span class="small"></span></div>
+<div id="nav" class="box" hidden><div class="row"><span class="arrow" aria-hidden="true"></span><div><span class="num"></span><span class="small"></span></div></div><span class="now" role="status"></span></div>
 <div id="bl" class="blink" style="left:24px" hidden>&#9664;</div>
 <div id="br" class="blink" style="right:24px" hidden>&#9654;</div>
 <div id="lead" class="box" hidden><span class="small">CAR AHEAD</span><span class="num"></span><span class="small"></span></div>
@@ -128,7 +131,21 @@ function paint() {
   }
 }
 
-const turnSign = m => !m ? '' : m === 'uturn' ? '\u21b6 ' : m.includes('left') ? (m.includes('slight') ? '\u2196 ' : '\u2190 ') : m.includes('right') ? (m.includes('slight') ? '\u2197 ' : '\u2192 ') : '\u2191 ';
+const ARROWS = { left: '\u2190', right: '\u2192', 'sharp left': '\u2199', 'sharp right': '\u2198', 'slight left': '\u2196', 'slight right': '\u2197', straight: '\u2191', uturn: '\u21b6' };
+const NOW = { signal: s => `Signal ${s} now`, slowing: () => 'Slowing for the turn', turning: s => `Turning ${s}`, late: () => 'Too late, going straight' };
+
+// the next turn on the route and what the car does about it; a turn without a route shows while the car makes it
+function turnGuide(d, far) {
+  const e = $('nav'), nav = d.nav && d.nav[1] !== null ? d.nav : null, turn = d.turn;
+  e.hidden = !d.live || !(nav || (turn && turn[0] === 'turning'));
+  if (e.hidden) return;
+  e.className = 'box ' + (turn ? turn[0] : '');
+  e.querySelector('.arrow').textContent = ARROWS[turn && turn[0] === 'turning' ? turn[1] : nav[2]] || ARROWS.straight;
+  e.querySelector('.num').textContent = nav ? far(Math.max(nav[1], 0)) : '';
+  e.querySelector('.small').textContent = nav ? nav[0] : '';
+  const now = turn ? NOW[turn[0]](turn[1]) : '', n = e.querySelector('.now');
+  if (n.textContent !== now) n.textContent = now;
+}
 
 function show() {
   const d = data, k = d.metric ? 3.6 : 2.236936, unit = d.metric ? 'km/h' : 'mph', n = v => Math.round(v * k);
@@ -141,7 +158,7 @@ function show() {
   const far = m => d.metric ? (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : ft(m)) : (m >= 300 ? (m / 1609.344).toFixed(1) + ' mi' : ft(m));
   const rel = d.lead ? n(d.lead[1] || 0) : 0;
   put('lead', d.live && d.lead && !d.alert, d.lead ? ft(d.lead[0]) : '', rel === 0 ? 'same speed' : Math.abs(rel) + ' ' + unit + (rel < 0 ? ' slower' : ' faster'));
-  put('nav', d.live && d.nav && d.nav[1] !== null, d.nav ? turnSign(d.nav[2]) + far(d.nav[1]) : '', d.nav ? d.nav[0] : '');
+  turnGuide(d, far);
   const on = Math.floor(Date.now() / 400) % 2;
   ['bl', 'br'].forEach((id, i) => { $(id).hidden = !d.live || !((d.blink[i] && on) || d.bsm[i]); $(id).className = d.bsm[i] ? 'blink car' : 'blink'; });
   const al = $('alert'); al.hidden = !(d.live && d.alert);

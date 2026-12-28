@@ -119,12 +119,17 @@ class SpeedLimitResolver:
     self._reset_limit_sources(SpeedLimitSource.map)
     self._process_map_data(sm)
 
+  def _gps_fix_age(self, sm: messaging.SubMaster) -> float:
+    # from when it arrived: the fix's own time is the wall clock's, which the monotonic clock can't be compared with
+    return time.monotonic() - sm.recv_time[self._gps_location_service]
+
+  def _gps_fresh(self, sm: messaging.SubMaster) -> bool:
+    return bool(sm[self._gps_location_service].hasFix) and self._gps_fix_age(sm) <= LIMIT_MAX_MAP_DATA_AGE
+
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
-    gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
 
-    gps_fix_age = time.monotonic() - gps_data.unixTimestampMillis * 1e-3
-    if gps_fix_age > LIMIT_MAX_MAP_DATA_AGE and not sm['carStateSP'].carGpsValid:
+    if not self._gps_fresh(sm) and not sm['carStateSP'].carGpsValid:
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
@@ -133,11 +138,10 @@ class SpeedLimitResolver:
     self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
 
   def _calculate_map_data_limits(self, sm: messaging.SubMaster, speed_limit: float, next_speed_limit: float) -> None:
-    gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
 
     # a position from the car is at most a few seconds old, and has no comparable timestamp
-    distance_since_fix = 0. if sm['carStateSP'].carGpsValid else self.v_ego * (time.monotonic() - gps_data.unixTimestampMillis * 1e-3)
+    distance_since_fix = self.v_ego * self._gps_fix_age(sm) if self._gps_fresh(sm) else 0.
     distance_to_speed_limit_ahead = max(0., map_data.speedLimitAheadDistance - distance_since_fix)
 
     self.limit_solutions[SpeedLimitSource.map] = speed_limit

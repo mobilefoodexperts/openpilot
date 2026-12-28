@@ -53,6 +53,7 @@ from openpilot.sunnypilot.modeld_v2.helpers import load_model
 from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
+from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import nav_inputs
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
@@ -365,7 +366,8 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay", "navInstruction", "longitudinalPlanSP", "carStateSP",
+                  "gpsLocation", "gpsLocationExternal"])
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -547,11 +549,15 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      nav = nav_inputs(sm, modelv2_send.modelV2, CP.openpilotLongitudinalControl, CP.longitudinalActuatorDelay)
       turn_active = DH.turn_frames > 0
       curvature = sm['controlsState'].curvature if sm.alive['controlsState'] else None
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, modelv2_send.modelV2, curvature)
-      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
-      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
+      DH.blind_spot_unavailable = sm['carStateSP'].blindSpotUnavailable
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav, model=modelv2_send.modelV2,
+                curvature=curvature)
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn.
+      # A turn desire held again meanwhile keeps its pulse: a route turn's, which holds turn_frames at 0, as a new lane turn's.
+      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0 and DH.turn_desire == log.Desire.none
       if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
         turn_clear_pending = False
         turn_clear_due = True
@@ -559,6 +565,14 @@ def main(demo=False):
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
+      mdv2sp_send.modelDataV2SP.turnHeld = DH.turn_held
+      mdv2sp_send.modelDataV2SP.navTurnTooLate = DH.nav_desire.too_late
+      mdv2sp_send.modelDataV2SP.navTurnCue = DH.nav_turn_cue
+      mdv2sp_send.modelDataV2SP.navTurnSpeed = DH.turn_speed_limit[0]
+      mdv2sp_send.modelDataV2SP.navTurnSpeedFinal = DH.turn_speed_limit[1]
+      mdv2sp_send.modelDataV2SP.navTurnAcross = 'turning' if DH.nav_desire.turn_across else 'signal' if DH.nav_desire.signal_prompt else 'none'
+      mdv2sp_send.modelDataV2SP.navTurnLane = DH.turn_lane_change is not None
+      mdv2sp_send.modelDataV2SP.navExit = DH.nav_desire.auto_exit
       mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
       mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
       mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)

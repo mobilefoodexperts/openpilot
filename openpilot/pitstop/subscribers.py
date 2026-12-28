@@ -89,7 +89,7 @@ class SubscriberMixin(PitStopBase):
         'lateralTorqueParameters', 'radarState', 'lateralDelay',
         'selfdriveState', 'managerState', 'controlsState',
         'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', 'pandaStates',
-        'carState', 'carControl', 'onroadEvents',
+        'carState', 'carControl', 'onroadEvents', 'modelDataV2SP',
       ])
       onroad = onroad_prev = False
       drive_t0 = 0.0

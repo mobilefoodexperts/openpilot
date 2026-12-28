@@ -12,6 +12,8 @@ from contextlib import suppress
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.utils import atomic_write
 
+from .turn_score import TurnScore
+
 MAX_FILES = 300       # a few KB each
 MAX_EVENTS = 100      # per drive
 SAVE_EVERY = 60.      # s
@@ -53,16 +55,17 @@ class DriveReport:
     self.prev = (False, False)
     self.seen: dict[str, float] = {}
     self.last_alert = ""
+    self.turns = TurnScore()
 
   def start(self, t: float) -> None:
     self._reset()
     self.first_t = self.last_t = self.saved_t = t
     self.data = {"name": None, "version": self.version, "started": None, "minutes": 0., "meters": 0.,
-                 "moving": 0., "both": 0., "cruise": 0., "steering": 0., "top_speed": 0., "ended": [], "refused": [], "takeovers": []}
+                 "moving": 0., "both": 0., "cruise": 0., "steering": 0., "top_speed": 0., "ended": [], "refused": [], "takeovers": [], "turns": []}
 
   def add(self, t: float, v: float, cruise: bool, steering: bool, gear: str | None = None, pressed: tuple[str, ...] = (),
-          alert: tuple[str, str, str] = ("", "", "")) -> None:
-    """pressed: any of brake, wheel, door, belt. alert: (type like 'doorOpen/noEntry', text, status)."""
+          alert: tuple[str, str, str] = ("", "", ""), turn: dict | None = None) -> None:
+    """pressed: any of brake, wheel, door, belt. alert: (type like 'doorOpen/noEntry', text, status). turn: TurnScore.add's arguments."""
     d = self.data
     if d is None:
       return
@@ -77,6 +80,9 @@ class DriveReport:
         d["both" if cruise and steering else "cruise" if cruise else "steering"] += dt
     for k in pressed:
       self.seen[k] = t
+
+    if turn is not None and (done := self.turns.add(t, v, steering, **turn)) is not None and len(d["turns"]) < MAX_EVENTS:
+      d["turns"].append({**done, "t": round(done["t"] - self.first_t, 1)})
 
     # alerts, once each time one comes up
     if alert[0] != self.last_alert:
@@ -143,6 +149,16 @@ class DriveReport:
     return drives
 
 
+def turn_sample(sm) -> dict:
+  cs = sm['carState']
+  turn = {"angle": float(cs.steeringAngleDeg), "left": bool(cs.leftBlinker), "right": bool(cs.rightBlinker), "pressed": bool(cs.steeringPressed)}
+  if sm.alive['modelDataV2SP']:
+    m = sm['modelDataV2SP']
+    turn |= {"command": {"turnLeft": "left", "turnRight": "right"}.get(str(m.laneTurnDirection)), "too_late": bool(m.navTurnTooLate),
+             "held": str(m.turnHeld) != "none"}
+  return turn
+
+
 def sample(sm) -> dict:
   """DriveReport.add's arguments from the messages. Old information counts as off."""
   cs = sm['carState']
@@ -154,4 +170,4 @@ def sample(sm) -> dict:
                                      ("belt", cs.seatbeltUnlatched)) if is_on)
   text = ": ".join(x for x in (str(sd.alertText1), str(sd.alertText2)) if x)
   return {"v": float(cs.vEgo), "cruise": bool(on and sd.enabled), "steering": bool(on and steering), "gear": str(cs.gearShifter).split('.')[-1],
-          "pressed": pressed, "alert": (str(sd.alertType), text, str(sd.alertStatus).split('.')[-1]) if on else ("", "", "")}
+          "turn": turn_sample(sm), "pressed": pressed, "alert": (str(sd.alertType), text, str(sd.alertStatus).split('.')[-1]) if on else ("", "", "")}

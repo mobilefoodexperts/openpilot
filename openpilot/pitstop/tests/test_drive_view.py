@@ -129,6 +129,27 @@ class TestFeed(unittest.TestCase):
     self.assertEqual(None, d["limit"])
     self.assertIn("draw", d)
 
+  def test_turn_guide(self):
+    def turn(speed_limit=0., route="left", **fields):
+      def model(m):
+        m.navTurnSpeed = speed_limit
+        for k, v in fields.items():
+          setattr(m, k, v)
+
+      def nav(m):
+        m.maneuverModifier, m.maneuverDistance, m.maneuverPrimaryText = route, 90., "Main St"
+      d = json.loads(feed(modelDataV2SP=reader("modelDataV2SP", model), **({"navInstruction": reader("navInstruction", nav)} if route else {})).take("road")[0])
+      return d["turn"]
+
+    self.assertEqual(None, turn())
+    self.assertEqual(["signal", "left"], turn(navTurnCue="turnLeft", speed_limit=15.))
+    self.assertEqual(["slowing", "left"], turn(speed_limit=15.))
+    self.assertEqual(None, turn(speed_limit=40.))  # the car is far below it
+    self.assertEqual(["turning", "right"], turn(laneTurnDirection="turnRight", speed_limit=7., route="right"))
+    self.assertEqual(["turning", "right"], turn(laneTurnDirection="turnRight", route=None))  # with no route, only the blinker
+    self.assertEqual(["late", "left"], turn(navTurnTooLate=True))
+    self.assertEqual(None, turn(route="straight", speed_limit=10.))
+
   def test_details(self):
     f = feed(driverMonitoringState=reader("driverMonitoringState", lambda m: setattr(m.visionPolicyState, "awarenessPercent", 90)))
     more = json.loads(f.take("road")[0])["more"]

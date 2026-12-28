@@ -306,6 +306,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
     sccVision @1;
     sccMap @2;
     speedLimitAssist @3;
+    navTurn @4;
   }
 
   struct E2eAlerts {
@@ -369,6 +370,16 @@ struct OnroadEventSP @0xda96579883444c35 {
     routeTurnAheadLeft @32;
     routeTurnAheadRight @33;
     laneChangeHeld @34;
+    navTurnSlowing @35;
+    navTurnAcross @36;
+    navTurnSignal @37;
+    navTurnLane @38;
+    navExit @39;
+    turnHeld @40;
+    blindSpotUnavailable @41;
+    navTurnTooLate @42;
+    navTurnCue @43;
+    turnWaiting @44;
   }
 }
 
@@ -475,6 +486,9 @@ struct CarStateSP @0xb86e6369214c01c8 {
 
   body @7 :Body;
 
+  # the blind spot sensors are missing, silent, off or stuck: no warning does not mean the side is clear
+  blindSpotUnavailable @8 :Bool;
+
   # body, drivetrain and climate readouts, for display only (Tesla HW1 so far). NaN or empty when the car doesn't send them.
   struct Body {
     valid @0 :Bool;
@@ -518,11 +532,25 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   blendfulLeftProb @7 :Float32;
   blendfulRightProb @8 :Float32;
   blendfulLaneWidth @9 :Float32;
+  navTurnSpeed @10 :Float32;  # m/s the route's turn limits the speed to, 0 without one
+  navTurnAcross @11 :NavTurnAcross;  # an automatic route turn across oncoming traffic, or its prompt to signal
+  navTurnLane @12 :Bool;  # the route's own lane change into a turn lane is under way
+  navExit @13 :Bool;  # the route's own keep desire toward an exit or fork is on, with no nudge
+  navTurnSpeedFinal @14 :Float32;  # m/s navTurnSpeed comes down to, the speed of the turn itself
+  turnHeld @15 :TurnDirection;  # a signaled turn that waits for the driver to look at what is beside the car
+  navTurnTooLate @16 :Bool;  # the driver signaled for the route's turn too late: the car goes straight
+  navTurnCue @17 :TurnDirection;  # signal to this side now for the route's turn
 
   enum TurnDirection {
     none @0;
     turnLeft @1;
     turnRight @2;
+  }
+
+  enum NavTurnAcross {
+    none @0;
+    turning @1;  # an automatic turn across oncoming traffic is under way
+    signal @2;  # a turn across oncoming traffic that will not start, or go on, by itself: signal for it
   }
 }
 

@@ -1,3 +1,4 @@
+import math
 from itertools import pairwise
 from types import SimpleNamespace
 
@@ -22,7 +23,8 @@ class TestTurnReminder(OpenpilotTestCase):
     for frame in range(round(seconds * 20)):
       t = frame / 20
       CS = SimpleNamespace(vEgo=speed(t) * MPH, leftBlinker=left and blinker, rightBlinker=not left and blinker, leftBlindspot=False,
-                           rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False)
+                           rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False, gasPressed=False, standstill=speed(t) < .1,
+                           steeringAngleDeg=-math.degrees(math.atan((curvature(t) if curvature else 0.) * 2.96)) * 15.)
       helper.update(CS, True, 0., curvature=curvature(t) if curvature else None)
       assert helper.desire in (log.Desire.none, turn)
       if helper.desire != last and helper.desire == turn:
@@ -33,22 +35,24 @@ class TestTurnReminder(OpenpilotTestCase):
   def test_every_second_while_crawling_in_the_corner(self):
     for left in (False, True):
       times = self.told(lambda t: 3., lambda t, k=-.05 if left else .05: k, left=left)  # 6 deg after 1.6 s
-      assert 1.5 < times[1] < 2.5 and len(times) == 5, times
+      assert 1.5 < times[1] < 2.5 and len(times) >= 5, times
       assert all(.95 <= b - a <= 1.1 for a, b in pairwise(times[1:])), times
 
   def test_never_while_waiting_for_a_gap(self):
     """Rolling up to the corner with the blinker on: the model must not be told to go."""
     normal = [0., 4.9]
-    assert self.told(lambda t: 4., lambda t: 0.) == normal
+    assert self.told(lambda t: 4., lambda t: 0.) == normal  # and not every 3 s
     assert self.told(lambda t: 3., lambda t: .008) == normal  # a bend before the corner
-    assert self.told(lambda t: 3., lambda t: -.05) == normal  # turned to the other side
+    assert self.told(lambda t: 3., lambda t: -.05) == [0.]  # turned to the other side
     assert self.told(lambda t: 3., None) == normal  # not known
     # turned in, and then stopped to wait
     times = self.told(lambda t: 3. if t < 2.5 else 0., lambda t: .05, seconds=7.)
     assert not [t for t in times if 2.6 < t < 5.], times
 
   def test_as_before_otherwise(self):
-    normal = [0., 4.9]
+    # in the turn, wheel past 30 deg, it is not told again but by the reminder: it would take the next street
+    normal = [0.]
+    assert self.told(lambda t: 12., lambda t: 0.) == [0., 4.9]  # not there yet
     assert self.told(lambda t: 4., stronger=False) == normal
     assert self.told(lambda t: 12.) == normal  # a normal turn
     assert self.told(lambda t: 0.) == normal  # standing

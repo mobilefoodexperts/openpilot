@@ -1,4 +1,5 @@
 import gzip
+import math
 import re
 import struct
 import tempfile
@@ -19,11 +20,11 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.mapsd import MapsD
 from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_to_mapbox
-from openpilot.selfdrive.navigation.navd import (DEVICE_ROUTE_TRIES, DEVICE_ROUTE_WAIT, REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine,
+from openpilot.selfdrive.navigation.navd import (DEVICE_ROUTE_TRIES, DEVICE_ROUTE_WAIT, RECOMPUTE_HOLD, REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine,
                                                 set_banner)
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
-from openpilot.selfdrive.navigation.route import RouteTracker
+from openpilot.selfdrive.navigation.route import METERS_PER_DEGREE, RouteTracker, point_along, project_onto_path
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 from openpilot.selfdrive.navigation.vector_tile import decode_lines, decode_roads
 
@@ -90,6 +91,13 @@ def mapbox_response(steps):
   response = MagicMock(status_code=200)
   response.json.return_value = {'routes': [{'legs': [{'steps': steps}]}]}
   return response
+
+
+def gps_fix(latitude, longitude, bearing, speed=0.):
+  """A GPS fix as navd reads it from gpsLocation or gpsLocationExternal."""
+  msg = messaging.new_message('gpsLocationExternal', valid=True)
+  msg.gpsLocationExternal = {'hasFix': True, 'latitude': latitude, 'longitude': longitude, 'bearingDeg': bearing, 'speed': speed}
+  return messaging.log_from_bytes(msg.to_bytes()).gpsLocationExternal
 
 
 def route_engine(sm, pm, values):
@@ -268,7 +276,7 @@ class TestRouteEngine(unittest.TestCase):
     self.sm.valid = dict.fromkeys(('gpsLocation', 'gpsLocationExternal'), True)
     self.sm.logMonoTime = dict.fromkeys(self.sm.valid, time.monotonic_ns())
     self.sm.recv_time = dict.fromkeys(self.sm.valid, time.monotonic())
-    self.sm.__getitem__.return_value = SimpleNamespace(hasFix=True, latitude=0, longitude=0, bearingDeg=90)
+    self.sm.__getitem__.return_value = gps_fix(0, 0, 90)
     self.engine = route_engine(self.sm, self.pm, self.values)
     self.engine.last_position, self.engine.last_bearing = (0, 0), 90
     distance = 111.195  # Mapbox's length of 0.001 degrees at the equator
@@ -288,8 +296,14 @@ class TestRouteEngine(unittest.TestCase):
     return get
 
   def test_request_and_instruction(self):
+    # the start bearing comes from a moving car's course, here kept through a stop before the destination was set
+    destination = self.values.pop('NavDestination')
+    for speed in (5., 0.):
+      self.sm.__getitem__.return_value = gps_fix(0, 0, 90, speed)
+      self.engine.update()
+    self.values['NavDestination'] = destination
     get = self.load_route()
-    self.assertEqual(get.call_args.args[0], 'https://api.commadotai.com/v1/nav/directions/v5/mapbox/driving-traffic/0,0;0.002,0')
+    self.assertEqual(get.call_args.args[0], 'https://api.commadotai.com/v1/nav/directions/v5/mapbox/driving-traffic/0.0,0.0;0.002,0')
     options = get.call_args.kwargs['params']
     self.assertEqual((options['access_token'], options['bearings'], options['language']), ('test-token', '90,90;', 'en'))
     self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 5)
@@ -359,8 +373,8 @@ class TestRouteEngine(unittest.TestCase):
     self.response = mapbox_response([*steps, {'geometry': {'coordinates': [stop, stop]}, 'distance': 0, 'duration': 0, 'bannerInstructions': []}])
     self.load_route()
 
-    def step_at(meters, y, bearing):
-      self.engine.last_position, self.engine.last_bearing = (meters * m, y * m), bearing
+    def step_at(meters, y, bearing, speed=4.):  # m/s, a course from a car that hardly moves counts for nothing
+      self.engine.last_position, self.engine.last_bearing, self.engine.last_speed = (meters * m, y * m), bearing, speed
       self.engine.send_instruction()
       return self.engine.step_idx
     # before it, waiting in the median, and going the other way on the road back
@@ -368,7 +382,7 @@ class TestRouteEngine(unittest.TestCase):
     self.assertEqual(1, step_at(425, 14, 270))
     self.assertEqual(1, step_at(300, 14, 270))
 
-  def drive_turn(self, north, east, spots):
+  def drive_turn(self, north, east, spots, speed=4.):
     """East for 445 m, then the next road goes to (east, north) m from the crossing. The step after each (east, north, bearing) of the car."""
     m = METER
     corner, end = (0.004, 0.), (0.004 + east * m, north * m)
@@ -379,7 +393,7 @@ class TestRouteEngine(unittest.TestCase):
     self.load_route()
     out = []
     for x, y, bearing in spots:
-      self.engine.last_position, self.engine.last_bearing = (corner[0] + x * m, y * m), bearing
+      self.engine.last_position, self.engine.last_bearing, self.engine.last_speed = (corner[0] + x * m, y * m), bearing, speed
       self.engine.send_instruction()
       out.append(self.engine.step_idx)
     return out
@@ -388,16 +402,14 @@ class TestRouteEngine(unittest.TestCase):
     # up to the crossing, in it, and 13 m up the next road, a little beside the line
     self.assertEqual([0, 0, 0, 1, 1], self.drive_turn(200, 0, [(-50, 0, 90), (-3, 0, 80), (0, 6, 30), (4, 13, 5), (3, 40, 0)]))
     # sharp left, back beside the road it was on
-    self.assertEqual([0, 0, 1], self.drive_turn(70, -190, [(-40, 0, 90), (-20, 4, 90), (-30, 14, 290)]))
+    self.assertEqual([0, 0, 1], self.drive_turn(70, -190, [(-40, 0, 90), (-4, 4, 60), (-30, 14, 290)]))
 
   def test_not_on_the_next_road(self):
     # straight over the crossing, a car park at the corner, and crossing the next road: only the distance counts
     self.assertEqual([0, 0, 0], self.drive_turn(200, 0, [(-12, 14, 90), (0, 14, 90), (6, 20, 180)]))
     # waiting at the light, the position and the direction from GPS are off
-    self.engine.last_speed = 0.3
-    self.assertEqual([0], self.drive_turn(200, 0, [(-6, 12, 10)]))
-    self.engine.last_speed = 5.
-    self.assertEqual([1], self.drive_turn(200, 0, [(-6, 12, 10)]))
+    self.assertEqual([0], self.drive_turn(200, 0, [(-6, 12, 10)], speed=0.3))
+    self.assertEqual([1], self.drive_turn(200, 0, [(-6, 12, 10)], speed=5.))
     # a ramp goes on beside the road for a while
     self.assertEqual([0, 0], self.drive_turn(60, 190, [(-20, 0, 90), (8, 1, 85)]))
 
@@ -565,6 +577,44 @@ class TestRouteEngine(unittest.TestCase):
       self.assertGreater(self.engine.recompute_hold, 60)
       self.assertEqual(get.call_count, 2)  # at first, and once more after the tries
 
+  def updates_until_online(self, get, answer=True):
+    """Seconds until the next online request, with PitStop saying there is no offline route."""
+    self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+    for second in range(1, 100):
+      calls = get.call_count
+      request = self.values['NavRouteRequest']
+      assert isinstance(request, dict)
+      if answer:
+        self.values['NavRouteRequest'] = {**request, 'none': True}
+      self.sm.frame += 1
+      self.engine.recompute_route(gps_ok=True)
+      if get.call_count > calls:
+        return second
+    return None
+
+  def test_no_offline_route_goes_back_online_soon(self):
+    for answer, seconds in ((True, RECOMPUTE_HOLD), (False, DEVICE_ROUTE_TRIES * DEVICE_ROUTE_WAIT)):
+      self.setUp()
+      with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+        self.engine.calculate_route((0.002, 0))
+        self.assertEqual(self.updates_until_online(get, answer), seconds)
+        self.assertGreater(self.engine.recompute_hold, 60)  # and that failed too: neither way works here
+
+  def test_no_offline_route_with_that_choice_goes_online_at_once(self):
+    self.values['NavRouting'] = 'offline'
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertEqual(self.updates_until_online(get), 1)
+
+  def test_an_old_no_does_not_count(self):
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')):
+      self.engine.calculate_route((0.002, 0))
+      self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+      self.values['NavRouteRequest'] = {'time': -1., 'none': True}
+      self.sm.frame += 1
+      self.engine.recompute_route(gps_ok=True)
+    self.assertEqual(self.engine.device_route_tries, 1)
+
   def test_new_destination_does_not_wait(self):
     self.sm.frame = 1
     self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
@@ -613,9 +663,35 @@ class TestRouteEngine(unittest.TestCase):
     self.assertEqual(self.engine.override_version, 7)
     self.assertEqual(self.engine.route[1]['name'], 'B St')
 
+  def test_new_destination_drops_the_old_route_while_waiting(self):
+    # a turn on the old route must never be offered on the way to a new destination
+    self.load_route()
+    self.engine.nav_destination = (0.002, 0)
+    self.values.update(NavRouting='offline', NavDestination={'latitude': 0.01, 'longitude': 0.01})
+    with patch('requests.get') as get:
+      self.engine.update()
+      self.assertIsNone(self.engine.route)
+      self.assertFalse(self.last_message('navInstruction').valid)
+      tries = self.engine.device_route_tries
+      self.engine.update()  # still waiting for PitStop: no new request each second
+      self.assertEqual((self.engine.device_route_tries, get.called), (tries, False))
+
+  def test_course_from_the_way_the_car_moved(self):
+    self.values.pop('NavDestination')
+    self.sm.valid = {'gpsLocation': False, 'gpsLocationExternal': False, 'carStateSP': True, 'carState': True}
+    self.sm.logMonoTime = dict.fromkeys(self.sm.valid, 1)
+    self.sm.recv_time = dict.fromkeys(self.sm.valid, time.monotonic())
+    car = SimpleNamespace(carGpsValid=True, carGpsLatitude=0., carGpsLongitude=0., carGpsBearing=-1.)
+    messages = {'carStateSP': car, 'carState': SimpleNamespace(vEgo=10.)}
+    self.sm.__getitem__.side_effect = messages.get
+    self.engine.update()
+    car.carGpsLatitude = 0.0001  # north
+    self.engine.update()
+    self.assertAlmostEqual(self.engine.last_bearing % 360, 0., places=3)
+    self.assertEqual((self.engine.last_speed, self.engine.moving_bearing % 360), (10., 0.))
+
   def test_gps_source(self):
-    fixes = {'gpsLocation': SimpleNamespace(hasFix=True, latitude=1, longitude=1, bearingDeg=180),
-             'gpsLocationExternal': SimpleNamespace(hasFix=True, latitude=2, longitude=2, bearingDeg=0)}
+    fixes = {'gpsLocation': gps_fix(1, 1, 180), 'gpsLocationExternal': gps_fix(2, 2, 0)}
     self.sm.__getitem__.side_effect = fixes.get
     self.sm.logMonoTime = {'gpsLocation': 2, 'gpsLocationExternal': 1}  # replayed logs are judged by receipt time
     with patch('requests.get', return_value=self.response):
@@ -624,7 +700,7 @@ class TestRouteEngine(unittest.TestCase):
       self.sm.valid['gpsLocation'] = False
       self.engine.update()
       self.assertEqual(self.engine.last_position, (2, 2))  # unless it is invalid
-      fixes['gpsLocationExternal'] = SimpleNamespace(hasFix=True, latitude=3, longitude=3, bearingDeg=0)
+      fixes['gpsLocationExternal'] = gps_fix(3, 3, 0)
       self.sm.recv_time = dict.fromkeys(self.sm.valid, time.monotonic() - 3)  # or stale
       self.engine.update()
       self.assertEqual(self.engine.last_position, (2, 2))
@@ -748,6 +824,20 @@ class TestRouteTracking(unittest.TestCase):
     self.assertAlmostEqual(tracker.progress, 150, delta=0.5)
     self.assertAlmostEqual(RouteTracker(route).snap(9 * m, 150 * m)[2], 180, places=3)
 
+  def test_progress_along_a_path(self):
+    m = 1 / METERS_PER_DEGREE
+    path = np.array([[0, 0], [0, 100 * m], [0, 100 * m], [100 * m, 100 * m]])  # north 100m, a repeated point, then east 100m
+    for (x, y), extend, expected in [((20, 0), False, (0, 20, 0)), ((20, 50), True, (50, 20, 0)),  # beside it: no progress for the offset
+                                     ((0, -10), False, (0, 10, 0)), ((0, -10), True, (-10, 0, 0)),  # behind its start
+                                     ((110, 103), False, (200, math.hypot(10, 3), 90)), ((110, 103), True, (210, 3, 90)),  # past its end
+                                     ((50, 101), True, (150, 1, 90))]:
+      np.testing.assert_allclose(project_onto_path(path, (x * m, y * m), extend), expected, atol=1e-6, err_msg=f'{x, y, extend}')
+    point = np.array([[0, 0], [0, 0]])  # the arrival's step: no direction, and a car is its distance past it
+    np.testing.assert_allclose(project_onto_path(point, (0, 30 * m), True), (30, 30, np.nan), atol=1e-6)
+    np.testing.assert_allclose(project_onto_path(point, (0, 30 * m)), (0, 30, np.nan), atol=1e-6)
+    for distance, expected in [(150, (50, 100)), (-5, (0, 0)), (500, (100, 100))]:
+      np.testing.assert_allclose(point_along(path, distance) / m, expected, atol=1e-6)
+
 
 class TestOsrm(unittest.TestCase):
   def test_banner_is_the_next_maneuver(self):
@@ -769,7 +859,7 @@ class TestLatestPosition(unittest.TestCase):
     sm.recv_time = dict.fromkeys(sm.valid, now)
     sm.logMonoTime = dict.fromkeys(sm.valid, 123)
     messages = {
-      'gpsLocation': SimpleNamespace(hasFix=device_fix, latitude=1., longitude=2., bearingDeg=30.),
+      'gpsLocation': SimpleNamespace(hasFix=device_fix, latitude=1., longitude=2., bearingDeg=30., speed=5., bearingAccuracyDeg=0.),
       'gpsLocationExternal': SimpleNamespace(hasFix=False),
       'carStateSP': SimpleNamespace(carGpsValid=car_valid, carGpsLatitude=47.3, carGpsLongitude=8.5, carGpsBearing=-1.),
     }

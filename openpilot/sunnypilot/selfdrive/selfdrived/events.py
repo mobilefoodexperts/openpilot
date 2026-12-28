@@ -27,6 +27,18 @@ EVENT_NAME_SP = {v: k for k, v in EventNameSP.schema.enumerants.items()}
 IS_MICI = HARDWARE.get_device_type() == 'mici'
 
 
+def turn_held_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  side = "Left" if sm['modelDataV2SP'].turnHeld == custom.ModelDataV2SP.TurnDirection.turnLeft else "Right"
+  return Alert(f"Something on Your {side}", "Look, Then Nudge Wheel to Turn", AlertStatus.normal, AlertSize.mid,
+               Priority.MID, VisualAlert.none, AudibleAlert.prompt, .2)
+
+
+def nav_turn_cue_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  side = "Left" if sm['modelDataV2SP'].navTurnCue == custom.ModelDataV2SP.TurnDirection.turnLeft else "Right"
+  return Alert(f"Signal {side}", "For the Turn on Your Route", AlertStatus.normal, AlertSize.mid,
+               Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, .2)
+
+
 def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speedLimit = sm['longitudinalPlanSP'].speedLimit.resolver.speedLimit
   speed = round(speedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
@@ -205,6 +217,39 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.WARNING: NoEntryAlert("Pedal Pressed")
   },
 
+  EventNameSP.turnHeld: {
+    ET.WARNING: turn_held_alert,
+  },
+
+  # a route turn the driver signaled for that the car cannot start anymore
+  EventNameSP.navTurnTooLate: {
+    ET.WARNING: Alert(
+      "Too Late for This Turn",
+      "The Car Goes Straight",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
+  },
+
+  EventNameSP.turnWaiting: {
+    ET.WARNING: Alert(
+      "Waiting to Turn",
+      "When It's Clear, Tap the Gas",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.navTurnCue: {
+    ET.WARNING: nav_turn_cue_alert,
+  },
+
+  EventNameSP.blindSpotUnavailable: {
+    ET.WARNING: Alert(
+      "Blind Spot Sensors Not Working",
+      "Look, Then Steer to Change Lanes",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, .1),
+  },
+
   EventNameSP.laneTurnLeft: {
     ET.WARNING: Alert(
       "Turning Left",
@@ -219,6 +264,59 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.),
+  },
+
+  EventNameSP.navTurnSlowing: {
+    ET.WARNING: Alert(
+      "Slowing for Turn",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
+  # an automatic route turn across oncoming traffic: with no blinker, the driver's only notice before the car crosses. Its
+  # sound is its own: soundd plays a sound again only when it changes, and Slowing for Route Turn may still show as it
+  # starts. Low priority: newer than the slowdown's alert, it shows over that, but never over driver monitoring's Driver
+  # Distracted and Driver Unresponsive warnings.
+  EventNameSP.navTurnAcross: {
+    ET.WARNING: Alert(
+      "Turning Across Traffic",
+      "Brake for oncoming traffic",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.prompt, 1.),
+  },
+
+  # a route turn across oncoming traffic that will not start, or go on, by itself: it waits for the blinker. Low priority, as
+  # Turning Across Traffic
+  EventNameSP.navTurnSignal: {
+    ET.WARNING: Alert(
+      "Signal for Route Turn",
+      "It won't turn by itself here",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
+  },
+
+  # the route's own lane change into a turn lane: with no blinker, the driver's only notice that the car moves over. It shows
+  # in place of Changing Lanes, while the lane change lasts. Its sound, the soft Pay Attention tone, is none of the other
+  # route alerts' sounds, so it plays also right after one of them (soundd plays a sound again only when it changes); it is
+  # the sound of driver monitoring's first warning, though, so the move never starts while driver monitoring warns, nor
+  # for a few seconds after, while that warning may still show. Low priority, as the other route alerts: driver
+  # monitoring's later warnings show over it, and its first one, of the same priority, shows over it when it comes during
+  # the move, as the newer alert, but makes no sound then: soundd is already on that sound.
+  EventNameSP.navExit: {
+    ET.WARNING: Alert(
+      "Taking Exit",
+      "Steer to stay on this road",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, log.SelfdriveState.AudibleAlert.preAlert, .1),
+  },
+
+  EventNameSP.navTurnLane: {
+    ET.WARNING: Alert(
+      "Moving to Turn Lane",
+      "Steer to stay in your lane",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, log.SelfdriveState.AudibleAlert.preAlert, .1),
   },
 
   EventNameSP.routeTurnLeft: {

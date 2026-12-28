@@ -16,6 +16,8 @@ from openpilot.common.realtime import DT_MDL
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
+# The setting is the speed the car may hold and still turn: cruise set to 20 mph drives a little above and below 20
+TURN_SPEED_MARGIN = 1 * CV.MPH_TO_MS
 
 # The model is told once that a turn comes, and then every 5 s. In a slow corner it gives up before that: played over two right turns that
 # stalled on Dec 28, 2026 (Model X, 2 to 5 mph), it asked for 40 to 85 deg of wheel, and for 120 to 165 when told again every second.
@@ -35,10 +37,10 @@ class LaneTurnController:
     self.DH = desire_helper
     self.turn_direction = TurnDirection.none
     self.params = Params()
-    self.lane_turn_value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
+    self.lane_turn_value = 0.
     self.param_read_counter = 0
-    self.enabled = self.params.get_bool("LaneTurnDesire")
-    self.stronger = self.params.get_bool("TurnPlanFollow")
+    self.enabled = self.stronger = False
+    self.read_params()
     self.speeds: deque[float] = deque(maxlen=REMIND_FRAMES + 1)
     self.lately = 0.  # rad turned toward the signalled side over about the last IN_CORNER_OVER
     self.turned = 0.  # and since the turn command came on
@@ -48,7 +50,7 @@ class LaneTurnController:
     self.stronger = self.params.get_bool("TurnPlanFollow")
     self.enabled = self.params.get_bool("LaneTurnDesire")
     value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
-    self.lane_turn_value = min(float(LANE_CHANGE_SPEED_MIN), value)
+    self.lane_turn_value = min(float(LANE_CHANGE_SPEED_MIN), value) + TURN_SPEED_MARGIN
 
   def update_params(self) -> None:
     if self.param_read_counter % 50 == 0:
@@ -84,3 +86,8 @@ class LaneTurnController:
     if not self.enabled:
       return TurnDirection.none
     return self.turn_direction
+
+  @property
+  def lane_change_speed_min(self) -> float:
+    """At a speed where the blinker asks for a turn, it never starts a lane change."""
+    return max(LANE_CHANGE_SPEED_MIN, self.lane_turn_value) if self.enabled else LANE_CHANGE_SPEED_MIN
