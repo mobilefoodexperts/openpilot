@@ -368,6 +368,34 @@ class TestRouteEngine(unittest.TestCase):
     self.assertEqual(1, step_at(425, 14, 270))
     self.assertEqual(1, step_at(300, 14, 270))
 
+  def drive_turn(self, north, east, spots):
+    """East for 445 m, then the next road goes to (east, north) m from the crossing. The step after each (east, north, bearing) of the car."""
+    m = METER
+    corner, end = (0.004, 0.), (0.004 + east * m, north * m)
+    banner = [{'distanceAlongGeometry': 400, 'primary': {'text': 'Main Street', 'type': 'turn', 'modifier': 'left'}}]
+    steps = [{'geometry': {'coordinates': c}, 'distance': d, 'duration': 10, 'bannerInstructions': banner}
+             for c, d in (([(0., 0.), corner], 445.), ([corner, end], 200.), ([end, (end[0], end[1] + 200 * m)], 200.))]
+    self.response = mapbox_response([*steps, {'geometry': {'coordinates': [end, end]}, 'distance': 0, 'duration': 0, 'bannerInstructions': []}])
+    self.load_route()
+    out = []
+    for x, y, bearing in spots:
+      self.engine.last_position, self.engine.last_bearing = (corner[0] + x * m, y * m), bearing
+      self.engine.send_instruction()
+      out.append(self.engine.step_idx)
+    return out
+
+  def test_next_turn_right_after_a_turn(self):
+    # up to the crossing, in it, and 13 m up the next road, a little beside the line
+    self.assertEqual([0, 0, 0, 1, 1], self.drive_turn(200, 0, [(-50, 0, 90), (-3, 0, 80), (0, 6, 30), (4, 13, 5), (3, 40, 0)]))
+    # sharp left, back beside the road it was on
+    self.assertEqual([0, 0, 1], self.drive_turn(70, -190, [(-40, 0, 90), (-20, 4, 90), (-30, 14, 290)]))
+
+  def test_not_on_the_next_road(self):
+    # straight over the crossing, a car park at the corner, and crossing the next road: only the distance counts
+    self.assertEqual([0, 0, 0], self.drive_turn(200, 0, [(-12, 14, 90), (0, 14, 90), (6, 20, 180)]))
+    # a ramp goes on beside the road for a while
+    self.assertEqual([0, 0], self.drive_turn(60, 190, [(-20, 0, 90), (8, 1, 85)]))
+
   def test_a_turn_is_not_a_uturn(self):
     self.load_route()
     self.engine.last_position, self.engine.last_bearing = (0.0008, 0), 270

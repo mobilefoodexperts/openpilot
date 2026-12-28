@@ -17,8 +17,10 @@ from openpilot.selfdrive.navigation.route import along_path, cumulative_distance
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
-TURNED_BACK_NEAR = 60.  # m from the maneuver
-TURNED_BACK_LATERAL = 10.  # m from the road back
+TURN_ANGLE = 45.  # degrees, less is a ramp, a fork or a bend: there the roads run side by side at first
+NEXT_ROAD_NEAR = 60.  # m from the maneuver
+NEXT_ROAD_LATERAL = 10.  # m from the next road
+NEXT_ROAD_HEADING = 30.  # degrees
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # a route made on the device (NavRouteOverride: PitStop's turns for the Tesla's own route) is used while it ends at
@@ -315,7 +317,7 @@ class RouteEngine:
     self.pm.send('navInstruction', msg)
 
     # Transition to next route segment
-    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD or self.turned_back(distance_to_maneuver_along_geometry):
+    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD or self.on_next_road(distance_to_maneuver_along_geometry):
       if self.step_idx + 1 < len(self.route):
         self.step_idx += 1
         self.recompute_hold = 0
@@ -327,19 +329,20 @@ class RouteEngine:
           self.params.remove("NavDestination")
           self.clear_route()
 
-  def turned_back(self, distance: float) -> bool:
-    """After a U-turn: the car comes back beside the road it was on, so the distance along that road never gets below zero."""
-    if self.step_idx + 2 >= len(self.route) or self.last_bearing is None or distance > TURNED_BACK_NEAR:
+  def on_next_road(self, distance: float) -> bool:
+    """The car made the turn and drives along the next road. The distance along the road it was on hardly changes there, after a U-turn
+    it even grows again: without this the next maneuver only came with a new route, seconds later."""
+    if self.step_idx + 2 >= len(self.route) or self.last_bearing is None or distance > NEXT_ROAD_NEAR:
       return False
     before, after = self.route_geometry[self.step_idx], self.route_geometry[self.step_idx + 1]
-    if min(cumulative_distance(before)[-1], cumulative_distance(after)[-1]) < 30.:
+    if min(cumulative_distance(before)[-1], cumulative_distance(after)[-1]) < 2 * MANEUVER_TRANSITION_THRESHOLD:
       return False
-    # headings past the median, and of the car
-    back = heading_along(after, 20., 50.)
-    if abs(angle_between(heading_along(before[::-1], 20., 50.) + 180., back)) < 150. or abs(angle_between(self.last_bearing, back)) > 30.:
+    # past a median and the rounding of the corner
+    if abs(angle_between(heading_along(before[::-1], 20., 50.) + 180., heading_along(after, 20., 50.))) < TURN_ANGLE:
       return False
     along, lateral = along_path(after, self.last_position)
-    return along > MANEUVER_TRANSITION_THRESHOLD and lateral < TURNED_BACK_LATERAL
+    return along > MANEUVER_TRANSITION_THRESHOLD and lateral < NEXT_ROAD_LATERAL and \
+      abs(angle_between(self.last_bearing, heading_along(after, along - 5., along + 15.))) < NEXT_ROAD_HEADING
 
   def send_route(self):
     coords = np.concatenate(self.route_geometry) if self.route_geometry is not None else np.empty((0, 2))
