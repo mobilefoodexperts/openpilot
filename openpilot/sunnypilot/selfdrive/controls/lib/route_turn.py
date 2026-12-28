@@ -44,11 +44,10 @@ EDGE_NO_LANE = 4.3  # m from the middle of the car to the road edge, closer ther
 LANE_WIDTH = 3.6
 MAP_DECEL = 2.5  # m/s^2, a street that needs more is not slowed down for
 
-# The comma may ask for 3 m/s^2 sideways: 174 deg of wheel at 15 mph, 226 at 13, 385 at 10 (Model X). On Dec 28, 2026 corners between small
-# streets took 186 to 420 deg. The car made them at 9 to 11 mph and ran wide at 13 to 16
-TURN_SPEED = 13 * CV.MPH_TO_MS
-TURN_IN_REACH = 15 * CV.MPH_TO_MS
-SMALL_TURN_SPEED = 10 * CV.MPH_TO_MS  # on a street with one lane each way
+# Not slower. The model judges from the video when to turn in: driven at 13 to 16 mph it starts 42 to 70 ft before the middle of the corner,
+# told at any distance. In 0.1.58 and 0.1.59 the car was slowed to 10 mph before the corner, and on that video the same model starts up to 102 ft
+# before it (Dec 28, 2026). It slows down in the corner by itself
+TURN_SPEED = 15 * CV.MPH_TO_MS
 TURN_SPEED_MARGIN = 3 * CV.MPH_TO_MS  # below LaneTurnValue, so the blinker counts as a turn before the corner
 DECEL, DECEL_MAX = 1.2, 2.0  # m/s^2, the most is for a late blinker
 APPROACH_SPEED = 22 * CV.MPH_TO_MS
@@ -57,11 +56,11 @@ BEFORE_TURN = 28.  # m, be slow this long before the middle of the crossing: the
 IN_CROSSING = 25.  # m, from here on the slow speed stays until AFTER_TURN, whatever the blinker and the route do
 AFTER_TURN = 15.  # m past the middle
 
-# The model starts to steer 2 to 4 s after it is told, wherever the corner is. On Dec 28, 2026 the car had slowed to 10 mph by then and turned in
-# 85 and 95 ft before the middle of the corner, the driver had to pull it back. Told 75 ft before it, it turned in at 46 ft and made it. Turns
-# that were not too early began 44 to 62 ft before the middle
-TELL_AT = 14.  # m to the middle where the wheel should start to turn, and
-TELL_AHEAD = 2.1  # s that the model needs until then
+# The model starts to steer 2 to 4 s after it is told, wherever the corner is. In 12 left turns on Dec 28, 2026 the ones it made cleanly turned
+# in 44 to 62 ft before the middle of the corner. Told as soon as the blinker was on, with the car slowed to 10 mph, it was 85 and 95 ft: toward
+# the curb. Told 56 to 76 ft before, it was 31 to 35 ft: too late, and then as much as 335 deg of wheel
+TELL_AT = 19.  # m to the middle of the crossing where the wheel should start to turn, the car cuts the corner by some of it. And
+TELL_AHEAD = 2.4  # s that the model needs until then
 
 NAV_TIMEOUT = 12.  # s, navd is silent while it asks for a new route. The distance goes on with the car
 MAP_TIMEOUT = 2.5  # s
@@ -210,7 +209,7 @@ class RouteTurn:
       self.for_next = blinker != NONE and self.direction != NONE and self.distance < AFTER_TURN
 
     # a tap to get going in the corner is not a no, going faster on the way out of it is
-    if gas and v_ego > max(self.turn_speed, TURN_IN_REACH) + 1.5 and not 0. < self.distance < IN_CROSSING:
+    if gas and v_ego > max(self.turn_speed, TURN_SPEED) + 1.5 and not 0. < self.distance < IN_CROSSING:
       self.may_slow = False
       self._stop_slowing()
       if self.approach_speed() < v_ego + 2.:
@@ -243,14 +242,14 @@ class RouteTurn:
         self.hold = True
 
     if self.direction == NONE:  # settled where the slowing starts, the street changes in the crossing
-      self.turn_speed = min(SMALL_TURN_SPEED if known and lanes == 1 else TURN_SPEED, self.turn_speed_max)
+      self.turn_speed = min(TURN_SPEED, self.turn_speed_max)
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
     if self.direction == NONE and self.may_slow and self.lane_ok and blinker != NONE:
       if nav_turn and not (self.for_next and self.nav_distance < IN_CROSSING):  # navd can still be at the turn before
         self.direction, self.distance, self.from_map, self.for_next = blinker, self.nav_distance, False, False
       elif self.map_turn and road_ok and v_ego < (SINGLE_SPEED_MAX if no_lane else MULTI_SPEED_MAX):
         # a late blinker still slows down as far as it gets, so only what makes it a turn at all has to be in reach
-        needed = max(v_ego ** 2 - max(self.turn_speed, TURN_IN_REACH) ** 2, 0.) / (2 * MAP_DECEL)
+        needed = max(v_ego ** 2 - max(self.turn_speed, TURN_SPEED) ** 2, 0.) / (2 * MAP_DECEL)
         street = next((d for d in self.streets[blinker] if d > needed), math.inf)
         if street < (WINDOW if no_lane else MULTI_WINDOW):
           self.direction, self.distance, self.from_map, self.street_t, self.for_next = blinker, street, True, t, False

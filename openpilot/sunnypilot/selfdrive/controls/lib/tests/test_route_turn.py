@@ -118,10 +118,12 @@ class TestRouteTurn(OpenpilotTestCase):
           return distance
         t, distance = t + DT_MDL, distance - v * DT_MDL
       return None
-    assert 23 < told_at(10 * MPH, 55.) < 24  # Dec 28, 2026: told at 53 and 40 m the car turned in 85 and 95 ft before the corner
-    assert 28 < told_at(16 * MPH, 55.) < 29.1
+    # Dec 28, 2026: told at 53 and 40 m the car turned in 85 and 95 ft before the corner, at 23 to 26 m only 31 to 35 ft
+    assert 29 < told_at(10 * MPH, 55.) < 30
+    assert 32 < told_at(13 * MPH, 55.) < 33.1
+    assert 35.5 < told_at(16 * MPH, 55.) < 36.3
     assert told_at(12 * MPH, 20.) == 20.  # a late blinker counts at once
-    assert told_at(16 * MPH, 55., gas_at=45.) < 29.1  # the gas ends the slowing, the corner stays where it is
+    assert told_at(16 * MPH, 55., gas_at=45.) < 36.3  # the gas ends the slowing, the corner stays where it is
 
   def test_tells_the_model_at_once_without_a_known_corner(self):
     turn = RouteTurn()
@@ -464,10 +466,10 @@ class TestDrive(OpenpilotTestCase):
     # too late to be slow enough: no lane change either
     assert log.Desire.laneChangeLeft not in self.drive(33, 45., lanes=2)[0]
 
-  def test_slow_enough_for_a_small_street(self):
+  def test_not_slower_than_the_model_knows(self):
     for mph in (16, 20, 25):
-      assert self.drive(mph, 90., start=200., lanes=1)[1] < 11.5, mph  # between small streets
-      assert 11.5 < self.drive(mph, 90., start=200., lanes=2)[1] < 14.5, mph
+      for lanes in (1, 2):
+        assert 13.5 < self.drive(mph, 90., start=200., lanes=lanes)[1] < 16.5, (mph, lanes)
     assert self.drive(9, 90., start=150., lanes=1)[1] < 9.5  # never faster than it was
 
   def test_one_lane_never_changes_lanes_by_itself(self):
