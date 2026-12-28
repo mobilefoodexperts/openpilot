@@ -12,7 +12,7 @@ With a route set, the car slows for the next turn and makes it, after you confir
 ## Use it
 
 - The comma says **Signal Left** or **Signal Right** when it is time: about 320 ft before the turn at 25 mph, 690 at 40. Signal within 3 seconds, from the lane you will turn from, and keep the blinker on. With no signal the car goes straight.
-- The car already eases off to about 22 mph before the turn, also with no signal yet. In simulation a signal 130 ft before a tight corner is then enough, from 30, 40 and 50 mph. The gas or the other blinker calls it off for that turn.
+- The car already eases off to about 22 mph before the turn, also with no signal yet. In simulation a signal 130 ft before a tight corner is then enough, from 30, 40 and 50 mph. The gas or the other blinker calls it off for that turn. Drive straight past such a turn, and it stops easing off until you signal for one. It never eases off above 51 mph: there the route may be the frontage road's, so only your signal slows the car. Below that it still can, for a road up to 80 ft beside yours. Then press the gas.
 - With no destination set, **Smarter turns** (on by default) tells a corner from a lane change with the offline map. On a route it leaves the turns to Route turns while that is on: the two never act on the same turn.
 - PitStop > Navigate says what is in the way when route turns can't work. The route is only made once the car is on.
 - Signaling by yourself, do it about 8 seconds before the turn. On roads faster than about 45 mph, signal about 15 seconds before.

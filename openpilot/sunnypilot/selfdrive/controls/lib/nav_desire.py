@@ -203,6 +203,9 @@ NAV_STANDSTILL_SPEED = 0.1  # m/s
 # before the corner (measured for route_turn.py), too late from 40 mph; from 22 mph 40 m is enough.
 NAV_APPROACH_SPEED = 9.8  # m/s (22 mph)
 NAV_APPROACH_MARGIN = 28.  # m before the maneuver point
+# Not from faster: navd takes a car up to 25 m beside the route for one on it, so on a highway it may be the frontage road's turn. There
+# only the signal slows the car
+NAV_APPROACH_MAX_SPEED = 23.  # m/s (51 mph)
 NAV_APPROACH_LAG = 0.5  # m/s below the car's speed at most
 # "Signal Right": when the driver should signal for the route's turn. A signal then leaves time to react to it and still slows the car
 # gently: about 12 s before the turn at 40 mph, 9 at 25 mph.
@@ -835,6 +838,9 @@ class NavDesireController:
     self.started = False  # the current maneuver's turn desire went out to the model
     self.called_off = False  # the current maneuver's automatic turn and slowdown are off, until the driver signals for it
     self.auto_off = False  # the current maneuver's automatic turn is off, until the driver signals for it
+    self.cue_maneuver = -1  # the maneuver of the cue
+    self.eased_maneuver: int | None = None  # one the car eased down for, close by, with no signal
+    self.easing_ignored = False  # the driver drove straight past such a turn
     self.signal_cue: bool | None = None  # the side (left) the driver should signal to now, for the route's turn
     self.too_late_time = 0.  # s the signaled turn has been out of reach
     self.skipping = False  # it is: the car goes straight there
@@ -1114,7 +1120,10 @@ class NavDesireController:
     automatic turns, which have their own prompt, nor against a blinker that is already on for something else."""
     wanted = bool(pending and turn is not None and self.turn_enabled and not self.auto_enabled and lateral_active and side is None
                   and not self.started and nav.instruction is not None and self.lined_up)
-    near = self.signal_cue is not None or self.tracker.distance <= cue_distance(v_ego, self.turn_speed)
+    if not nav.long_active:  # the car won't slow down for it: only where a signal starts the turn at this speed
+      wanted &= v_ego <= (NAV_TURN_STOCK_NEAR_SPEED if turn != nav.right_hand_traffic else NAV_TURN_STOCK_FAR_SPEED)
+    near = (self.signal_cue is not None and self.cue_maneuver == self.maneuver_id) or self.tracker.distance <= cue_distance(v_ego, self.turn_speed)
+    self.cue_maneuver = self.maneuver_id
     stopped = v_ego <= NAV_TURN_CRAWL_SPEED
     in_time = self.tracker.distance > self._crawl_room(nav, turn) if stopped and turn is not None else not self._too_late(nav, v_ego)
     self.signal_cue = turn if wanted and near and in_time else None
@@ -1460,9 +1469,17 @@ class NavDesireController:
     limits = [(turn_speed_limit(nearest - self.odometer, speed), speed) for nearest, _, speed in self.pins.values()]
     if self.slowing:
       limits.append((turn_speed_limit(self.tracker.distance, self.turn_speed), self.turn_speed))
-    if (pending and not self.slowing and self.turn_enabled and not self.auto_enabled and side is None and not self.called_off
-        and lateral_active and nav.long_active and nav.instruction is not None):
+    # Easing down before the signal, also with the turn's blinker on from too far out to be its signal yet. A driver who drove straight
+    # past a turn the car eased down for goes another way: not again at every corner, until they signal for one.
+    if self.route_blinker is not None or self.started:
+      self.eased_maneuver, self.easing_ignored = None, False
+    elif self.eased_maneuver is not None and self.eased_maneuver != self.maneuver_id:
+      self.eased_maneuver, self.easing_ignored = None, True
+    if (pending and not self.slowing and self.turn_enabled and not self.auto_enabled and (side is None or side == turn) and not self.called_off
+        and not self.easing_ignored and v_ego <= NAV_APPROACH_MAX_SPEED and lateral_active and nav.long_active and nav.instruction is not None):
       limits.append((approach_speed_limit(self.tracker.distance, v_ego), NAV_APPROACH_SPEED))
+      if self.tracker.distance <= NAV_APPROACH_MARGIN:
+        self.eased_maneuver = self.maneuver_id
     limit, turn_speed = min(limits, default=(math.inf, 0.))
     self.speed_limit, self.limit_turn_speed = (limit, turn_speed) if math.isfinite(limit) else (0., 0.)
 

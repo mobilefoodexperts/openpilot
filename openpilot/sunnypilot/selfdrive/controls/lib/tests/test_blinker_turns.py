@@ -347,7 +347,8 @@ class TestTooLateForARouteTurn(OpenpilotTestCase):
     """At v toward the route's right turn, from d m before it. The distance after, and whether it was reported and slowed each frame."""
     late, limits = [], []
     for _ in range(round(seconds / DT_MDL)):
-      nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d, distanceRemaining=500. + d, lanes=[]),
+      nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d,
+                                                      distanceRemaining=kwargs.get('remaining', 500.) + d, lanes=[]),
                       long_active=not kwargs.get('gas', False), accel=kwargs.get('accel', 0.))
       cs = SimpleNamespace(vEgo=v, standstill=False, steeringAngleDeg=0., leftBlinker=side == 'left', rightBlinker=side == 'right',
                            leftBlindspot=False, rightBlindspot=False, steeringPressed=False, steeringTorque=0., brakePressed=False,
@@ -438,6 +439,27 @@ class TestEasesOffBeforeTheSignal(OpenpilotTestCase):
     _, _, limits = self.at(dh, 45., .5, 17.9, side=None)
     assert all(17. < limit < 17.9 for limit in limits)
 
+  def test_not_on_a_highway(self):
+    # navd takes a car up to 25 m beside the route for one on it: the turn may be the frontage road's
+    for mph, eased in ((45., True), (60., False)):
+      _, _, limits = self.at(helper(route_turns=True), 120., .5, mph * CV.MPH_TO_MS, side=None)
+      assert (limits[-1] > 0.) == eased, mph
+
+  def test_also_with_the_blinker_on_from_far_out(self):
+    dh = helper(route_turns=True)
+    _, _, limits = self.at(dh, 300., .3, 20.)  # too far out to be this turn's signal yet
+    assert dh.nav_desire.route_blinker is None and limits[-1] > 0.
+
+  def test_not_again_at_every_corner_after_driving_past_one(self):
+    dh = helper(route_turns=True)
+    d, _, limits = self.at(dh, 60., 5.5, 10., side=None)
+    assert any(limits) and d < 10.
+    d, _, _ = self.at(dh, d, 4., 10., side=None)
+    _, _, limits = self.at(dh, 100., 4., 10., side=None, remaining=400.)  # the next turn, on the new route
+    assert not any(limits)
+    d, _, limits = self.at(dh, 60., .5, 10., remaining=400.)  # signaled for: it slows, and eases down again from here on
+    assert limits[-1] > 0. and not dh.nav_desire.easing_ignored
+
   def test_who_calls_it_off(self):
     for how in ({'gas': True}, {'side': 'left'}):
       dh = helper(route_turns=True)
@@ -461,9 +483,11 @@ class TestSignalCue(OpenpilotTestCase):
   def drive(mph, side='right', signal_at=0., route_turns=True, active=True):
     """At a steady speed toward the route's right turn, 300 m ahead, to 5 m before it. The seconds before it each cue showed at."""
     dh, d, v, shown = helper(route_turns=route_turns), 300., mph * CV.MPH_TO_MS, []
+    long_active = side != 'stock'
+    side = side if long_active else None
     while d > 5.:
       nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d, distanceRemaining=500. + d, lanes=[]),
-                      long_active=True)
+                      long_active=long_active)
       run(dh, DT_MDL, side if d < signal_at else None, v=v, nav=nav, active=active)
       if dh.nav_turn_cue != TurnDirection.none:
         assert dh.nav_turn_cue == TurnDirection.turnRight
@@ -488,6 +512,17 @@ class TestSignalCue(OpenpilotTestCase):
     assert not self.drive(25., route_turns=False) and not self.drive(25., active=False)
     assert not self.drive(25., side='left', signal_at=300.)  # the blinker is on for something else
     assert not self.drive(25., signal_at=300.)  # already signaled
+
+  def test_without_openpilot_on_the_speed_only_where_a_signal_turns(self):
+    assert not self.drive(45., side='stock') and not self.drive(20., side='stock')
+    assert self.drive(11., side='stock')
+
+  def test_never_for_another_turn(self):
+    dh = helper(route_turns=True)
+    TestTooLateForARouteTurn.at(dh, 80., 1., 13., side=None)
+    assert dh.nav_turn_cue == TurnDirection.turnRight
+    TestTooLateForARouteTurn.at(dh, 400., 1., 13., side=None, remaining=900.)  # a new route
+    assert dh.nav_turn_cue == TurnDirection.none
 
   def test_waits_with_the_driver_at_a_red_light(self):
     dh = helper(route_turns=True)
