@@ -118,7 +118,7 @@ class TestRouteTurn(OpenpilotTestCase):
 
 def road(lanes, left=(), right=()):
   """lanes our way on a two way road, 0 unknown."""
-  return SimpleNamespace(lanes=lanes, left=list(left), right=list(right), noLaneLeft=lanes <= 1, noLaneRight=lanes == 1)
+  return SimpleNamespace(lanes=lanes, left=list(left), right=list(right), noLaneLeft=lanes <= 1, noLaneRight=lanes == 1, oneWay=False)
 
 
 class Car:
@@ -252,7 +252,7 @@ class TestWhichLane(OpenpilotTestCase):
     assert Car(2, see=LEFT_LANE).run(.1, left=True).hold
     assert Car(2, see=LEFT_LANE, left=[300.]).run(.1, left=True).hold
     assert not Car(2, see=LEFT_LANE, left=[170.]).run(.1, left=True).hold  # its turn lane
-    assert not Car(0, left=[170.]).run(.1, left=True).hold
+    assert Car(0, left=[170.]).run(.1, left=True).hold  # may be the oncoming side
     assert Car(1, left=[170.]).run(.1, left=True).hold
     assert not Car(2, see=RIGHT_LANE).run(.1, left=True).hold
 
@@ -265,11 +265,53 @@ class TestWhichLane(OpenpilotTestCase):
     car.see(*LEFT_LANE)
     turn = car.run(.1, left=True)
     assert turn.hold and turn.active
-    assert Car(2, see=RIGHT_LANE, route=(70., "turn", "left")).run(.1, left=True).hold  # too late for that
-    assert not Car(2, see=LEFT_LANE, route=(130., "turn", "right")).run(.1, right=True).hold
+    turn = Car(2, see=RIGHT_LANE, route=(70., "turn", "left")).run(.5, left=True)  # too late for that
+    assert turn.hold and not turn.active
+    # from the left lane there is no turn to the right, and no proof of a lane to go to
+    turn = Car(2, see=LEFT_LANE, route=(130., "turn", "right")).run(.1, right=True)
+    assert turn.hold and not turn.active
+
+  def test_passing_something_in_the_right_lane_is_no_turn(self):
+    turn = Car(2, see=RIGHT_LANE, left=[60.], v=12.5).run(1., left=True)
+    assert turn.hold and not turn.active
+
+  def test_the_next_street_does_not_matter(self):
+    for lanes in (0, 2):
+      assert Car(lanes, see=LEFT_LANE, left=[85., 170.], v=18.).run(.1, left=True).hold
+      assert Car(lanes, see=LEFT_LANE, left=[85., 170.]).run(.1, left=True, gas=True).hold
+
+  def test_merging_from_an_on_ramp(self):
+    car = Car(2, see=LEFT_LANE)
+    car.turn.set_road = lambda r, t, f=car.turn.set_road: f(SimpleNamespace(**{**vars(r), "oneWay": True}), t)
+    car.run(1.)
+    assert not car.run(.1, left=True).hold
+
+  def test_no_map_at_all(self):
+    car = Car(2, see=LEFT_LANE)
+    car.turn.road, car.map_on = None, False
+    assert not car.run(.1, left=True).hold
 
 
 class TestRoute(OpenpilotTestCase):
+  def after_the_turn(self, gas=False):
+    """On the new road navd's distance along the old one stands still at -3."""
+    car = Car(1, route=(60., "turn", "left"), v=6.)
+    car.run(7., left=True)
+    for i in range(200):
+      car.t += DT_MDL
+      car.turn.step(True, False, 6. if not gas else 12., car.t, nav(-3. + .6 * (i % 2)) if i % 20 == 0 else None, True, gas and i > 20)
+      yield i, car.turn
+
+  def test_done_after_the_turn(self):
+    for i, turn in self.after_the_turn():
+      if i > 100:  # 30 m on
+        assert turn.speed(12.) == math.inf, i
+
+  def test_gas_out_of_the_turn(self):
+    for i, turn in self.after_the_turn(gas=True):
+      if i > 24:
+        assert turn.speed(12.) == math.inf, i
+
   def test_uturn_only_holds(self):
     turn = Car(2, route=(100., "continue", "uturn")).run(.1, left=True)
     assert turn.hold and not turn.active
