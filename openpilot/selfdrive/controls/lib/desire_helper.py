@@ -41,7 +41,7 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, model=None):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     v_ego = carstate.vEgo
@@ -58,6 +58,8 @@ class DesireHelper:
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
 
     # this blinker is for a turn, or there is no lane on that side: never start a lane change. One that is already moving finishes
+    if model is not None:
+      self.route_turn.sides.update(model)
     self.route_turn.update(carstate.leftBlinker, carstate.rightBlinker, v_ego, time.monotonic(),
                            getattr(carstate, "gasPressed", False))
     held = self.route_turn.hold and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)

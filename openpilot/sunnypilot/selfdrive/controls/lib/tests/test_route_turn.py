@@ -9,7 +9,7 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.longitudinal_planner import A_CRUISE_MIN, get_cruise_accel
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
-from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn, TurnDirection
+from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RoadSides, RouteTurn, TurnDirection
 
 MPH = CV.MPH_TO_MS
 
@@ -123,10 +123,14 @@ def road(lanes, left=(), right=()):
 
 class Car:
   """Steps a RouteTurn at 20 Hz with the map shifting under the car."""
-  def __init__(self, lanes=2, left=(), right=(), v=12., route=None):
+  def __init__(self, lanes=2, left=(), right=(), v=12., route=None, see=(None, 0., 0.)):
     self.turn, self.t, self.v, self.driven = RouteTurn(), 0., v, 0.
     self.lanes, self.left, self.right, self.map_on, self.route = lanes, left, right, True, route
+    self.see(*see)
     self.run(1.5)
+
+  def see(self, edge, line=0., outer=0.):
+    self.turn.sides.edge, self.turn.sides.line, self.turn.sides.outer = edge, line, outer
 
   def run(self, seconds, left=False, right=False, gas=False, v=None):
     self.v = self.v if v is None else v
@@ -219,6 +223,50 @@ class TestMap(OpenpilotTestCase):
 
   def test_no_slowing_before_the_blinker(self):
     assert Car(1, left=[80.], right=[80.]).turn.speed(12.) == math.inf
+
+
+RIGHT_LANE, LEFT_LANE = (2.2, 0., 0.), (5.6, .9, .1)
+
+
+class TestWhichLane(OpenpilotTestCase):
+  def test_camera(self):
+    def model(edge, line, outer):
+      return SimpleNamespace(roadEdges=[SimpleNamespace(y=[-7.]), SimpleNamespace(y=[edge])], laneLineProbs=[.2, .8, line, outer])
+    for values, right, left in ((RIGHT_LANE, True, False), (LEFT_LANE, False, True), ((4.4, .1, 0.), False, False)):
+      sides = RoadSides()
+      for _ in range(3):
+        sides.update(model(*values))
+      assert (sides.nothing_right, sides.in_left_lane(2)) == (right, left)
+      assert not sides.in_left_lane(3) and not sides.in_left_lane(0)
+
+  def test_driveway_on_the_right(self):
+    assert Car(2, see=RIGHT_LANE).run(.1, right=True).hold
+    assert not Car(2, see=LEFT_LANE).run(.1, right=True).hold
+    assert not Car(2, see=RIGHT_LANE, v=25.).run(.1, right=True).hold  # an exit on a highway
+    car = Car(2, see=RIGHT_LANE)
+    car.map_on = False
+    car.run(4.)
+    assert car.run(.1, right=True).hold  # without a map too
+
+  def test_left_from_the_left_lane(self):
+    assert Car(2, see=LEFT_LANE).run(.1, left=True).hold
+    assert Car(2, see=LEFT_LANE, left=[300.]).run(.1, left=True).hold
+    assert not Car(2, see=LEFT_LANE, left=[170.]).run(.1, left=True).hold  # its turn lane
+    assert not Car(0, left=[170.]).run(.1, left=True).hold
+    assert Car(1, left=[170.]).run(.1, left=True).hold
+    assert not Car(2, see=RIGHT_LANE).run(.1, left=True).hold
+
+  def test_first_into_the_lane_for_the_turn(self):
+    for route, left in (((130., "turn", "left"), ()), (None, [110.])):
+      car = Car(2, see=RIGHT_LANE, left=left, route=route)
+      assert not car.run(.1, left=True).hold
+    car = Car(2, see=RIGHT_LANE, route=(130., "turn", "left"))
+    car.run(1., left=True)
+    car.see(*LEFT_LANE)
+    turn = car.run(.1, left=True)
+    assert turn.hold and turn.active
+    assert Car(2, see=RIGHT_LANE, route=(70., "turn", "left")).run(.1, left=True).hold  # too late for that
+    assert not Car(2, see=LEFT_LANE, route=(130., "turn", "right")).run(.1, right=True).hold
 
 
 class TestRoute(OpenpilotTestCase):
