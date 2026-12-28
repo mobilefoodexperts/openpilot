@@ -46,8 +46,8 @@ class DrivingLayoutMici(NavScroller):
                                                       "it only changes lanes. Something beside the car holds the turn: look, then nudge the wheel. " +
                                                       "Keep your hands light: a steady push gives you the wheel back.")
     self._turn_slowdown = BigParamControl("slow for turns (alpha)", "TurnSlowdown",
-                                          description="With blinker turns: once you signal at 20 mph or below, slows to about 15 mph for a left and 12 for a " +
-                                                      "right, then speeds back up. Needs alpha longitudinal. The gas or blinker off ends it. " +
+                                          description="With blinker turns: once you signal at 20 mph or below, slows to 15 mph, or down to 10 for a tight " +
+                                                      "corner, then speeds back up. Needs alpha longitudinal. The gas or blinker off ends it. " +
                                                       "It can't see cross traffic or people.")
     self._stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
                                            description="Steers more into signaled turns below 18 mph when the car turns too wide or gives up halfway. " +

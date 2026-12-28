@@ -25,21 +25,30 @@ NAV_TURN_ALERT_RESET = 5.  # s the limit lets go of the car, or is off, before t
 
 # The turn speeds are fixed numbers (15 mph far side, 12 near side), but a corner can be tighter than they allow. On a Model X at
 # street corners (Dec 28, 2026) three of four were 29-31 ft of radius, left turns too: openpilot's 3 m/s^2 cap allows about 12 mph
-# there, and at 15 the car would run wide. So once the car is about down to turn speed and the turn command is out, the tightest
-# point the driving model plans toward the signaled side lowers the speed further, never below NAV_TURN_SPEED (10 mph).
+# there, and at 15 the car would run wide. So once the turn command is out, which is close to the turn, the tightest point the
+# driving model plans toward the signaled side lowers the speed further, never below NAV_TURN_SPEED (10 mph).
 CORNER_LAT_ACCEL = 2.5  # m/s^2, the hardest that car cornered in those turns: 10.5 mph at 29 ft, 13.9 at 51 ft
 CORNER_HORIZON = 4.  # s of the model's plan
 CORNER_TAU = 0.3  # s, low-pass: the plan jumps from frame to frame
-CORNER_LIMIT_MARGIN = 0.5  # m/s above turn speed; farther from the turn a bend in the road is not the corner
+# A signal close to a tight corner leaves less room than the gentle slowdown needs: from 20 mph and 66 ft it would reach a 29 ft
+# corner at 15 mph. So it brakes as hard as the distance to the planned corner asks for, up to this.
+CORNER_MAX_DECEL = 2.5  # m/s^2
+CORNER_JERK = 3.  # m/s^3
+CORNER_START = 0.7  # the corner starts where the plan bends this much of its tightest
+CORNER_RESPONSE = 0.4  # s the car takes to follow
+CORNER_MIN_ROOM = 3.  # m; in the corner itself a fraction of a mph too much must not brake hard
 
 
-def planned_corner(model, sign: float) -> float:
-  """The tightest curvature (1/m) the model plans toward the side of sign (+ right), 0 without a usable plan."""
+def planned_corner(model, sign: float) -> tuple[float, float]:
+  """(The tightest curvature (1/m) the model plans toward the side of sign (+ right), m to where that corner starts), 0 without."""
   t, yaw_rate, v = (np.array(x, dtype=float) for x in (model.orientationRate.t, model.orientationRate.z, model.velocity.x))
-  if sign == 0. or len(t) < 2 or not len(t) == len(yaw_rate) == len(v):
-    return 0.
+  if sign == 0. or len(t) < 2 or not len(t) == len(yaw_rate) == len(v) or not np.all(np.isfinite([t, yaw_rate, v])):
+    return 0., 0.
   k = (sign * yaw_rate / np.maximum(v, 1.))[t <= CORNER_HORIZON]
-  return max(float(np.max(k)), 0.) if len(k) and np.all(np.isfinite(k)) else 0.
+  if not len(k) or np.max(k) <= 0.:
+    return 0., 0.
+  start = int(np.argmax(k >= CORNER_START * np.max(k)))
+  return float(np.max(k)), float(np.sum((v[1:start + 1] + v[:start]) / 2. * np.diff(t[:start + 1])))
 
 
 class NavTurnSpeedController:
@@ -68,20 +77,22 @@ class NavTurnSpeedController:
     limit = float(sm['modelDataV2SP'].navTurnSpeed)
     return limit if math.isfinite(limit) and limit > 0. else 0.
 
-  def corner_speed(self, sm, limit: float, turn_speed: float) -> float:
-    """turn_speed, or less where the corner the model plans is too tight for it."""
-    k = 0.
-    if 0. < limit <= turn_speed + CORNER_LIMIT_MARGIN and sm.seen.get('modelV2', False):
-      k = planned_corner(sm['modelV2'], turn_sign(sm['modelDataV2SP'].laneTurnDirection))
-    self.corner += DT_MDL / (CORNER_TAU + DT_MDL) * (k - self.corner)
-    if limit <= 0.:
-      self.corner = 0.
-    return min(turn_speed, max(math.sqrt(CORNER_LAT_ACCEL / max(self.corner, 1e-4)), NAV_TURN_SPEED))
+  def update_corner(self, sm, limit: float, turn_speed: float, v_ego: float) -> tuple[float, float]:
+    """(turn_speed, or less where the corner the model plans is too tight for it, m/s^2 of braking it takes to be that slow there)."""
+    k = distance = 0.
+    if limit > 0. and sm.seen.get('modelV2', False):
+      k, distance = planned_corner(sm['modelV2'], turn_sign(sm['modelDataV2SP'].laneTurnDirection))
+    self.corner = 0. if limit <= 0. else self.corner + DT_MDL / (CORNER_TAU + DT_MDL) * (k - self.corner)
+    speed = min(turn_speed, max(math.sqrt(CORNER_LAT_ACCEL / max(self.corner, 1e-4)), NAV_TURN_SPEED))
+    if k <= 0. or v_ego <= speed:
+      return speed, 0.
+    room = max(distance - v_ego * CORNER_RESPONSE, CORNER_MIN_ROOM)
+    return speed, min((v_ego ** 2 - speed ** 2) / (2. * room), CORNER_MAX_DECEL)
 
   def update(self, sm, long_enabled: bool, long_override: bool, v_ego: float, a_prev: float, events_sp) -> None:
     limit = self.published_limit(sm)
     turn_speed = (float(sm['modelDataV2SP'].navTurnSpeedFinal) if limit > 0. else 0.) or NAV_TURN_SPEED
-    corner_speed = self.corner_speed(sm, limit, turn_speed)
+    corner_speed, corner_decel = self.update_corner(sm, limit, turn_speed, v_ego)
     if corner_speed < turn_speed:
       limit = min(limit, corner_speed)
       turn_speed = corner_speed
@@ -94,7 +105,10 @@ class NavTurnSpeedController:
       # planner's last output, so harder braking the planner had for something else never lingers here.
       profile_decel = NAV_TURN_DECEL if self.v_target > turn_speed + 1e-3 else 0.
       a_desired = float(np.clip(self.v_target - v_ego - profile_decel, -NAV_TURN_MAX_DECEL, ACCEL_MAX))
-      self.a_target = max(a_desired, a_prev - NAV_TURN_JERK * DT_MDL)
+      jerk = NAV_TURN_JERK
+      if corner_decel > max(-a_desired, NAV_TURN_DECEL):
+        a_desired, jerk = -corner_decel, CORNER_JERK
+      self.a_target = max(a_desired, a_prev - jerk * DT_MDL)
 
     # one alert per approach: it re-arms once the limit has let go of the car for a while, as between two turns, where the
     # next turn's limit is far above the car's speed; holding turn speed through a turn keeps it. While the car moves into a

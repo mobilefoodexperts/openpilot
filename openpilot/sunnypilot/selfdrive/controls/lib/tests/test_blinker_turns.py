@@ -166,8 +166,9 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
       speeds.append(v / CV.MPH_TO_MS)
     return speeds, alerts
 
-  @parameterized.expand([('left', 15.), ('right', 12.)])
-  def test_from_cruise_at_20(self, side, corner_mph):
+  @parameterized.expand([('left',), ('right',)])
+  def test_from_cruise_at_20(self, side):
+    corner_mph = 15.
     speeds, alerts = self.drive(helper(slowdown=True), side, 20.)
     at = lambda t: speeds[round(t / DT_MDL)]  # noqa: E731
     assert at(.4) > 19.9 and corner_mph - 1. < at(6.) < corner_mph + 1.5 and corner_mph - 1. < at(8.) < corner_mph + 1.
@@ -176,13 +177,44 @@ class TestSlowsForTheTurn(OpenpilotTestCase):
     assert decel < 1.5  # gently
 
   @parameterized.expand([  # corners measured on a Model X on Dec 28, 2026, and the speed it took them at by itself
-    ('left', 8.9, 9.2), ('left', 15.4, 13.4), ('left', 9.6, 8.7), ('right', 8.8, 10.4)])
+    ('left', 8.9, 9.2), ('left', 15.4, 13.4), ('left', 9.6, 8.7), ('right', 8.8, 10.4), ('right', 15.4, 13.4)])
   def test_slows_more_for_a_tight_corner(self, side, radius, driven):
     speeds, alerts = self.drive(helper(slowdown=True), side, 20., radius=radius)
     v = speeds[round(7. / DT_MDL)]
     assert (v * CV.MPH_TO_MS) ** 2 / radius < 2.9  # inside openpilot's 3 m/s^2 cap, so the car can follow the corner
     assert 9.5 < v < driven + 2.5 and len(alerts) == 1
     assert speeds[-1] > 14.  # and it lets go after
+
+  def test_brakes_harder_only_when_signaled_late(self):
+    """A 29 ft corner from 20 mph, signaled 66 ft (2.2 s) or 140 ft (4.8 s) before it."""
+    def hardest(corner_at):
+      speeds, _ = self.drive(helper(slowdown=True), 'left', 20., corner_at=corner_at, radius=8.9)
+      # the corner is at a fixed time here and the car slows on the way, so it is a little closer than those distances
+      assert speeds[round((corner_at + .5) / DT_MDL)] < 12.
+      return max((a - b) * CV.MPH_TO_MS / DT_MDL for a, b in itertools.pairwise(speeds))
+    late, early = hardest(2.7), hardest(5.3)
+    assert early < 1.6 < late < 2.6
+
+  @parameterized.expand(SIDES)
+  def test_lets_go_as_the_wheel_unwinds(self, side, desire, held):
+    dh = helper(slowdown=True)
+    run(dh, 1., side)
+    for angle, limited in ((200., True), (320., True), (200., True), (140., True), (120., False), (60., False)):
+      run(dh, .3, side, angle=angle)
+      assert (dh.turn_speed_limit[0] > 0.) == limited, angle
+
+  def test_a_little_too_fast_in_the_corner_brakes_gently(self):
+    s = NavTurnSpeedController(SimpleNamespace(openpilotLongitudinalControl=True))
+    msg, model = messaging.new_message('modelDataV2SP').modelDataV2SP, messaging.new_message('modelV2').modelV2
+    msg.navTurnSpeed = msg.navTurnSpeedFinal = 6.7
+    msg.laneTurnDirection = TurnDirection.turnLeft
+    v, radius, a = 6.2, 14., 0.  # 13.9 mph where 13.2 is right
+    model.orientationRate.t, model.velocity.x, model.orientationRate.z = [.25 * n for n in range(33)], [v] * 33, [-v / radius] * 33
+    for _ in range(40):
+      sm = type('SM', (dict,), {'seen': {'modelDataV2SP': True, 'modelV2': True}, 'recv_time': {'modelDataV2SP': time.monotonic()}})
+      s.update(sm(modelDataV2SP=msg, modelV2=model), True, False, v, a, SimpleNamespace(add=lambda e: None))
+      a = s.a_target
+    assert -.8 < a < 0.
 
   def test_wide_corner_or_the_other_side_changes_nothing(self):
     plain, _ = self.drive(helper(slowdown=True), 'left', 20.)

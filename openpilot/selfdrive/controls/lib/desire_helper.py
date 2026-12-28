@@ -252,16 +252,16 @@ class DesireHelper:
       elif self.lane_change_state == LaneChangeState.off:
         self.desire = self.nav_desire.keep_desire
 
-    self.update_turn_speed(carstate, signaled, held if lateral_active else None, nav.right_hand_traffic if nav is not None else True)
+    self.update_turn_speed(carstate, signaled, held if lateral_active else None)
     self.alc.update_state()
 
-  def update_turn_speed(self, carstate, signaled: bool | None, held: bool | None, right_hand_traffic: bool) -> None:
+  def update_turn_speed(self, carstate, signaled: bool | None, held: bool | None) -> None:
     """The slowdown for a signaled turn without a route: a route's turn has its own."""
     route = self.nav_desire.owns_turn_desire or self.route_blinker_side is not None or self.nav_desire.speed_limit > 0.
     side = None
     if not route:
       side = held if self.lane_turn_direction == TurnDirection.none else self.lane_turn_direction == TurnDirection.turnLeft
-    self.blinker_turn_speed.update(side, signaled, self.turn_started, carstate, right_hand_traffic)
+    self.blinker_turn_speed.update(side, signaled, self.turn_started, carstate)
 
   @property
   def turn_speed_limit(self) -> tuple[float, float]:
