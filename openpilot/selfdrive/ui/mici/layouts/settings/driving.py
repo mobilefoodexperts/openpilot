@@ -38,6 +38,13 @@ class DrivingLayoutMici(NavScroller):
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
                                           description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
 
+    self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
+                                        description="Makes the turns on your route when you confirm each one with the blinker: signal about 8 seconds " +
+                                                    "before the turn and keep it on. Slows to about 15 mph for a left and 12 for a right. Needs " +
+                                                    "navigation and alpha longitudinal. It can't see cross traffic or people: check that it's clear, " +
+                                                    "hands on the wheel, foot over the brake. Blinker off calls it off until Turning shows. " +
+                                                    "After that, steer or brake.")
+
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
@@ -47,6 +54,7 @@ class DrivingLayoutMici(NavScroller):
       self._lane_guard,
       self._set_speed_assist,
       self._follow_buffer,
+      self._route_turns,
       enable_openpilot,
     ])
 
@@ -57,6 +65,7 @@ class DrivingLayoutMici(NavScroller):
       ("LaneGuardEnabled", self._lane_guard),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
+      ("NavTurnDesire", self._route_turns),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
     )
