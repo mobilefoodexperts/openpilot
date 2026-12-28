@@ -31,6 +31,7 @@ IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 JOIN_FRAMES = int(1.5 / DT_CTRL)
 # HW1: after Park or Reverse steering comes back by itself, but only once the car rolls: never turn the wheel of a parked car
 ROLLING = 1.5  # m/s
+DRIVER_FRAMES = int(0.5 / DT_CTRL)  # a pedal or the stalk this shortly before cruise ended means the driver ended it
 
 
 class ModularAssistiveDrivingSystem:
@@ -44,6 +45,7 @@ class ModularAssistiveDrivingSystem:
     self.available = False
     self.lateral_mismatch_counter = 0
     self.join_frames = 0
+    self.driver_frames = 0
     self.gear_pause = False  # HW1: steering paused by Park or Reverse
     self.allow_always = False
     self.no_main_cruise = False
@@ -285,6 +287,14 @@ class ModularAssistiveDrivingSystem:
         alert_types = self.selfdrive.state_machine.current_alert_types
         if ET.ENABLE not in alert_types:  # one pull started both: the sound is already on its way
           alert_types.append(ET.ENABLE)
+
+    # HW1: the car ended cruise by itself while steering stays on. Nothing else tells the driver: MADS takes the disengage sound away
+    if CS.brakePressed or CS.gearShifter != GearShifter.drive or any(be.pressed for be in CS.buttonEvents):
+      self.driver_frames = DRIVER_FRAMES
+    else:
+      self.driver_frames = max(self.driver_frames - 1, 0)
+    if self.stalk_switching and self.active and self.selfdrive.enabled_prev and not self.selfdrive.enabled and self.driver_frames == 0:
+      self.events_sp.add(EventNameSP.cruiseEndedByCar)
 
     # Copy of previous SelfdriveD states for MADS events handling
     self.selfdrive.enabled_prev = self.selfdrive.enabled

@@ -160,8 +160,8 @@ class TestSelfdrived(OpenpilotTestCase):
 
 class TestEvents(OpenpilotTestCase):
   @parameterized.expand([
-    ('navTurnAcross', 28, "Turning Across Traffic", "Brake for oncoming traffic", AudibleAlertSP.prompt),
-    ('navTurnSignal', 29, "Signal for Route Turn", "It won't turn by itself here", AudibleAlertSP.promptSingleLow),
+    ('navTurnAcross', 31, "Turning Across Traffic", "Brake for oncoming traffic", AudibleAlertSP.prompt),
+    ('navTurnSignal', 32, "Signal for Route Turn", "It won't turn by itself here", AudibleAlertSP.promptSingleLow),
   ])
   def test_alert(self, name, number, text_1, text_2, sound):
     event = getattr(EventNameSP, name)
@@ -247,7 +247,8 @@ class TestEvents(OpenpilotTestCase):
     # as upstream's test_alerts does for its events. hyundaiRadarTracksConfirmed has had no entry since before this branch,
     # and nothing raises it.
     missing = [name for name, number in EventNameSP.schema.enumerants.items()
-               if not name.endswith('DEPRECATED') and number not in EVENTS_SP and name != 'hyundaiRadarTracksConfirmed']
+               if not name.endswith('DEPRECATED') and number not in EVENTS_SP and name != 'hyundaiRadarTracksConfirmed'
+               and name not in ('jetlinkReady', 'jetlinkLost')]  # numbers reserved for the tesla-jetlink build, not raised in this one
     assert not missing
 
   def test_alert_sanity(self):

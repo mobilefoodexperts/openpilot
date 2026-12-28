@@ -1,4 +1,4 @@
-Tesla 0.1.14 (2026-12-28)
+Tesla 0.1.15 (2026-12-28)
 ========================
 * One pull of the cruise stalk now starts cruise and steering together. To start them with two pulls, turn Unified Engagement Mode off (Steering > MADS Settings)
 * Drive view: the road picture on the Tesla's own screen. Join the comma's hotspot and open 100.100.0.1/drive

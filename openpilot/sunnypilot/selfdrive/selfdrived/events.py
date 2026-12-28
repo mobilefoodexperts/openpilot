@@ -120,6 +120,14 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.steerRequired, AudibleAlert.prompt, 4.),
   },
 
+  EventNameSP.cruiseEndedByCar: {
+    ET.WARNING: Alert(
+      "Cruise Off: Steering Only",
+      "The car turned cruise off. You control the speed",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 4.),
+  },
+
   EventNameSP.manualLongitudinalRequired: {
     ET.WARNING: Alert(
       "Smart/Adaptive Cruise Control: OFF",
