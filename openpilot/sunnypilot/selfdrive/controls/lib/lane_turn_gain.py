@@ -21,12 +21,12 @@ ahead when it bends further toward the signalled side than the action.
   read TURN_PLAN_FAR_LEAD ahead. The caps are the same.
 - Blended in and out over ~0.5 s, so the blinker cancelling mid-unwind doesn't step the command.
 - The plan curvature is low-passed (TURN_PLAN_SMOOTH_TAU): read raw it jumps frame to frame and the wheel wobbles.
-- Right turns are capped at TURN_RIGHT_MAX_RATIO x the action (not below TURN_RIGHT_MIN_CAP): on route 000000b3
+- Right turns are capped at TURN_RIGHT_MAX_RATIO x the action: on route 000000b3
   right turns ran 1.5-1.9x the model and clipped the curb (rear wheels track inside). Left turns had the full plan there. On the Model X
   it asked for 337 deg in a left turn that the car made well with 130 to 210 (Dec 28, 2026), so they have a cap too, a looser one.
 - Only on the way in: once the action unwinds below TURN_EXIT_FRACTION of its peak, following fades out and the
   action steers the exit. Route 000000b4: the plan (smoothed, with the turn desire still on) stayed above
-  TURN_RIGHT_MIN_CAP while the action straightened, so the wheel held ~-250 deg after the turn until the driver took over.
+  0.08 while the action straightened, so the wheel held ~-250 deg after the turn until the driver took over.
 - clip_curvature and the car's steering limits (EPAS angle envelope, ISO lateral accel) still apply.
 
 A fixed gain on top (Left/Right Turn Strength, 0798a46..b83f28e) was dropped after route 000000a2:
@@ -58,9 +58,7 @@ TURN_STOPPED = 0.3                 # m/s
 TURN_SLOW_BP = [1.0, 1.6]          # m/s, in the corner: from a walk, never as the car stands
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
 TURN_RIGHT_MAX_RATIO = 1.3         # right turns: follow the plan to at most 1.3x the action's curvature...
-TURN_RIGHT_MIN_CAP = 0.08          # 1/m ...but always allow up to this, so a lagging action can still turn in
 TURN_LEFT_MAX_RATIO = 1.3          # the same for left turns. 1.6 added up to 105 deg in left turns the car made by itself (Dec 28, 2026)
-TURN_LEFT_MIN_CAP = 0.08
 TURN_EXIT_FRACTION = 0.8           # once the action falls below this share of its peak in the turn, the turn is unwinding...
 TURN_EASE_OFF = [0.85, 0.97]       # share of the peak: the request eases off, so the help does first. Not latched, a dip on the way in is over soon
 TURN_EXIT_MIN_PEAK = 0.04          # 1/m ...(only for a real turn: peak tighter than ~25 m radius)
@@ -183,8 +181,10 @@ class LaneTurnGain:
       follow *= float(np.interp(s, [-TURN_OTHER_WAY, 0.0], [0.0, 1.0]))
       if p > TURN_PLAN_MIN_CURVATURE and p > s:
         target = min(p, max(s, TURN_PLAN_MAX_CURVATURE))
-        ratio, cap = (TURN_RIGHT_MAX_RATIO, TURN_RIGHT_MIN_CAP) if self.direction > 0.0 else (TURN_LEFT_MAX_RATIO, TURN_LEFT_MIN_CAP)
-        target = min(target, max(s, ratio * s, cap))
+        # only a share of what the model asks for itself, and nothing when it asks for nothing. There was a least amount here: on Dec 28, 2026 it
+        # turned 41 deg from the model into 98 in a turn that came too early
+        ratio = TURN_RIGHT_MAX_RATIO if self.direction > 0.0 else TURN_LEFT_MAX_RATIO
+        target = min(target, max(s, ratio * s))
         curvature = self.direction * (s + follow * (target - s))
 
     return curvature

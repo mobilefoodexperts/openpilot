@@ -9,9 +9,21 @@ from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.selfdrive.controls.lib.longitudinal_planner import A_CRUISE_MIN, get_cruise_accel
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
+from openpilot.sunnypilot.selfdrive.controls.lib import route_turn
 from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RoadSides, RouteTurn, TurnDirection
 
 MPH = CV.MPH_TO_MS
+
+
+class AnySpeed(OpenpilotTestCase):
+  """The logic itself, without the 20 mph limit. TestTopSpeed is about the limit."""
+  def setUp(self):
+    super().setUp()
+    self.top_speed, route_turn.TOP_SPEED = route_turn.TOP_SPEED, math.inf
+
+  def tearDown(self):
+    route_turn.TOP_SPEED = self.top_speed
+    super().tearDown()
 
 
 def nav(distance, kind="turn", modifier="left"):
@@ -57,7 +69,7 @@ class FakeMap(FakeNav):
     self.frame += 1
 
 
-class TestRouteTurn(OpenpilotTestCase):
+class TestRouteTurn(AnySpeed):
   def test_only_for_the_turn_the_blinker_is_on_for(self):
     assert one_step(100).direction == TurnDirection.turnLeft
     assert one_step(100, left=False, right=True, modifier="sharp right").direction == TurnDirection.turnRight
@@ -137,6 +149,13 @@ class TestRouteTurn(OpenpilotTestCase):
     turn.step(False, False, 7., .05)
     assert not turn.too_early
 
+  def test_a_wrong_match_does_not_count_for_the_next_corner(self):
+    turn = one_step(32, v=7.)
+    assert not turn.too_early
+    turn.step(True, False, 7., .05, nav(900.))  # that was not the corner
+    turn.step(True, False, 7., .1, nav(60.))
+    assert turn.active and turn.too_early
+
   def test_told_stays_told(self):
     turn = one_step(20, v=5.)
     assert not turn.too_early
@@ -182,7 +201,7 @@ class Car:
     return self.turn
 
 
-class TestMap(OpenpilotTestCase):
+class TestMap(AnySpeed):
   # the first 18 m are driven before the blinker; on more lanes a left turn is made from the left lane
   def test_street_close_is_a_turn(self):
     for lanes in (0, 1, 2):
@@ -262,7 +281,7 @@ class TestMap(OpenpilotTestCase):
     assert Car(1, left=[80.], right=[80.]).turn.speed(12.) == math.inf
 
 
-class TestWhichLane(OpenpilotTestCase):
+class TestWhichLane(AnySpeed):
   def test_camera(self):
     def model(edge, line, outer):
       return SimpleNamespace(roadEdges=[SimpleNamespace(y=[-7.]), SimpleNamespace(y=[edge])], laneLineProbs=[.2, .8, line, outer])
@@ -342,7 +361,7 @@ class TestWhichLane(OpenpilotTestCase):
     assert not car.run(.1, left=True).hold
 
 
-class TestRoute(OpenpilotTestCase):
+class TestRoute(AnySpeed):
   def test_says_a_turn_comes_only_before_it(self):
     car = Car(1, route=(160., "turn", "left"), v=10.)
     assert not car.turn.in_window
@@ -398,7 +417,7 @@ class TestRoute(OpenpilotTestCase):
     assert car.run(3.).speed(8.) > 15.
 
 
-class TestDrive(OpenpilotTestCase):
+class TestDrive(AnySpeed):
   def drive(self, mph, blinker_at, start=350., lag=0., route=True, lanes=None):
     """Drives up to a left turn with the lane changes set to no nudge. The car follows the cruise law."""
     params = Params()
@@ -533,3 +552,37 @@ class TestDrive(OpenpilotTestCase):
             if not set(desires) <= {wanted[second], log.Desire.none} or desires.count(wanted[second]) < .9 * len(desires) or speed > 18.8:
               bad.append((gap, first, second, wait, lag, round(speed, 1)))
     assert not bad, f"{len(bad)} of 96: {bad}"
+
+
+class TestTopSpeed(OpenpilotTestCase):
+  """Nothing at all from 20 mph on, whatever the map, the route and the camera say."""
+  def test_nothing_over_20_mph(self):
+    for v in (20 * MPH, 25 * MPH, 45 * MPH, 55 * MPH, 70 * MPH, 80 * MPH):
+      for lanes in (0, 1, 2):
+        for route in (None, (120., "turn", "left"), (120., "turn", "right"), (90., "turn", "uturn")):
+          for side in ("left", "right"):
+            for see in (LEFT_LANE, RIGHT_LANE):
+              car = Car(lanes, left=[100., 160.], right=[100., 160.], v=v, route=route, see=see)
+              for _ in range(40):
+                turn = car.run(.1, **{side: True})
+                assert not turn.hold and not turn.active and not turn.too_early and not turn.in_window, (v, lanes, route, side)
+                assert turn.speed(v) == math.inf, (v, lanes, route, side)
+
+  def test_ends_when_the_car_gets_faster(self):
+    car = Car(1, left=[100.], v=8.)
+    assert car.run(.5, left=True).active and car.turn.hold
+    turn = car.run(.1, left=True, v=9.5)
+    assert not turn.active and not turn.hold and turn.speed(9.5) == math.inf
+
+  def test_the_blinker_counts_as_new_below_it(self):
+    car = Car(1, left=[100.], v=12.)
+    assert not car.run(1., left=True).active
+    turn = car.run(.5, left=True, v=8.)
+    assert turn.active and turn.hold
+
+  def test_lane_change_as_in_the_original(self):
+    drive = TestDrive.drive
+    for mph in (22, 29, 45, 65):
+      for lanes in (1, 2):
+        with_it, without = (drive(self, mph, 200., lanes=lanes, route=on)[0] for on in (True, False))
+        assert log.Desire.laneChangeLeft in with_it and with_it == without, (mph, lanes)

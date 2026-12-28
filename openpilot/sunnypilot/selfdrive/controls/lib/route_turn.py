@@ -33,6 +33,10 @@ NONE, LEFT, RIGHT = TurnDirection.none, TurnDirection.turnLeft, TurnDirection.tu
 TURN_TYPES = ("turn", "end of road", "continue", "new name")
 TURN_MODIFIERS = {"left": LEFT, "sharp left": LEFT, "right": RIGHT, "sharp right": RIGHT}
 
+# Boki, Dec 28, 2026: nothing may change over 20 mph, on the highway or in a lane change. From here on this does nothing at all: no slowing, no
+# held lane change, no message. A blinker that is still on when the car gets slower counts as new
+TOP_SPEED = 20 * CV.MPH_TO_MS
+
 WINDOW = 140.  # m to the crossing: a blinker this close is for the turn, a sooner one for the turn lane
 MULTI_WINDOW = 105.  # m, from the map with more lanes. On our drives the turns were within 101 m, the nearest lane change was at 152 m
 MULTI_SPEED_MAX = 35 * CV.MPH_TO_MS
@@ -109,6 +113,7 @@ class RouteTurn:
   def reset(self) -> None:
     self.enabled = False
     self.last_t: float | None = None
+    self.fast = False
     # the route
     self.nav_t = -math.inf
     self.nav_direction = NONE
@@ -197,9 +202,13 @@ class RouteTurn:
     if not on_route:
       self.nav_direction, self.nav_uturn = NONE, False
 
+    self.fast = v_ego >= TOP_SPEED
     blinker = NONE
-    if left_blinker != right_blinker:
+    if left_blinker != right_blinker and not self.fast:
       blinker = LEFT if left_blinker else RIGHT
+    if self.fast:
+      self._stop_slowing()
+      self.passing = -math.inf
     came_on = blinker != self.blinker
     if came_on:
       self.blinker = blinker
@@ -286,7 +295,7 @@ class RouteTurn:
       gone = False
     if self.distance > IN_CROSSING and (blinker != self.direction or gone):
       if gone:
-        self.turn_at = math.inf  # a wrong match: as without a map
+        self.turn_at, self.told = math.inf, False  # a wrong match: as without a map, and the next one counts anew
       self._stop_slowing()
 
   def _stop_slowing(self) -> None:
@@ -304,10 +313,12 @@ class RouteTurn:
   @property
   def in_window(self) -> bool:
     """Time to say that a turn comes. Not in the crossing any more: just after the turn navd can still be a few meters before it."""
-    return self.nav_direction != NONE and IN_CROSSING < self.nav_distance < WINDOW and not self.passed
+    return not self.fast and self.nav_direction != NONE and IN_CROSSING < self.nav_distance < WINDOW and not self.passed
 
   def approach_speed(self) -> float:
     """The speed before the blinker is on, inf when there is no turn ahead."""
+    if self.fast:
+      return math.inf
     if self.passing > -AFTER_TURN:
       return APPROACH_SPEED
     if self.nav_direction == NONE or self.declined or self.nav_distance < 0.:
