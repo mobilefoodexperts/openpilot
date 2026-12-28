@@ -120,7 +120,8 @@ class LongitudinalPlannerSP:
       elif self.route_turn.in_window:
         left = self.route_turn.nav_direction == TurnDirection.turnLeft
         self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
-    if self.route_turn.hold and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
+    # not while the car already slows for the route's turn the driver signaled for
+    if self.route_turn.hold and not self.route_turn.active and not self.nav_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
       self.events_sp.add(EventNameSP.laneChangeHeld)
     return self.output_v_target, self.output_a_target
 

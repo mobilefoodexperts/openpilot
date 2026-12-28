@@ -265,8 +265,8 @@ class TestDrive(OpenpilotTestCase):
     while distance > -20 and clock[0] < 60:
       source.distance, source.v = distance, v
       left = distance < blinker_at
-      CS = SimpleNamespace(vEgo=v, leftBlinker=left, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
-                           steeringPressed=False, steeringTorque=0, brakePressed=False)
+      CS = SimpleNamespace(vEgo=v, standstill=False, steeringAngleDeg=0., gasPressed=False, leftBlinker=left, rightBlinker=False,
+                           leftBlindspot=False, rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False)
       helper.update(CS, True, 1.0)
       desires.add(helper.desire)
       a = get_cruise_accel(min(mph * MPH, helper.route_turn.speed(v)), v, a, a, DT_MDL,
@@ -341,6 +341,34 @@ class TestWithTheOtherRouteTurns(OpenpilotTestCase):
   def test_still_no_lane_change_into_oncoming_traffic(self):
     turn = self.signal(True, True, one_lane=True)
     assert turn.hold and not turn.active and turn.speed(9.) == math.inf
+
+  def test_a_route_that_comes_up_mid_turn_does_not_end_the_slowdown(self):
+    for appears_at in (60., 40., 22., 5.):
+      turn = RouteTurn()
+      turn.route_elsewhere = True
+      d, v = 130., 9.
+      for i in range(400):
+        t, d = i * .05, d - v * .05
+        turn.set_road(SimpleNamespace(noLaneLeft=False, noLaneRight=False, left=[d] if d > 0. else [], right=[]), t)
+        turn.step(t >= 4., False, v, t, nav(d + 300., modifier="right") if d < appears_at else None)
+        if t > 5. and d > -20.:
+          assert turn.active and turn.speed(v) < 13., (appears_at, d)
+        if d < -30.:
+          assert not turn.active and turn.speed(v) == math.inf
+          break
+      else:
+        raise AssertionError("never past the corner")
+
+  def test_no_lane_change_while_navd_is_silent(self):
+    for silent, hold in ((.5, False), (4., True), (11., True), (13., False)):
+      turn = RouteTurn()
+      turn.route_elsewhere = True
+      v, d = 13., 60. + 13. * silent
+      for i in range(round(silent / .05)):
+        turn.step(False, False, v, i * .05, nav(d) if i == 0 else None)
+      turn.step(True, False, v, silent, None)
+      assert turn.hold is hold, silent
+      assert not turn.active and turn.speed(v) == math.inf  # nor does it slow for a turn it does not have
 
   def test_the_map_still_counts_without_a_route(self):
     turn = self.signal(False, True)
