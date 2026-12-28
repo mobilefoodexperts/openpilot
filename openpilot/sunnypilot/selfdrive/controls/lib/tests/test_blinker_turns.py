@@ -420,6 +420,54 @@ class TestTooLateForARouteTurn(OpenpilotTestCase):
     assert hardest[17.] >= -1.71 and math.isclose(hardest[12.], -2.5, abs_tol=.01)
 
 
+class TestSignalCue(OpenpilotTestCase):
+  @staticmethod
+  def drive(mph, side='right', signal_at=0., route_turns=True, active=True):
+    """At a steady speed toward the route's right turn, 300 m ahead, to 5 m before it. The seconds before it each cue showed at."""
+    dh, d, v, shown = helper(route_turns=route_turns), 300., mph * CV.MPH_TO_MS, []
+    while d > 5.:
+      nav = NavInputs(instruction=SimpleNamespace(maneuverType='turn', maneuverModifier='right', maneuverDistance=d, distanceRemaining=500. + d, lanes=[]),
+                      long_active=True)
+      run(dh, DT_MDL, side if d < signal_at else None, v=v, nav=nav, active=active)
+      if dh.nav_turn_cue != TurnDirection.none:
+        assert dh.nav_turn_cue == TurnDirection.turnRight
+        shown.append(d / v)
+      d -= v * DT_MDL
+    return shown
+
+  @parameterized.expand([(15., 6., 8.), (25., 8., 10.), (40., 11., 13.), (50., 10., 12.)])
+  def test_asks_in_time_and_stops_when_it_is_too_late(self, mph, least, most):
+    shown = self.drive(mph)
+    assert least < shown[0] < most  # time to react and to slow gently
+    assert len(shown) > 40 and shown[-1] > 1.  # over 2 s of it, and quiet once a signal no longer helps
+
+  def test_a_signal_in_the_first_3_s_makes_the_turn(self):
+    for mph in (15., 25., 40.):
+      v = mph * CV.MPH_TO_MS
+      assert self.drive(mph)[0] - 3. > self.drive(mph)[-1], mph
+      signaled = (self.drive(mph)[0] - 3.) * v
+      assert self.drive(mph, signal_at=signaled)[-1] * v >= signaled - 1.  # off as the blinker comes on
+
+  def test_not_without_route_turns_steering_or_a_plain_turn(self):
+    assert not self.drive(25., route_turns=False) and not self.drive(25., active=False)
+    assert not self.drive(25., side='left', signal_at=300.)  # the blinker is on for something else
+    assert not self.drive(25., signal_at=300.)  # already signaled
+
+  def test_waits_with_the_driver_at_a_red_light(self):
+    dh = helper(route_turns=True)
+    TestTooLateForARouteTurn.at(dh, 40., 2., 6., side=None)
+    TestTooLateForARouteTurn.at(dh, 28., 5., .01, side=None)
+    assert dh.nav_turn_cue == TurnDirection.turnRight
+
+  def test_text(self):
+    from openpilot.sunnypilot.selfdrive.selfdrived.events import ET, EVENTS_SP, EventNameSP
+    for direction, side in ((TurnDirection.turnLeft, 'Left'), (TurnDirection.turnRight, 'Right')):
+      msg = messaging.new_message('modelDataV2SP')
+      msg.modelDataV2SP.navTurnCue = direction
+      alert = EVENTS_SP[EventNameSP.navTurnCue][ET.WARNING](None, None, {'modelDataV2SP': msg.modelDataV2SP}, False, 0, 0)
+      assert alert.alert_text_1 == f'Signal {side}' and alert.alert_text_2 == 'For the Turn on Your Route'
+
+
 class TestAlerts(OpenpilotTestCase):
   def test_text(self):
     from openpilot.sunnypilot.selfdrive.selfdrived.events import ET, EVENTS_SP, EventNameSP

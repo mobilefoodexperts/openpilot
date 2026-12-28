@@ -423,6 +423,8 @@ class SelfdriveD:
       self.events_sp.add(custom.OnroadEventSP.EventName.turnHeld)
     elif self.sm['modelDataV2SP'].navTurnTooLate:
       self.events_sp.add(custom.OnroadEventSP.EventName.navTurnTooLate)
+    elif self.sm['modelDataV2SP'].navTurnCue != TurnDirection.none:
+      self.events_sp.add(custom.OnroadEventSP.EventName.navTurnCue)
     if nav_turn_across == NavTurnAcross.signal:
       self.events_sp.add(custom.OnroadEventSP.EventName.navTurnSignal)
     # the route's own keep toward an exit or fork, which no blinker announces

@@ -199,6 +199,10 @@ NAV_AGREE_DISTANCE = 8.0  # m navd's distance may be beyond the dead reckoned on
 # A car standing still cannot change its distance to the maneuver, so navd's changes then are only GPS noise
 NAV_STANDSTILL_SPEED = 0.1  # m/s
 
+# "Signal Right": when the driver should signal for the route's turn. A signal then leaves time to react to it and still slows the car
+# gently: about 12 s before the turn at 40 mph, 9 at 25 mph.
+CUE_REACTION_TIME = 4.5  # s; a driver takes 1 to 3
+CUE_DECEL = 1.2  # m/s^2
 TOO_LATE_TIME = 3.  # s a signaled turn that could not start is reported
 LATE_DEBOUNCE = 0.25  # s it has to be out of reach
 LATE_STOPPING_DECEL = 0.5  # m/s^2, slowing at least this much below turn speed the car may still stop short of the turn and make it
@@ -533,6 +537,12 @@ def turn_speed_limit(distance: float, turn_speed: float = NAV_TURN_SPEED) -> flo
   return math.sqrt(turn_speed ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_TURN_MARGIN, 0.))
 
 
+def cue_distance(v_ego: float, turn_speed: float) -> float:
+  """How far before a route turn the driver is asked to signal, never before the blinker latches."""
+  distance = NAV_TURN_MARGIN + max(v_ego ** 2 - turn_speed ** 2, 0.) / (2. * CUE_DECEL) + CUE_REACTION_TIME * max(v_ego, 0.)
+  return min(distance, signal_distance(v_ego))
+
+
 def slowdown_distance(v_ego: float, turn_speed: float = NAV_TURN_SPEED) -> float:
   """How far before a route turn the slowdown starts slowing a car at this speed."""
   return NAV_TURN_MARGIN + max(v_ego ** 2 - turn_speed ** 2, 0.) / (2 * NAV_TURN_DECEL)
@@ -813,6 +823,7 @@ class NavDesireController:
     self.started = False  # the current maneuver's turn desire went out to the model
     self.called_off = False  # the current maneuver's automatic turn and slowdown are off, until the driver signals for it
     self.auto_off = False  # the current maneuver's automatic turn is off, until the driver signals for it
+    self.signal_cue: bool | None = None  # the side (left) the driver should signal to now, for the route's turn
     self.too_late_time = 0.  # s the signaled turn has been out of reach
     self.skipping = False  # it is: the car goes straight there
     self.too_late_frame = -1  # the frame that was reported
@@ -1063,6 +1074,7 @@ class NavDesireController:
     self.turn_across = self.turning is not None and not self.turn_by_blinker and self.turning == nav.right_hand_traffic
 
     self._watch_too_late(carstate, nav, lateral_active, v_ego, pending, turn)
+    self._update_signal_cue(nav, lateral_active, v_ego, pending, turn, side)
     self._update_speed_limit(carstate, pending, turn)
     self._log_turns(carstate, nav, lateral_active, v_ego, pending)
 
@@ -1084,6 +1096,16 @@ class NavDesireController:
     if distance <= NAV_TURN_STEER_DISTANCE + NAV_TURN_LAG * v_ego:
       return v_ego > self.turn_speed + NAV_TURN_REACH_MARGIN or nav.accel > -LATE_STOPPING_DECEL
     return nav.long_active and not self._tight_corner_reachable(nav, distance, v_ego)
+
+  def _update_signal_cue(self, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool, turn: bool | None, side: bool | None) -> None:
+    """Ask for the blinker while a signal can still start the turn. Only asks: with no signal the car drives on straight. Not with
+    automatic turns, which have their own prompt, nor against a blinker that is already on for something else."""
+    wanted = bool(pending and turn is not None and self.turn_enabled and not self.auto_enabled and lateral_active and side is None
+                  and not self.started and nav.instruction is not None and self.lined_up)
+    near = self.signal_cue is not None or self.tracker.distance <= cue_distance(v_ego, self.turn_speed)
+    stopped = v_ego <= NAV_TURN_CRAWL_SPEED
+    in_time = self.tracker.distance > self._crawl_room(nav, turn) if stopped and turn is not None else not self._too_late(nav, v_ego)
+    self.signal_cue = turn if wanted and near and in_time else None
 
   @staticmethod
   def _tight_corner_reachable(nav: NavInputs, distance: float, v: float) -> bool:

@@ -270,6 +270,12 @@ class DesireHelper:
       return self.nav_desire.speed_limit, self.nav_desire.limit_turn_speed
     return self.blinker_turn_speed.limit, self.blinker_turn_speed.final
 
+  @property
+  def nav_turn_cue(self):
+    """The side the driver should signal to now, for the route's turn."""
+    cue = self.nav_desire.signal_cue
+    return TurnDirection.none if cue is None else TurnDirection.turnLeft if cue else TurnDirection.turnRight
+
   def update_turn_cooldown(self) -> None:
     """A blinker back on right after a finished turn gets no turn of its own, for as long as it stays on."""
     self.turn_cooldown = max(0., self.turn_cooldown - DT_MDL)

@@ -373,6 +373,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     turnHeld @35;
     blindSpotUnavailable @36;
     navTurnTooLate @37;
+    navTurnCue @38;
   }
 }
 
@@ -532,6 +533,7 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   navTurnSpeedFinal @14 :Float32;  # m/s navTurnSpeed comes down to, the speed of the turn itself
   turnHeld @15 :TurnDirection;  # a signaled turn that waits for the driver to look at what is beside the car
   navTurnTooLate @16 :Bool;  # the driver signaled for the route's turn too late: the car goes straight
+  navTurnCue @17 :TurnDirection;  # signal to this side now for the route's turn
 
   enum TurnDirection {
     none @0;

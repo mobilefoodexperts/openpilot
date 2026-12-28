@@ -33,6 +33,12 @@ def turn_held_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster
                Priority.MID, VisualAlert.none, AudibleAlert.prompt, .2)
 
 
+def nav_turn_cue_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  side = "Left" if sm['modelDataV2SP'].navTurnCue == custom.ModelDataV2SP.TurnDirection.turnLeft else "Right"
+  return Alert(f"Signal {side}", "For the Turn on Your Route", AlertStatus.normal, AlertSize.mid,
+               Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, .2)
+
+
 def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speedLimit = sm['longitudinalPlanSP'].speedLimit.resolver.speedLimit
   speed = round(speedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
@@ -222,6 +228,10 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "The Car Goes Straight",
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
+  },
+
+  EventNameSP.navTurnCue: {
+    ET.WARNING: nav_turn_cue_alert,
   },
 
   EventNameSP.blindSpotUnavailable: {
