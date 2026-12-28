@@ -97,6 +97,30 @@ class TestHandlers(unittest.TestCase):
     run(self.server.handle_nav_clear_destination(request("DELETE", "/api/nav/destination")))
     assert "NavDestination" not in self.params.values
 
+  def test_route_turns_say_what_is_in_the_way(self):
+    turns = lambda: run(self.server.handle_nav_status(request("GET", "/api/nav/status")))["turns"]  # noqa: E731
+    self.assertEqual({"on": False, "problems": []}, turns())  # off: nothing to say
+    self.params.values |= {"NavTurnDesire": True, "NavigationEnabled": True, "AlphaLongitudinalEnabled": True}
+    self.assertEqual({"on": True, "problems": []}, turns())  # with the car off there is no GPS or route yet
+    for key, value, words in (("NavigationEnabled", False, "Navigation is off"), ("AlphaLongitudinalEnabled", False, "Alpha longitudinal"),
+                              ("BlinkerPauseLateralControl", True, "Pause Lateral"), ("SmartCruiseControlVision", True, "Vision")):
+      before = self.params.values.get(key, False)
+      self.params.values[key] = value
+      problems = turns()["problems"]
+      assert len(problems) == 1 and words in problems[0], problems
+      self.params.values[key] = before
+
+    self.params.values["IsOffroad"] = False
+    for source in (None, "car"):
+      self.server._nav_position = source and {"latitude": 0., "longitude": 0., "bearing": 0., "source": source}
+      assert "GPS" in turns()["problems"][0]
+    self.server._nav_position = {"latitude": 0., "longitude": 0., "bearing": 0., "source": "device"}
+    self.assertEqual([], turns()["problems"])
+    self.params.values["NavDestination"] = {"latitude": 1., "longitude": 1.}
+    assert "No route" in turns()["problems"][0]
+    self.server._nav_instruction = {"maneuverDistance": 100.}
+    self.assertEqual([], turns()["problems"])
+
   def test_destination_set_elsewhere_has_no_stale_name(self):
     run(self.server.handle_nav_set_destination(request("POST", "/", {"name": "Old", "latitude": 1, "longitude": 1})))
     self.params.put("NavDestination", {"latitude": 2, "longitude": 2})  # from connect / athena

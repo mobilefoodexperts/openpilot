@@ -11,7 +11,9 @@ With a route set, the car slows for the next turn and makes it, after you confir
 
 ## Use it
 
-- Signal about 8 seconds before the turn, from the lane you will turn from, and keep the blinker on. On roads faster than about 45 mph, signal about 15 seconds before.
+- The comma says **Signal Left** or **Signal Right** when it is time: about 320 ft before the turn at 25 mph, 690 at 40. Signal within 3 seconds, from the lane you will turn from, and keep the blinker on. With no signal the car goes straight.
+- PitStop > Navigate says what is in the way when route turns can't work. The route is only made once the car is on.
+- Signaling by yourself, do it about 8 seconds before the turn. On roads faster than about 45 mph, signal about 15 seconds before.
 - **Slowing for Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
 - Before **Turning** shows, blinker off calls it off. After that, steer or brake.
 - Signal late and it brakes harder, up to 2.5 m/s². In simulation 6 seconds is enough from 40 mph and 7 from 50. Later than that it goes straight without braking for it and says **Too Late for This Turn**.

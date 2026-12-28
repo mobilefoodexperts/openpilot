@@ -128,6 +128,27 @@ class NavigationMixin(PitStopBase):
     value = limit.get("speedLimit")
     return value if limit.get("valid") and value else None
 
+  def _nav_turns(self) -> dict:
+    """Whether route turns can work on this trip, and what is in the way, most important first."""
+    on = self.params.get_bool("NavTurnDesire")
+    problems = []
+    if on:
+      if not self.params.get_bool("NavigationEnabled"):
+        problems.append("Navigation is off.")
+      if not self.params.get_bool("AlphaLongitudinalEnabled"):
+        problems.append("Alpha longitudinal is off, so the car can't slow down by itself. Slow to about 10 mph before the turn.")
+      if self.params.get_bool("BlinkerPauseLateralControl"):
+        problems.append("Pause Lateral Control with Blinker is on. It stops the steering when you signal, so the car can't turn.")
+      if self.params.get_bool("SmartCruiseControlVision"):
+        problems.append("Smart Cruise Control - Vision is on. It can slow a turn to a crawl.")
+      if not self.params.get_bool("IsOffroad"):
+        position = self._nav_position
+        if position is None or position["source"] != "device":
+          problems.append("The comma's own GPS has no fix yet. The car's GPS is too slow for turns.")
+        elif self.params.get("NavDestination") and self._nav_instruction is None:
+          problems.append("No route right now: it is being made, or the car is off it.")
+    return {"on": on, "problems": problems}
+
   def _nav_places_path(self) -> str:
     return os.path.join(PITSTOP_DATA_DIR, PLACES_FILE)
 
@@ -193,6 +214,7 @@ class NavigationMixin(PitStopBase):
       "route_from_car": (getattr(self, "_tesla_route", None) or {}).get("state") in ("used", "line") and bool(destination)
                         and (destination or {}).get("source") == "tesla",
       "speed_limit": self._nav_speed_limit(),
+      "turns": self._nav_turns(),
       "offline_route": getattr(self, "_offline_route", None),
       "places": {k: places[k] for k in ("home", "work", "favorites", "recents")},
     })
