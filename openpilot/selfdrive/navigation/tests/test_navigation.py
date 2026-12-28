@@ -393,6 +393,11 @@ class TestRouteEngine(unittest.TestCase):
   def test_not_on_the_next_road(self):
     # straight over the crossing, a car park at the corner, and crossing the next road: only the distance counts
     self.assertEqual([0, 0, 0], self.drive_turn(200, 0, [(-12, 14, 90), (0, 14, 90), (6, 20, 180)]))
+    # waiting at the light, the position and the direction from GPS are off
+    self.engine.last_speed = 0.3
+    self.assertEqual([0], self.drive_turn(200, 0, [(-6, 12, 10)]))
+    self.engine.last_speed = 5.
+    self.assertEqual([1], self.drive_turn(200, 0, [(-6, 12, 10)]))
     # a ramp goes on beside the road for a while
     self.assertEqual([0, 0], self.drive_turn(60, 190, [(-20, 0, 90), (8, 1, 85)]))
 

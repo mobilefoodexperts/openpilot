@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.44 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.43, and a car that waits at a light never counts as having turned, whatever direction the GPS gives | No |
 | 0.1.43 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.42, and the navigation goes on to the next turn as soon as the car is on the next road. Before, that took about 7 seconds and a new route after every turn, so on 200 ft blocks the second turn was missed | No |
 | 0.1.42 | Dec 28, 2026 | `tesla-next` | For after the first drive with 0.1.39. 0.1.39, and two turns close together both work: with the blinker on again within about a second of the first corner, the car took the second one at 22 to 25 mph instead of 15, on blocks up to 330 ft (0.1.40 is the blinker experiment and 0.1.41 the Jetlink build, both on 0.1.39) | No |
 | 0.1.39 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.38, and routes from the offline maps go without a U-turn when that takes at most 3 minutes longer | No |

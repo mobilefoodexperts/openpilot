@@ -21,6 +21,7 @@ TURN_ANGLE = 45.  # degrees, less is a ramp, a fork or a bend: there the roads r
 NEXT_ROAD_NEAR = 60.  # m from the maneuver
 NEXT_ROAD_LATERAL = 10.  # m from the next road
 NEXT_ROAD_HEADING = 30.  # degrees
+NEXT_ROAD_SPEED = 2.  # m/s, slower the direction from GPS can be anything: waiting at a light is not having turned
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # a route made on the device (NavRouteOverride: PitStop's turns for the Tesla's own route) is used while it ends at
@@ -74,6 +75,7 @@ class RouteEngine:
 
     self.last_position = None  # (longitude, latitude)
     self.last_bearing = None
+    self.last_speed = None
 
     self.nav_destination = None
     self.step_idx = None
@@ -97,7 +99,7 @@ class RouteEngine:
 
     position = latest_position(self.sm)
     if position is not None:
-      self.last_position, self.last_bearing = (position.longitude, position.latitude), position.bearing
+      self.last_position, self.last_bearing, self.last_speed = (position.longitude, position.latitude), position.bearing, position.speed
     route = self.route
     try:
       self.recompute_route(gps_ok=position is not None)
@@ -333,6 +335,8 @@ class RouteEngine:
     """The car made the turn and drives along the next road. The distance along the road it was on hardly changes there, after a U-turn
     it even grows again: without this the next maneuver only came with a new route, seconds later."""
     if self.step_idx + 2 >= len(self.route) or self.last_bearing is None or distance > NEXT_ROAD_NEAR:
+      return False
+    if self.last_speed is not None and self.last_speed < NEXT_ROAD_SPEED:
       return False
     before, after = self.route_geometry[self.step_idx], self.route_geometry[self.step_idx + 1]
     if min(cumulative_distance(before)[-1], cumulative_distance(after)[-1]) < 2 * MANEUVER_TRANSITION_THRESHOLD:
