@@ -19,6 +19,7 @@ from openpilot.common.hardware.usb import (CHESTNUT_SLOW_USB_MBPS, CHESTNUT_USAB
 from openpilot.common.params import ParamKeyFlag, ParamKeyType, UnknownKeyName
 from openpilot.common.version import get_build_metadata
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
+from openpilot.sunnypilot.common.tesla_version import get_tesla_version
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
 from .fathership import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
@@ -635,6 +636,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     return web.json_response({
       "enabled": self.params.get_bool("PitStopEnabled"),
       "is_offroad": self.params.get_bool("IsOffroad"),
+      "tesla_version": get_tesla_version(),
       "offroad_mode": self.params.get_bool("OffroadMode"),
       "is_metric": self.params.get_bool("IsMetric"),
       "engaged": self._is_engaged, "version": 1,

@@ -1,4 +1,8 @@
+import secrets
 from collections.abc import Callable
+
+import raylib_nb as rl
+
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.layouts.settings.riview import RiViewPageMici
@@ -76,6 +80,13 @@ class DeveloperLayoutMici(NavScroller):
                                           description="Stream to Cabana or PlotJuggler on a computer with openpilot/system/webrtc/bridge.py.")
     self._pitstop_toggle = BigToggle("PitStop (local web UI :80)", initial_state=ui_state.params.get_bool("PitStopEnabled"),
                                      toggle_callback=self._on_enable_pitstop, description="Local web UI for settings and diagnostics.")
+    self._pitstop_lock_toggle = BigParamControl("lock pitstop", "PitStopLock",
+                                                description="Ask each browser once for a 6-digit code before it can open PitStop.")
+    self._pitstop_code_read = float("-inf")
+    self._pitstop_code_btn = BigButton("pitstop code", "", description="Type this code in the browser to open PitStop. Tap for a new code: " +
+                                                                    "every browser then has to sign in again.")
+    self._pitstop_code_btn.set_visible(lambda: ui_state.params.get_bool("PitStopLock"))
+    self._pitstop_code_btn.set_click_callback(self._on_new_pitstop_code)
     self._riview_toggle = BigParamControl("riview\n(live view)", "OpviewEnabled",
                                           description="Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
                                                       "Anyone on that Wi-Fi can watch.")
@@ -105,6 +116,8 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_keys_btn,
       self._bridge_toggle,
       self._pitstop_toggle,
+      self._pitstop_lock_toggle,
+      self._pitstop_code_btn,
       self._riview_toggle,
       self._riview_btn,
       self._joystick_toggle,
@@ -121,6 +134,7 @@ class DeveloperLayoutMici(NavScroller):
       ("SshEnabled", self._ssh_toggle),
       ("BridgeEnabled", self._bridge_toggle),
       ("PitStopEnabled", self._pitstop_toggle),
+      ("PitStopLock", self._pitstop_lock_toggle),
       ("OpviewEnabled", self._riview_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
@@ -155,6 +169,9 @@ class DeveloperLayoutMici(NavScroller):
   def _update_state(self):
     super()._update_state()
     self._ssh_fetcher.update()
+    if rl.get_time() - self._pitstop_code_read > 1.:
+      self._pitstop_code_read = rl.get_time()
+      self._pitstop_code_btn.set_value(ui_state.params.get("PitStopCode") or "open pitstop once")
 
   def show_event(self):
     super().show_event()
@@ -183,6 +200,10 @@ class DeveloperLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+
+  @staticmethod
+  def _on_new_pitstop_code():
+    ui_state.params.put("PitStopCode", f"{secrets.randbelow(10 ** 6):06d}")
 
   def _on_enable_pitstop(self, state: bool):
     ui_state.params.put_bool("PitStopEnabled", state)

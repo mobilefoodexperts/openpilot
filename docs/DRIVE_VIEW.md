@@ -21,4 +21,5 @@ is on, the comma is not on your home Wi-Fi.
 
 - The page asks for one picture at a time, at most 10 a second. Nothing runs while it is closed.
 - If openpilot reports that it is falling behind, the picture stops for 30 seconds. The speeds keep coming.
-- The page can only watch and pick the normal or wide camera. PitStop itself has no password: change the hotspot's default password.
+- The page can only watch and pick the normal or wide camera. Anyone on the same Wi-Fi can open PitStop, so change the
+  hotspot's default password. Settings > Developer > lock pitstop makes each browser give a 6-digit code once.

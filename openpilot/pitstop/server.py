@@ -24,6 +24,7 @@ from .utils import UtilMixin
 from .cameras import CameraMixin
 from .drive_view import DriveViewMixin
 from .live import LiveMixin
+from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
 from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
@@ -117,6 +118,10 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
   def build_app(self):
     app = web.Application()
     app.middlewares.append(access_log_middleware)
+    login = Login(self.params)
+    app.middlewares.append(login_middleware(login))
+    app.router.add_get("/login", login.page)
+    app.router.add_post("/login", login.submit)
     app.middlewares.append(onroad_warning_middleware(self.params))
     self.live_setup(app)  # /api/ws, and any change made here wakes the live pages
 
@@ -145,6 +150,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
 
     # Drive view, the full-screen page for the car's browser
     app.router.add_get("/drive", self.handle_drive_page)
+    app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
 
     # Params

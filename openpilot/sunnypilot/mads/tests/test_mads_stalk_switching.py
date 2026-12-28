@@ -27,7 +27,7 @@ def make_car_state(*buttons):
   return cs
 
 
-def make_mads(mocker, stalk=True):
+def make_mads(mocker, stalk=True, unified=True):
   sd = mocker.MagicMock()
   sd.CP = structs.CarParams()
   sd.CP.brand = "tesla"
@@ -36,7 +36,7 @@ def make_mads(mocker, stalk=True):
   sd.params = mocker.MagicMock()
   sd.params.get_bool = mocker.MagicMock(side_effect=lambda k: {
     "Mads": True, "MadsMainCruiseAllowed": False,
-    "DisengageOnAccelerator": True, "MadsUnifiedEngagementMode": True,
+    "DisengageOnAccelerator": True, "MadsUnifiedEngagementMode": unified,
   }.get(k, False))
   sd.params.get = mocker.MagicMock(return_value=MadsSteeringModeOnBrake.REMAIN_ACTIVE)
   sd.events = Events()
@@ -55,15 +55,24 @@ class TestStalkSwitching(OpenpilotTestCase):
     assert make_mads(mocker)[0].stalk_switching
     assert not make_mads(mocker, stalk=False)[0].stalk_switching
 
-  def test_engaging_cruise_is_cruise_only(self, mocker):
-    # unified engagement would bring steering along, the stalk scheme never does
-    for stalk, steering in ((True, False), (False, True)):
-      mads, sd = make_mads(mocker, stalk)
-      sd.enabled = True
-      sd.events.add(EventName.pcmEnable)
-      mads.update_events(make_car_state())
-      assert sd.events.has(EventName.pcmEnable) == steering
-      assert not sd.events_sp.has(EventNameSP.lkasEnable)
+  def test_one_pull_starts_cruise_and_steering(self, mocker):
+    # with Unified Engagement Mode off, the first pull is cruise only and a second one adds steering
+    for stalk in (True, False):
+      for unified in (True, False):
+        mads, sd = make_mads(mocker, stalk, unified)
+        sd.enabled = True
+        sd.events.add(EventName.pcmEnable)
+        mads.update_events(make_car_state())
+        assert sd.events.has(EventName.pcmEnable) == unified
+        assert not sd.events_sp.has(EventNameSP.lkasEnable)
+
+  def test_cruise_already_on_never_brings_steering_back(self, mocker):
+    # steering ended by a firm wheel turn stays off until the driver asks for it
+    mads, sd = make_mads(mocker)
+    sd.enabled = sd.enabled_prev = True
+    sd.events.add(EventName.pcmEnable)
+    mads.update_events(make_car_state())
+    assert not sd.events.has(EventName.pcmEnable)
 
   def test_steering_press_only_turns_steering_on(self, mocker):
     for cruise in (False, True):
@@ -116,6 +125,16 @@ class TestFeedback(OpenpilotTestCase):
     mads, sd = self._steering_joins(mocker, stalk=True, cruise=True)
     assert mads.enabled
     assert ET.ENABLE in sd.state_machine.current_alert_types
+
+  def test_one_sound_when_one_pull_starts_both(self, mocker):
+    mads, sd = make_mads(mocker)
+    sd.initialized = True
+    sd.state_machine.current_alert_types = [ET.ENABLE]
+    sd.enabled = True
+    sd.events.add(EventName.pcmEnable)
+    mads.update(make_car_state())
+    assert mads.enabled and mads.active
+    assert sd.state_machine.current_alert_types.count(ET.ENABLE) == 1
 
   def test_no_extra_sound_without_cruise(self, mocker):
     # with cruise off the MADS state machine already adds it once

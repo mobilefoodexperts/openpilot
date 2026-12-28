@@ -135,6 +135,25 @@ class TestFeed(unittest.TestCase):
     self.assertEqual(([None, 0.0], 1.5, [90, False]), (more["steer"], more["gap"], more["driver"]))  # not steering: nothing wanted
     self.assertAlmostEqual(.9, more["lanes"][0], 2)
 
+  def test_says_why_it_will_not_start(self):
+    def events(*names):
+      ev = log.Event.new_message()
+      for e, (name, no_entry) in zip(ev.init("onroadEvents", len(names)), names, strict=True):
+        e.name, e.noEntry = name, no_entry
+      return ev.as_reader().onroadEvents
+    f = feed(onroadEvents=events(("calibrationIncomplete", True), ("seatbeltNotLatched", True)))
+    self.assertEqual("Seat belt is off", drive_view.blocked(f.sm))  # what the driver can fix comes first
+    f.sm["onroadEvents"] = events(("posenetInvalid", True))
+    self.assertEqual("The comma is not ready (posenetInvalid)", drive_view.blocked(f.sm))
+    f.sm["onroadEvents"] = events(("seatbeltNotLatched", False))
+    self.assertIsNone(drive_view.blocked(f.sm))
+    f.sm["onroadEvents"] = events(("doorOpen", True))
+    f.sm["selfdriveState"] = reader("selfdriveState", lambda m: setattr(m, "enabled", True))
+    self.assertIsNone(drive_view.blocked(f.sm))
+
+  def test_reasons_are_real_events(self):
+    self.assertLessEqual(set(drive_view.BLOCKED), set(log.OnroadEvent.EventName.schema.enumerants))
+
   def test_no_drawing_without_calibration(self):
     f = feed()
     f.sm["extrinsicsCalibration"] = reader("extrinsicsCalibration")

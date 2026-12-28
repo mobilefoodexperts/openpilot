@@ -28,6 +28,8 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
   <img src="../docs/assets/tesla-hw1/how-it-works.svg" alt="Tesla HW1 car, harness, comma running sunnypilot, optional Chestnut, sunnylink app" width="100%">
 </p>
 
+Every build has a number, see [Tesla versions](../docs/TESLA_VERSIONS.md).
+
 ## What changed on Dec 27, 2026
 
 Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version (sunnypilot `2026.12.24-226`).
@@ -40,7 +42,7 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - **Blind spots on the Model S with HW1** are read from the parking sensors. We added the Model X with HW1, not yet checked against real traffic. The newer cars have no blind-spot reading. Always look before a lane change.
 - **The car's own Autopark** is let through.
 - **Auto Height** for air suspension (optional).
-- **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. It has no password, so use it on your own Wi-Fi or the comma's hotspot.
+- **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. Use it on your own Wi-Fi or the comma's hotspot; an optional lock (Settings > Developer) asks each browser for a code.
 
 **What we add**
 - The brake is read by the same rule as the safety code.
