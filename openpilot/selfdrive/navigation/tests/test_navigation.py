@@ -364,6 +364,30 @@ class TestRouteEngine(unittest.TestCase):
     self.assertIsNone(self.engine.route)
     self.assertNotIn('NavDestination', self.values)
 
+  def test_after_a_uturn(self):
+    m = METER
+    east, north, west, stop = (0.004, 0), (0.004, 14 * m), (0., 14 * m), (0., 200 * m)
+    banner = [{'distanceAlongGeometry': 400, 'primary': {'text': 'Main Street', 'type': 'turn', 'modifier': 'uturn'}}]
+    steps = [{'geometry': {'coordinates': c}, 'distance': d, 'duration': 10, 'bannerInstructions': banner}
+             for c, d in (([(0., 0.), east], 445.), ([east, north, west], 459.), ([west, stop], 186.))]
+    self.response = mapbox_response([*steps, {'geometry': {'coordinates': [stop, stop]}, 'distance': 0, 'duration': 0, 'bannerInstructions': []}])
+    self.load_route()
+
+    def step_at(meters, y, bearing, speed=4.):  # m/s, a course from a car that hardly moves counts for nothing
+      self.engine.last_position, self.engine.last_bearing, self.engine.last_speed = (meters * m, y * m), bearing, speed
+      self.engine.send_instruction()
+      return self.engine.step_idx
+    # before it, waiting in the median, and going the other way on the road back
+    self.assertEqual([0, 0, 0], [step_at(300, 0, 90), step_at(430, 0, 90), step_at(443, 7, 0)])
+    self.assertEqual(1, step_at(425, 14, 270))
+    self.assertEqual(1, step_at(300, 14, 270))
+
+  def test_a_turn_is_not_a_uturn(self):
+    self.load_route()
+    self.engine.last_position, self.engine.last_bearing = (0.0008, 0), 270
+    self.engine.send_instruction()
+    self.assertEqual(0, self.engine.step_idx)
+
   def test_osrm_without_comma_prime(self):
     forbidden = MagicMock(status_code=403)
     osrm = MagicMock(status_code=200)
