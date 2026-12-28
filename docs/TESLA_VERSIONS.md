@@ -13,7 +13,8 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.12 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.11 after a third review, plus: a drive report page (`/report`), steering that joins by itself when a pull comes right after a firm wheel turn, an alert when only cruise is on, a sound when steering comes back after Park or Reverse (once the car rolls), wider turns and eyes for the comma four (both off by default) | No |
+| 0.1.14 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.12 plus credits in PitStop for the people whose work this is. Nothing else changed (0.1.13 is the separate Jetlink build, `tesla-jetlink`) | No |
+| 0.1.12 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.11 after a third review, plus: a drive report page (`/report`), steering that joins by itself when a pull comes right after a firm wheel turn, an alert when only cruise is on, a sound when steering comes back after Park or Reverse (once the car rolls), wider turns and eyes for the comma four (both off by default) | No |
 | 0.1.11 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.10 after a second review and a live test on a PC: the drive view says who is steering, PitStop can no longer be used to stop the steering, the maps can be stopped and deleted, and Set Speed Assist never speeds up while the model slows down | No |
 | 0.1.10 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.9 after a full review: 12 problems fixed, among them a way to reboot the comma over Wi-Fi while driving. With the driving switches off, its steering, speed and alert programs gave the same output as the original project's on a recorded drive | No |
 | 0.1.9 | Dec 28, 2026 | `tesla-maps` | 0.1.8 plus a QR code on the comma four that opens the drive view on a phone | No |
