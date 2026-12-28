@@ -13,7 +13,8 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.56 | Dec 28, 2026 | `tesla-next` | **Install this one first.** 0.1.55, and Stronger turns never uses an old plan when the new one is missing, and never pulls against a model that steers to the other side. Found in the fourth look by Codex | No |
+| 0.1.57 | Dec 28, 2026 | `tesla-next` | **Not for the car yet, being checked.** 0.1.56, and the model is not told "turn" again once 30 degrees of the turn are done, also with Stronger turns off. On Dec 28 the released version told it at 109 degrees of a left turn, and 3 s later, on a street that bends right, it steered left toward the curb. On the video of that moment it steers right with the street without the late message. Stronger turns also eases off as a turn ends, and adds less in left turns | No |
+| 0.1.56 | Dec 28, 2026 | `tesla-next` | 0.1.55, and Stronger turns never uses an old plan when the new one is missing, and never pulls against a model that steers to the other side. Found in the fourth look by Codex | No |
 | 0.1.55 | Dec 28, 2026 | `tesla-next` | 0.1.54, and the wheel pushing back on the way out of a turn no longer takes the help away from the next turn. Found in the last look by the turns session | No |
 | 0.1.54 | Dec 28, 2026 | `tesla-next` | 0.1.53, and after a full stop in the junction Stronger turns starts over: it helps again only when the car turns again (found in the third look by Codex). It also no longer comes and goes in a corner where the car almost stops (found by the turns session) | No |
 | 0.1.53 | Dec 28, 2026 | `tesla-next` | 0.1.52, and Stronger turns also lets go when the car drives straight again after a curved street, and when the driver pulls the wheel while the blinker goes off. Found in the second look by Codex | No |

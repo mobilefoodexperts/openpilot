@@ -11,7 +11,7 @@ MPH = CV.MPH_TO_MS
 
 
 class TestTurnReminder(OpenpilotTestCase):
-  def told(self, speed, curvature=lambda t: .03, stronger=True, seconds=6., left=False, blinker=True):
+  def told(self, speed, curvature=lambda t: .03, stronger=True, seconds=6., left=False, blinker=True, blind=lambda t: False):
     """The times the model is told about a turn. speed(t) in mph, curvature(t) in 1/m, positive to the right."""
     params = Params()
     params.put_bool("LaneTurnDesire", True, block=True)
@@ -21,8 +21,8 @@ class TestTurnReminder(OpenpilotTestCase):
     turn = log.Desire.turnLeft if left else log.Desire.turnRight
     for frame in range(round(seconds * 20)):
       t = frame / 20
-      CS = SimpleNamespace(vEgo=speed(t) * MPH, leftBlinker=left and blinker, rightBlinker=not left and blinker, leftBlindspot=False,
-                           rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False)
+      CS = SimpleNamespace(vEgo=speed(t) * MPH, leftBlinker=left and blinker, rightBlinker=not left and blinker, leftBlindspot=blind(t),
+                           rightBlindspot=blind(t), steeringPressed=False, steeringTorque=0, brakePressed=False)
       helper.update(CS, True, 0., curvature=curvature(t) if curvature else None)
       assert helper.desire in (log.Desire.none, turn)
       if helper.desire != last and helper.desire == turn:
@@ -56,11 +56,26 @@ class TestTurnReminder(OpenpilotTestCase):
 
   def test_as_before_otherwise(self):
     normal = [0., 4.9]
-    assert self.told(lambda t: 4., stronger=False) == normal
-    assert self.told(lambda t: 12.) == normal  # a normal turn
+    assert self.told(lambda t: 4., lambda t: .005, stronger=False) == normal
+    assert self.told(lambda t: 12., stronger=False) == [0.]  # also with the switch off: it is a fault
+    # the model reads a late one as another turn (Dec 28, 2026: it steered left again after the turn)
+    assert self.told(lambda t: 12.) == [0.]
+    assert self.told(lambda t: 12., lambda t: .005) == normal  # hardly turned yet
     assert self.told(lambda t: 0.) == normal  # standing
     assert self.told(lambda t: 2.5 * t) == normal  # starting off
     assert self.told(lambda t: 4., blinker=False) == []
+
+  def test_a_blip_late_in_the_turn_is_not_one_more_turn(self):
+    # a car in the blind spot for half a second, 60 deg round
+    assert self.told(lambda t: 12., lambda t: .06, blind=lambda t: 3.5 < t < 4.) == [0.]
+    assert self.told(lambda t: 21. if 3.5 < t < 4. else 12., lambda t: .06) == [0.]
+    # early in the turn it is told again
+    assert len(self.told(lambda t: 12., lambda t: .002, blind=lambda t: 1. < t < 1.5)) == 2
+
+  def test_the_first_one_always_comes(self):
+    # the blinker on at 25 mph on a street that bends more than 30 deg, then slowing down for the corner
+    times = self.told(lambda t: max(25. - 2. * t, 12.), lambda t: .02 if t < 4. else .001, seconds=7.)
+    assert len(times) == 1 and 2. < times[0] < 3.2, times
 
   def test_not_on_the_way_out(self):
     # 60 deg are turned after 2.8 s

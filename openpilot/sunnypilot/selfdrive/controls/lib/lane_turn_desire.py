@@ -29,6 +29,9 @@ IN_CORNER = math.radians(6.)  # turned toward the signalled side over about the 
 IN_CORNER_OVER = 8.  # m
 STOPPED = 0.3  # m/s
 WAY_OUT = math.radians(60.)  # turned since the turn began
+# From here on the usual 5 s repeat stops too. The model reads a late one as another turn: on Dec 28, 2026 it came 109 deg into a left turn, and
+# 5 s later, blinker off, the car steered 100 deg of wheel to the left again until the driver pulled it back
+WELL_IN = math.radians(30.)
 
 
 class LaneTurnController:
@@ -44,6 +47,9 @@ class LaneTurnController:
     self.lately = 0.  # rad turned toward the signalled side over about the last IN_CORNER_OVER
     self.turned = 0.  # and since the turn command came on
     self.side = TurnDirection.none
+    self.blinker = TurnDirection.none
+    self.comes_back = False  # the command, in the middle of the turn
+    self.told = False  # the model was told with this blinker
 
   def read_params(self):
     self.stronger = self.params.get_bool("TurnPlanFollow")
@@ -57,6 +63,7 @@ class LaneTurnController:
     self.param_read_counter += 1
 
   def update_lane_turn(self, blindspot_left: bool, blindspot_right: bool, left_blinker: bool, right_blinker: bool, v_ego: float) -> None:
+    self.blinker = TurnDirection.none if left_blinker == right_blinker else TurnDirection.turnLeft if left_blinker else TurnDirection.turnRight
     if left_blinker and not right_blinker and v_ego < self.lane_turn_value and not blindspot_left:
       self.turn_direction = TurnDirection.turnLeft
     elif right_blinker and not left_blinker and v_ego < self.lane_turn_value and not blindspot_right:
@@ -64,24 +71,33 @@ class LaneTurnController:
     else:
       self.turn_direction = TurnDirection.none
 
+  @property
+  def well_in_the_turn(self) -> bool:
+    """Also without Stronger turns: this one is a fault, not a matter of taste."""
+    return self.turned > WELL_IN
+
   def remind(self, v_ego: float, frames: int, curvature: float | None) -> bool:
     """Whether to tell the model about the turn again, `frames` after the last time. Call it every frame.
     curvature: what the car drives now, positive to the right, None if not known."""
     self.speeds.append(v_ego)
     side = self.get_turn_direction()
-    if side != self.side:
-      self.side, self.lately, self.turned = side, 0., 0.
+    # the command also drops out for a car in the blind spot or over 20 mph. As long as the same blinker is on it is the same turn
+    if self.blinker != self.side:
+      self.side, self.lately, self.turned = self.blinker, 0., 0.
+      self.told = False
     if v_ego < STOPPED:
       self.lately = 0.  # it waits: it has to turn again first
-    if side == TurnDirection.none or curvature is None:
+    self.comes_back = self.told and side != TurnDirection.none and self.turned > WELL_IN
+    self.told |= side != TurnDirection.none
+    if self.side == TurnDirection.none or curvature is None:
       return False
     gone = max(v_ego, 0.) * DT_MDL
-    step = gone * (curvature if side == TurnDirection.turnRight else -curvature)
+    step = gone * (curvature if self.side == TurnDirection.turnRight else -curvature)
     self.lately += step - self.lately * min(gone / IN_CORNER_OVER, 1.)
     self.turned += step
     in_corner = self.lately > IN_CORNER and self.turned < WAY_OUT
     crawling = REMIND_SPEED[0] < v_ego < REMIND_SPEED[1] and v_ego - self.speeds[0] < REMIND_GAIN
-    return self.stronger and in_corner and crawling and frames >= REMIND_FRAMES
+    return self.stronger and side != TurnDirection.none and in_corner and crawling and frames >= REMIND_FRAMES
 
   def get_turn_direction(self):
     if not self.enabled:

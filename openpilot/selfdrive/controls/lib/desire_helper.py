@@ -36,6 +36,7 @@ class DesireHelper:
     self.turn_frames = 0
     self.turn_repulse = 98
     self.since_told = 0  # frames since the model was told about the turn
+    self.too_late = False
     self.route_turn = RouteTurn()
 
   @staticmethod
@@ -115,12 +116,14 @@ class DesireHelper:
 
     remind = self.lane_turn_controller.remind(v_ego, self.since_told, curvature)
     if self.lane_turn_direction != TurnDirection.none:
+      if self.turn_frames == 0:  # the command comes back in the middle of a turn: that would read as one more turn
+        self.too_late = self.lane_turn_controller.comes_back
       self.turn_frames += 1
       self.since_told += 1
       # the model reacts to the desire coming on: off for one frame tells it again
-      if self.since_told >= self.turn_repulse or remind:
+      if (self.since_told >= self.turn_repulse and not self.lane_turn_controller.well_in_the_turn) or remind:
         self.since_told = 0
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.since_told else log.Desire.none
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.since_told and not self.too_late else log.Desire.none
     else:
       self.turn_frames = self.since_told = 0
       self.desire = log.Desire.none

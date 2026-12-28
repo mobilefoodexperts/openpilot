@@ -58,7 +58,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
 
   def test_plan_capped(self):
     # both sides also have a cap relative to the action (test_right_turn_capped_relative_to_action)
-    self.assertAlmostEqual(settle(LaneTurnGain(), -0.1, 5.0, LEFT, plan_k=-0.3), -TURN_PLAN_MAX_CURVATURE, places=6)
+    self.assertAlmostEqual(settle(LaneTurnGain(), -0.11, 5.0, LEFT, plan_k=-0.3), -TURN_PLAN_MAX_CURVATURE, places=6)
     # the action alone past the cap is left alone
     self.assertEqual(settle(LaneTurnGain(), 0.19, 3.0, RIGHT, plan_k=0.3), 0.19)
     self.assertEqual(settle(LaneTurnGain(), -0.19, 3.0, LEFT, plan_k=-0.3), -0.19)
@@ -105,10 +105,20 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # route 000000b3: the plan jumps frame to frame; the command must not follow every jump
     rng = np.random.default_rng(0)
     g = LaneTurnGain()
-    outs = [g.update(-0.07, 5.0, LEFT, True, -0.10 + rng.normal(0, 0.01)) for _ in range(500)]
+    outs = [g.update(-0.085, 5.0, LEFT, True, -0.10 + rng.normal(0, 0.01)) for _ in range(500)]
     tail = np.array(outs[200:])
     self.assertAlmostEqual(float(tail.mean()), -0.10, delta=0.005)
     self.assertLess(float(np.std(np.diff(tail))), 0.002)
+
+  def test_the_help_eases_off_before_the_request_does(self):
+    # Dec 28, 2026, 2:00 PM, a left turn the car made: the request fell from 178 to 152 deg of wheel and the help still added 60
+    for side, k in ((RIGHT, 1.), (LEFT, -1.)):
+      g = LaneTurnGain()
+      top = [k * g.update(k * .065, 4.8, side, True, k * .12, k * .12, k * .06) for _ in range(100)][-1]
+      self.assertGreater(top, .075)
+      self.assertAlmostEqual([k * g.update(k * .054, 4.8, side, True, k * .12, k * .12, k * .06) for _ in range(60)][-1], .054, places=3)
+      # only a dip on the way in: the help is back
+      self.assertGreater([k * g.update(k * .066, 4.8, side, True, k * .12, k * .12, k * .06) for _ in range(60)][-1], .075)
 
   def test_right_turn_capped_relative_to_action(self):
     # route 000000b3 468 s: action 0.071, plan ~0.14 -> clipped the curb; capped at 1.3x
@@ -120,7 +130,7 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     # left turns get more, up to HW1's wheel limit
     out = settle(LaneTurnGain(), -0.071, 5.0, LEFT, frames=300, plan_k=-0.14)
     self.assertAlmostEqual(out, -TURN_LEFT_MAX_RATIO * 0.071, places=4)
-    out = settle(LaneTurnGain(), -0.1, 5.0, LEFT, frames=300, plan_k=-0.16)
+    out = settle(LaneTurnGain(), -0.11, 5.0, LEFT, frames=300, plan_k=-0.16)
     self.assertAlmostEqual(out, -TURN_PLAN_MAX_CURVATURE, places=4)
 
   def test_exit_follows_action_unwind(self):

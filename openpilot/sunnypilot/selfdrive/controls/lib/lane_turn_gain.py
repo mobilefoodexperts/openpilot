@@ -59,9 +59,10 @@ TURN_SLOW_BP = [1.0, 1.6]          # m/s, in the corner: from a walk, never as t
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
 TURN_RIGHT_MAX_RATIO = 1.3         # right turns: follow the plan to at most 1.3x the action's curvature...
 TURN_RIGHT_MIN_CAP = 0.08          # 1/m ...but always allow up to this, so a lagging action can still turn in
-TURN_LEFT_MAX_RATIO = 1.6          # the same for left turns
+TURN_LEFT_MAX_RATIO = 1.3          # the same for left turns. 1.6 added up to 105 deg in left turns the car made by itself (Dec 28, 2026)
 TURN_LEFT_MIN_CAP = 0.08
 TURN_EXIT_FRACTION = 0.8           # once the action falls below this share of its peak in the turn, the turn is unwinding...
+TURN_EASE_OFF = [0.85, 0.97]       # share of the peak: the request eases off, so the help does first. Not latched, a dip on the way in is over soon
 TURN_EXIT_MIN_PEAK = 0.04          # 1/m ...(only for a real turn: peak tighter than ~25 m radius)
 AGAINST_TORQUE = 3.0               # Nm out of the turn is the driver, at once. As the comma turns the wheel it pushes back by itself: on the
                                    # drives of Dec 28, 2026 up to 2.1 Nm for 0.02 to 0.16 s, many times in a turn. A real pull had 5.2 Nm
@@ -174,6 +175,8 @@ class LaneTurnGain:
         ahead = plan_k if plan_k is not None else far_k
         plan_k, speed = ahead + (1. - near) * (far_k - ahead), slow
     follow = self.blend * (1.0 - self.exit) * speed
+    if self.peak >= TURN_EXIT_MIN_PEAK and not stalling:
+      follow *= float(np.interp(s_action / self.peak, TURN_EASE_OFF, [0., 1.]))
     if plan_k is not None and follow > 0.0:
       s, p = self.direction * curvature, self.direction * plan_k
       # the model steers the other way, around something or to swing out: leave it alone
