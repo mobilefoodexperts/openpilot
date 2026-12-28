@@ -560,6 +560,21 @@ class TestRouteEngine(unittest.TestCase):
       self.engine.recompute_route(gps_ok=True)
     self.assertEqual(self.engine.device_route_tries, 1)
 
+  def test_new_destination_does_not_wait(self):
+    self.sm.frame = 1
+    self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+      self.engine.recompute_route(gps_ok=True)
+      calls = get.call_count
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(get.call_count, calls)  # resting
+      self.values['NavDestination'] = {'longitude': 0.003, 'latitude': 0}
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(self.engine.nav_destination, (0.003, 0))
+      self.assertGreater(get.call_count, calls)
+
   def test_routing_choice(self):
     self.assertEqual(self.engine.routing(), 'comma')
     self.engine.mapbox_token = 'pk.mine'
