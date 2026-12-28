@@ -53,6 +53,7 @@ TURN_IN_CORNER = np.radians(6.)    # turned toward the signalled side over about
 TURN_IN_CORNER_OVER = 8.           # m, so a street that bends before the turn is not the corner
 TURN_EXIT_HEADING = np.radians(30.)  # a slow car that turned less than this is not on its way out: there the action also drops as it stalls
 TURN_WAIT_SPEED = [3.6, 4.5]       # m/s (8 to 10 mph), slower a car that has not turned yet may be rolling up to a gap: no help before the corner
+TURN_OTHER_WAY = 0.01              # 1/m
 TURN_STOPPED = 0.3                 # m/s
 TURN_SLOW_BP = [1.0, 1.6]          # m/s, in the corner: from a walk, never as the car stands
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
@@ -112,7 +113,7 @@ class LaneTurnGain:
   @staticmethod
   def _smooth(old: float | None, new: float | None) -> float | None:
     if new is None or old is None:
-      return old if new is None else new
+      return new  # no plan now is no plan: never go on with an old one
     return old + DT_CTRL / (TURN_PLAN_SMOOTH_TAU + DT_CTRL) * (new - old)
 
   def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, far_k: float | None = None,
@@ -175,6 +176,8 @@ class LaneTurnGain:
     follow = self.blend * (1.0 - self.exit) * speed
     if plan_k is not None and follow > 0.0:
       s, p = self.direction * curvature, self.direction * plan_k
+      # the model steers the other way, around something or to swing out: leave it alone
+      follow *= float(np.interp(s, [-TURN_OTHER_WAY, 0.0], [0.0, 1.0]))
       if p > TURN_PLAN_MIN_CURVATURE and p > s:
         target = min(p, max(s, TURN_PLAN_MAX_CURVATURE))
         ratio, cap = (TURN_RIGHT_MAX_RATIO, TURN_RIGHT_MIN_CAP) if self.direction > 0.0 else (TURN_LEFT_MAX_RATIO, TURN_LEFT_MIN_CAP)

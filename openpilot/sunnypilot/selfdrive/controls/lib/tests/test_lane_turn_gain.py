@@ -258,6 +258,23 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
         g.update(0.0, 10.0, NONE, True, 0.0)
       self.assertLess(settle(g, -0.04, 5.0, LEFT, plan_k=-0.1), -0.06)
 
+  def test_no_plan_is_no_help(self):
+    g = LaneTurnGain()
+    self.assertGreater(settle(g, 0.05, 5.0, RIGHT, plan_k=0.12), 0.07)
+    self.assertEqual(g.update(0.05, 5.0, RIGHT, True), 0.05)  # lost in the turn
+    settle(g, 0.05, 5.0, RIGHT, plan_k=0.12)
+    settle(g, 0.0, 5.0, NONE)
+    for _ in range(300):  # and in the next turn
+      self.assertEqual(g.update(0.0, 5.0, RIGHT, True), 0.0)
+
+  def test_never_against_a_model_that_steers_the_other_way(self):
+    for k, side in ((1., RIGHT), (-1., LEFT)):
+      for away in (-0.01, -0.03, -0.1):
+        for v, driven in ((5., 0.), (3., .05), (1.7, .05)):
+          g = LaneTurnGain()
+          for _ in range(300):
+            self.assertEqual(g.update(k * away, v, side, True, k * .12, k * .2, k * driven), k * away)
+
   def test_a_strong_pull_ends_it_at_once(self):
     g = LaneTurnGain()
     self.assertGreater(settle(g, 0.05, 5.0, RIGHT, plan_k=0.12), 0.07)

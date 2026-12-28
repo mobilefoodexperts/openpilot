@@ -71,14 +71,14 @@ class LaneTurnController:
     side = self.get_turn_direction()
     if side != self.side:
       self.side, self.lately, self.turned = side, 0., 0.
+    if v_ego < STOPPED:
+      self.lately = 0.  # it waits: it has to turn again first
     if side == TurnDirection.none or curvature is None:
       return False
     gone = max(v_ego, 0.) * DT_MDL
     step = gone * (curvature if side == TurnDirection.turnRight else -curvature)
     self.lately += step - self.lately * min(gone / IN_CORNER_OVER, 1.)
     self.turned += step
-    if v_ego < STOPPED:
-      self.lately = 0.  # it waits: it has to turn again first
     in_corner = self.lately > IN_CORNER and self.turned < WAY_OUT
     crawling = REMIND_SPEED[0] < v_ego < REMIND_SPEED[1] and v_ego - self.speeds[0] < REMIND_GAIN
     return self.stronger and in_corner and crawling and frames >= REMIND_FRAMES

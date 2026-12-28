@@ -13,7 +13,8 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.55 | Dec 28, 2026 | `tesla-next` | **Install this one first.** 0.1.54, and the wheel pushing back on the way out of a turn no longer takes the help away from the next turn. Found in the last look by the turns session | No |
+| 0.1.56 | Dec 28, 2026 | `tesla-next` | **Install this one first.** 0.1.55, and Stronger turns never uses an old plan when the new one is missing, and never pulls against a model that steers to the other side. Found in the fourth look by Codex | No |
+| 0.1.55 | Dec 28, 2026 | `tesla-next` | 0.1.54, and the wheel pushing back on the way out of a turn no longer takes the help away from the next turn. Found in the last look by the turns session | No |
 | 0.1.54 | Dec 28, 2026 | `tesla-next` | 0.1.53, and after a full stop in the junction Stronger turns starts over: it helps again only when the car turns again (found in the third look by Codex). It also no longer comes and goes in a corner where the car almost stops (found by the turns session) | No |
 | 0.1.53 | Dec 28, 2026 | `tesla-next` | 0.1.52, and Stronger turns also lets go when the car drives straight again after a curved street, and when the driver pulls the wheel while the blinker goes off. Found in the second look by Codex | No |
 | 0.1.52 | Dec 28, 2026 | `tesla-next` | 0.1.51, and Stronger turns does nothing below 8 to 10 mph until the car has turned 6 degrees into the corner, so a car that rolls up to a gap in the traffic drives as without it. A strong pull on the wheel ends it at once, before it faded over a quarter of a second. Both found in the review by Codex | No |
