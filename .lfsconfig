@@ -3,3 +3,5 @@
 	pushurl = https://huggingface.co/sunnypilot/sunnypilot-lfs.git/info/lfs
 
 	locksverify = false
+	# 765 MB, and nothing here loads it: a Chestnut runs a model picked in the Models menu (chestnut_compiled() is always False)
+	fetchexclude = openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl
