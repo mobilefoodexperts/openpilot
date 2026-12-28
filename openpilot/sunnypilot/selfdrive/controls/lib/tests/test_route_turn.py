@@ -429,10 +429,10 @@ class TestDrive(OpenpilotTestCase):
 class TestWithTheOtherRouteTurns(OpenpilotTestCase):
   """NavTurnDesire (nav_desire.py) makes the turns on the route its own way: this one leaves them alone, and keeps the map's."""
   @staticmethod
-  def signal(route, elsewhere, one_lane=False, v=9.):
+  def signal(route, elsewhere, one_lane=False, v=9., see=LEFT_LANE):
     """A left blinker 2 s after the start, 60 m before a street, for half a second."""
     turn = RouteTurn()
-    turn.sides.edge, turn.sides.line, turn.sides.outer = LEFT_LANE
+    turn.sides.edge, turn.sides.line, turn.sides.outer = see
     turn.route_elsewhere = elsewhere
     d = 60. + 2.5 * v
     for i in range(50):
@@ -444,8 +444,10 @@ class TestWithTheOtherRouteTurns(OpenpilotTestCase):
   def test_never_both_on_a_route(self):
     turn = self.signal(True, False)
     assert turn.active and turn.hold and turn.speed(9.) < 20.
-    turn = self.signal(True, True)
-    assert not turn.active and not turn.hold and turn.speed(9.) == math.inf and not turn.in_window
+    # in the left lane there is still no lane to change to. Where the camera can't tell, nav_desire.py holds the lane change for its turns
+    for see, hold in ((LEFT_LANE, True), ((None, 0., 0.), False)):
+      turn = self.signal(True, True, see=see)
+      assert not turn.active and turn.hold is hold and turn.speed(9.) == math.inf and not turn.in_window
 
   def test_still_no_lane_change_into_oncoming_traffic(self):
     turn = self.signal(True, True, one_lane=True)
