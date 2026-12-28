@@ -187,6 +187,8 @@ class MapMixin(PitStopBase):
       self._offline_route = {"state": "none", "message": f"No offline route: {why}, using OpenStreetMap online",
                              "at": time.time()}
       logger.info(f"[ROUTE] no offline route ({why}), {took:.1f}s")
+      if self.params.get("NavRouteRequest") == request:  # navd waits for an answer, unless it asked again meanwhile
+        self.params.put("NavRouteRequest", {**request, "none": True})
       return True
     self.params.put("NavRouteOverride", {"version": int(time.time() * 1000), "source": "offline",
                                          "destination": {"latitude": end[0], "longitude": end[1]}, **result})

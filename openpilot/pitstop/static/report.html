@@ -18,6 +18,7 @@
   .key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 5px 0 12px; } .key i:first-child { margin-left: 0; }
   table { width: 100%; border-collapse: collapse; } td, th { padding: 9px 6px; border-bottom: 1px solid #2a313a; text-align: left; vertical-align: top; font-size: 16px; }
   #versions { overflow-x: auto; }
+  #turns .big { font-size: 30px; font-weight: 700; margin: 4px 0 0; } #turns p { margin: 4px 0 10px; }
   @media (max-width: 520px) { td, th { padding: 8px 3px; font-size: 14px; } }
 </style>
 </head>
@@ -25,6 +26,7 @@
 <header><h1>Drive report</h1><a class="btn" href="/tesla">Tesla view</a><a class="btn" href="/">PitStop</a></header>
 <p id="msg" class="note" role="status">Loading...</p>
 <p class="note key"><i class="both"></i>Cruise and steering <i class="steering"></i>Steering only <i class="cruise"></i>Cruise only <i style="background:#39424d"></i>You drive</p>
+<div id="turns"></div>
 <div id="versions"></div>
 <h2>Drives</h2>
 <div id="list"></div>
@@ -69,6 +71,26 @@ function drive(d) {
   return box;
 }
 
+const FEW = 5;  // drives with turns that are compared with as many before them
+const TIPS = [[/^Signaled too late/, 'The blinker came on too late', 'Signal earlier: about 300 ft before the corner.'],
+  [/^The blinker was on for only/, 'The blinker was on too short', 'Leave the blinker on until the car is in the corner.'],
+  [/^Steering ended/, 'Steering ended before the corner', 'Look under "What ended it" on that drive.'],
+  [/^Something was beside/, 'Something was beside the car', ''],
+  [/^It drove straight/, 'It drove straight on', '']];
+
+function turnTrend(drives) {  // newest first
+  const all = drives.map(d => d.turns || []).filter(t => t.length);
+  if (!all.length) return;
+  const last = all.slice(0, FEW), now = last.flat(), before = all.slice(FEW, 2 * FEW).flat(), box = $('turns');
+  const side = s => { const t = now.filter(e => e.side === s); return t.length ? `${s === 'left' ? 'Left' : 'Right'}: ${made(t)}` : ''; };
+  box.append(el('h2', 'Your turns'), el('p', `${made(now)} made`, 'big'),
+    el('p', (last.length === 1 ? 'On your last drive with turns. ' : `On your last ${last.length} drives with turns. `) + ['left', 'right'].map(side).filter(Boolean).join(', ') + '.' +
+      (before.length ? ` Before that: ${made(before)}.` : ''), 'note'));
+  const missed = now.filter(e => e.result === 'missed'), count = TIPS.map(([is, what, tip]) => [missed.filter(e => is.test(e.why)).length, what, tip]);
+  const [n, what, tip] = count.reduce((a, b) => b[0] > a[0] ? b : a);
+  if (n) box.append(el('p', `Most often when it didn't turn: ${what.charAt(0).toLowerCase() + what.slice(1)} (${n} of ${missed.length}). ${tip}`.trim()));
+}
+
 function versions(drives) {
   const by = new Map();
   for (const d of drives) {
@@ -88,6 +110,7 @@ function versions(drives) {
     const { drives, metric: m } = await r.json();
     metric = m;
     $('msg').textContent = drives.length ? 'How each drive went. Saved on the comma only.' : 'No drives yet. A drive shows up here about a minute after you set off.';
+    turnTrend(drives);
     if (drives.length) versions(drives);
     for (const d of drives) $('list').append(drive(d));
     if ($('list').firstChild) $('list').firstChild.open = true;

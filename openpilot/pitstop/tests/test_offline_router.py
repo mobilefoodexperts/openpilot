@@ -122,6 +122,22 @@ class TestRouteRequests(RouterCase):
     self.assertTrue(server.map_route_step())
     self.assertNotIn("NavRouteOverride", params)
     self.assertIn("outside the offline maps", (server._offline_route or {}).get("message", ""))
+    self.assertTrue(params["NavRouteRequest"]["none"])  # navd need not wait for it
+    self.assertEqual(1.0, params["NavRouteRequest"]["time"])
+    self.assertFalse(server.map_route_step())  # answered once
+
+  def test_no_route_for_a_request_that_is_gone(self):
+    self.router([SLOW])
+    params = FakeParams()
+    server = Server(self.tiles, self.cache.name, params)
+    old = {"time": 1.0, "kind": "offline", "from": {"latitude": at(0, 10)[0], "longitude": at(0, 10)[1]}, "to": {"latitude": 48.0, "longitude": 9.0}}
+    params["NavRouteRequest"] = old
+
+    def route(*args, **kwargs):  # navd asks again meanwhile
+      params["NavRouteRequest"] = {**old, "time": 2.0}
+    server._router.route = route
+    self.assertTrue(server.map_route_step())
+    self.assertEqual({**old, "time": 2.0}, params["NavRouteRequest"])
 
 
 if __name__ == "__main__":

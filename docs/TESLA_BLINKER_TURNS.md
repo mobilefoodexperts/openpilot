@@ -37,5 +37,5 @@ Always look yourself: the sensors reach about 10 ft and do not see fast cars com
 
 ## See how the turns went
 
-- **Drive report** (`100.100.0.1/report`): each signaled turn, made or not, the speed in the corner and why it wasn't made. Kept on the comma only. It says what happened, not whose mistake it was, and a blinker for pulling over counts as a turn not made.
+- **Drive report** (`100.100.0.1/report`): each signaled turn, made or not, the speed in the corner and why it wasn't made. At the top: how many turns it made on your last 5 drives with turns, against the 5 before, and the most common reason it didn't turn. Kept on the comma only. It says what happened, not whose mistake it was, and a blinker for pulling over counts as a turn not made.
 - **Tesla view** (`100.100.0.1/tesla`): the next turn on your route with its distance, and what to do or what the car does: signal now, slowing, turning, or too late. It is a web page on the car's big screen and sends nothing to the car. The display behind the wheel has no message for it.
