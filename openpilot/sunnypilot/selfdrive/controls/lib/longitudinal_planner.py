@@ -113,6 +113,8 @@ class LongitudinalPlannerSP:
         if v_ego > self.route_turn.turn_speed + 1.5:  # below it "Turning Left" takes over
           left = self.route_turn.direction == TurnDirection.turnLeft
           self.events_sp.add(EventNameSP.routeTurnLeft if left else EventNameSP.routeTurnRight)
+      elif self.route_turn.signal != TurnDirection.none:
+        self.events_sp.add(EventNameSP.routeTurnBlinking)
       elif self.route_turn.in_window:
         left = self.route_turn.nav_direction == TurnDirection.turnLeft
         self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)

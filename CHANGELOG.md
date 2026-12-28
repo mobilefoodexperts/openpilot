@@ -1,4 +1,4 @@
-Tesla 0.1.30 experimental (2026-12-28)
+Tesla 0.1.33 experimental (2026-12-28)
 ========================
 * One pull of the cruise stalk now starts cruise and steering together. To start them with two pulls, turn Unified Engagement Mode off (Steering > MADS Settings)
 * Tesla view: the road picture on the Tesla's own screen. Join the comma's hotspot and open 100.100.0.1/tesla
@@ -8,7 +8,7 @@ Tesla 0.1.30 experimental (2026-12-28)
 * The camera tells which lane the car is in: a blinker toward the edge of the road or out of the left lane starts no lane change, also at driveways on the right
 * Go to: set the destination on the Tesla view with one tap (Home, Work, saved places, search), and see what is missing for the car to make turns
 * Go to can take the address and the route from the Tesla's own map (link the Tesla once, the comma needs internet)
-* Experiment, off by default: the comma asks the car for the turn signal before a right turn on the route. Test it in Park first (Features page)
+* Experiment, off by default: the comma asks the car for the turn signal before a right turn on the route, and your lever starts the turn. Test it in Park first (Features page)
 * A sound when it is time to signal for the next turn on the route
 * Navigation without internet: when online fails, the route comes from the maps on the comma
 * Your set speed stays on the comma's screen

@@ -55,9 +55,10 @@ class TestTurnSignalTest:
       assert result["ok"] and side in result["message"]
       assert set(fake.asked) == {number}
 
-  def test_car_does_not_listen(self):
-    result, _ = run(listens=False)
-    assert not result["ok"] and "did not blink" in result["message"]
+  def test_car_that_does_not_say_it(self):
+    result, fake = run(listens=False)
+    assert result["ok"] is None and "Did the right arrow" in result["message"]
+    assert 7.5 < fake.t < 9. and set(fake.asked) == {2}
 
   def test_does_not_stop(self):
     result, _ = run(stops=False)

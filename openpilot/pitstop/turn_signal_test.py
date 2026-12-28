@@ -1,7 +1,8 @@
 """
 Does this Tesla listen when the comma asks for the turn signal? (HW1, experimental, see opendbc sunnypilot/car/tesla/turn_signal.py)
 
-With the car on and in Park, one tap asks for left or right for a few seconds, and the car's own lamp status says whether it blinked.
+With the car on and in Park, one tap asks for left or right for a few seconds. The Model X does not say whether its lights blink: carState has
+the lever there, and GTW_carState's lamp status is empty in every log. So the driver looks at the arrows. A car that does say it is believed.
 """
 import asyncio
 import time
@@ -16,7 +17,7 @@ from .base import PitStopBase
 SWITCH = "TeslaTurnSignal"
 REQUEST = "TeslaTurnSignalTest"  # 1 left, 2 right; only used in Park, see controlsd_ext.py
 SIDES = {"left": 1, "right": 2}
-ASK_SECONDS = 6.
+ASK_SECONDS = 8.
 OFF_SECONDS = 4.
 
 
@@ -71,7 +72,8 @@ class TurnSignalTestMixin(PitStopBase):
     finally:
       self.params.remove(REQUEST)
     if not blinked:
-      return {"ok": False, "message": "The car did not blink. It does not listen to the comma for this"}
+      return {"ok": None, "message": f"Asked for {ASK_SECONDS:.0f} seconds. Did the {side} arrow on the dash blink, and stop by itself? If yes, it works. " +
+                                     "If nothing happened, the car does not listen to the comma for this"}
     if not wait(OFF_SECONDS, lambda cs: not lamp(cs)):
       return {"ok": False, "message": f"It blinked {side}, but did not stop by itself. Use the stalk to stop it"}
     return {"ok": True, "message": f"It works: the car blinked {side} and stopped again"}

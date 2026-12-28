@@ -61,10 +61,9 @@ STREET_GONE = 1.  # s without the street on the map
 JUMP = 40.  # m, a bigger step in the distance is another maneuver, not noise
 STREET_JUMP = 20.
 
-# the comma's own turn signal (Tesla HW1, experimental), only for a right turn on the route: turning left means crossing traffic, which nothing
-# here can judge, so there the driver's signal stays the word that it is clear
+# the comma's own turn signal (Tesla HW1, experimental), only for a right turn on the route. It is only for others to see: the driver's lever still
+# starts the turn, because nothing here knows of a red light or a stop sign. Without the lever it stops before the crossing, the car goes straight on
 SIGNAL_FROM = 75.  # m, about 250 ft
-SIGNAL_UNTIL = -5.  # m
 
 
 class RoadSides:
@@ -262,10 +261,10 @@ class RouteTurn:
   def _update_signal(self, blinker, on_route: bool, v_ego: float) -> None:
     ahead = on_route and self.nav_direction == RIGHT and not self.declined
     if self.signal != NONE:
-      if ahead and self.signal_distance > IN_CROSSING and abs(self.nav_distance - self.signal_distance) < JUMP:
+      if ahead and abs(self.nav_distance - self.signal_distance) < JUMP:
         self.signal_distance = self.nav_distance
-      lost = self.signal_distance > IN_CROSSING and not (ahead and abs(self.nav_distance - self.signal_distance) < JUMP)
-      if lost or blinker == LEFT or self.signal_distance < SIGNAL_UNTIL or self.declined:
+      lost = not (ahead and abs(self.nav_distance - self.signal_distance) < JUMP)
+      if lost or blinker != NONE or self.signal_distance < IN_CROSSING:  # with the lever the car blinks by itself
         self.signal, self.signal_distance = NONE, math.inf
     elif self.auto_signal and ahead and blinker == NONE and IN_CROSSING < self.nav_distance < SIGNAL_FROM and v_ego < SIDES_SPEED_MAX and \
          not self.sides.in_left_lane(self.lanes):

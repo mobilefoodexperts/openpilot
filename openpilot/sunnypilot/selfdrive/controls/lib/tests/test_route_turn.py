@@ -347,12 +347,17 @@ class TestOwnSignal(OpenpilotTestCase):
     assert car.run(.5).signal == TurnDirection.none  # still far
     turn = car.run(2.5)
     assert turn.signal == TurnDirection.turnRight
-    # the car's lamp comes on: the same as a driver's signal
-    turn = car.run(1., right=True)
-    assert turn.signal == TurnDirection.turnRight and turn.hold and turn.active
-    car.route = (500., "turn", "left")  # navd is at the next one already
-    car.run((120. - car.driven) / 6. + .5, right=True, v=6.)
-    assert car.run(1., right=True).signal == TurnDirection.none
+    assert not turn.active and not turn.hold  # it does not turn by itself
+    # the driver's lever: the car blinks by itself, and turns
+    turn = car.run(.5, right=True)
+    assert turn.signal == TurnDirection.none and turn.hold and turn.active
+
+  def test_ends_before_the_crossing_without_the_lever(self):
+    car = self.car()
+    assert car.run(3.).signal == TurnDirection.turnRight
+    turn = car.run((120. - 20. - car.driven) / 12.)
+    assert turn.signal == TurnDirection.none
+    assert car.run(3.).signal == TurnDirection.none
 
   def test_never_left(self):
     car = self.car("left")
