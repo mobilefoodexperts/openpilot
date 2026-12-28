@@ -217,6 +217,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/osm/states", self.handle_osm_states)
     app.router.add_post("/api/osm/select", self.handle_osm_select)
     app.router.add_post("/api/osm/download", self.handle_osm_download)
+    app.router.add_post("/api/osm/around", self.handle_osm_around)
     app.router.add_post("/api/osm/delete", self.handle_osm_delete)
 
     # Navigation (point to point, what comma connect's navigation does)

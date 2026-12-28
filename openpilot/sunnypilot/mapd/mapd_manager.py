@@ -21,6 +21,7 @@ from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd import MAPD_PATH
 from openpilot.sunnypilot.mapd.mapd_installer import VERSION, update_installed_version
+from openpilot.sunnypilot.mapd.around_me import AroundMe
 from openpilot.sunnypilot.mapd.download_supervisor import DownloadSupervisor
 
 # PFEIFER - MAPD {{
@@ -214,6 +215,7 @@ def main_thread():
   rk = Ratekeeper(1, print_delay_threshold=None)
   live_map_sp = OsmMapData()
   supervisor = make_download_supervisor()
+  around_me = AroundMe(params, Paths.mapd_root())
 
   # Create folder needed for OSM
   try:
@@ -232,7 +234,9 @@ def main_thread():
       params.remove("Mapd_ClearCache")
       params.remove("OsmDownloadPending")
 
-    update_osm_db(supervisor)
+    if not around_me.busy:  # both write to the offline folder
+      update_osm_db(supervisor)
+    around_me.update()
     live_map_sp.tick()
     rk.keep_time()
 

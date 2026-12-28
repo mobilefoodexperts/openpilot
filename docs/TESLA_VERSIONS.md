@@ -5,6 +5,7 @@ One number per build. The comma shows it as "Tesla 0.4" on its home screen and u
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.6 | Dec 28, 2026 | `tesla-0.6` | 0.5 plus your set speed always on the comma's screen, and offline maps for just the area around you | No |
 | 0.5 | Dec 28, 2026 | `evpilot-features` | 0.4 plus Lane Guard, Set Speed Assist and a closer following gap, all off by default | No |
 | 0.4 | Dec 28, 2026 | `tesla-screen` | Drive view for the Tesla's own screen, features page, RiView app support, one stalk pull for cruise and steering, PitStop fixes | No |
 | 0.3 | Dec 27, 2026 | `sunnypilot-dec-2026` | Rebuilt on the original HW1 fork's Dec 24 version, plus our brake, radar and ignition fixes and parking-sensor blind spots on the Model X | No |

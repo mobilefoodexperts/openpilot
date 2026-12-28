@@ -40,6 +40,7 @@ const FEATURES = [
   ['AlphaLongitudinalEnabled', 'The comma controls gas and brakes (alpha)', "Turns off the car's automatic emergency braking. Off: the car's own cruise handles speed and the comma only steers.", true],
   ['OpviewEnabled', 'RiView app', 'Lets the RiView app on a phone or tablet show the live view. Works from the next time the car is turned on.'],
   ['NavigationEnabled', 'Navigation (alpha)', 'Turn-by-turn directions on the comma. Set the destination on the Map page.'],
+  ['AlwaysShowSetSpeed', 'Always show set speed', "Keeps your set speed on the comma's driving screen."],
   ['LaneGuardEnabled', 'Lane Guard (alpha)', 'Nudges the car back when it gets close to a line in a curve, or to the road edge.'],
   ['SetSpeedAssist', 'Set Speed Assist (alpha)', 'Gets up to your set speed when the driving model holds back. Only when the comma controls gas and brakes.'],
   ['FollowBufferReduced', 'Closer following gap (alpha)', 'Follows about 10 ft closer. Only when the comma controls gas and brakes.'],
@@ -99,7 +100,7 @@ async function status() {
 
 (async () => {
   await Promise.all(FEATURES.map(async ([key]) => {
-    try { const r = await get('/api/params/' + key); if (r) state[key] = r.value === null ? key === 'MadsUnifiedEngagementMode' : ['1', 'true', 'True'].includes(String(r.value)); } catch (e) { /* shown as missing */ }
+    try { const r = await get('/api/params/' + key); if (r) state[key] = r.value === null ? ['MadsUnifiedEngagementMode', 'AlwaysShowSetSpeed'].includes(key) : ['1', 'true', 'True'].includes(String(r.value)); } catch (e) { /* shown as missing */ }
   }));
   try { const r = await get('/api/params/MadsSteeringMode'); state.brake = r ? Number(r.value) : 0; } catch (e) { state.brake = 0; }
   show(); await status(); setInterval(status, 3000);

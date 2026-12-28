@@ -29,6 +29,7 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
+    always_set_speed = BigParamControl("always show set speed", "AlwaysShowSetSpeed", description="Keep your set speed on the driving screen.")
     self._lane_guard = BigParamControl("lane guard (alpha)", "LaneGuardEnabled",
                                        description="Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. " +
                                                    "Off while Blendful is on.")
@@ -42,6 +43,7 @@ class DrivingLayoutMici(NavScroller):
       self._initial_cruise_speed,
       always_on_dm_toggle,
       ldw_toggle,
+      always_set_speed,
       self._lane_guard,
       self._set_speed_assist,
       self._follow_buffer,
@@ -51,6 +53,7 @@ class DrivingLayoutMici(NavScroller):
     # Toggle lists
     self._refresh_toggles = (
       ("IsLdwEnabled", ldw_toggle),
+      ("AlwaysShowSetSpeed", always_set_speed),
       ("LaneGuardEnabled", self._lane_guard),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),

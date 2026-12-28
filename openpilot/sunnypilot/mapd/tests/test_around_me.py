@@ -1,0 +1,125 @@
+import io
+import json
+import os
+import tarfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from openpilot.sunnypilot.mapd import around_me, tile_download
+from openpilot.sunnypilot.mapd.around_me import AroundMe, remove_other_tiles
+
+HOME = {"latitude": 43.5, "longitude": -96.7}
+
+
+class FakeParams(dict):
+  def get_bool(self, key):
+    return bool(self.get(key))
+
+  def put(self, key, value, block=False):
+    self[key] = value
+
+  put_bool = put
+
+  def remove(self, key):
+    self.pop(key, None)
+
+
+@pytest.fixture
+def server(monkeypatch):
+  """A stand-in map server: every tile is a small archive, except the ones in bad."""
+  bad: set[str] = set()
+
+  class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+      lat, lon = self.path.strip("/").removesuffix(".tar.gz").split("/")
+      if f"{lat}/{lon}" in bad:
+        self.send_error(500)
+        return
+      buf = io.BytesIO()
+      with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name in (f"offline/{lat}/{lon}/roads", "../evil"):
+          info = tarfile.TarInfo(name)
+          info.size = 4
+          tar.addfile(info, io.BytesIO(b"road"))
+      self.send_response(200)
+      self.send_header("Content-Length", str(buf.tell()))
+      self.end_headers()
+      self.wfile.write(buf.getvalue())
+
+    def log_message(self, *args):
+      pass
+
+  s = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+  threading.Thread(target=s.serve_forever, daemon=True).start()
+  monkeypatch.setattr(tile_download, "TILE_URL", f"http://127.0.0.1:{s.server_address[1]}/{{lat}}/{{lon}}.tar.gz")
+  monkeypatch.setattr(tile_download.time, "sleep", lambda s: None)
+  monkeypatch.setattr(around_me, "MIN_FREE_BYTES", 0)
+  yield bad
+  s.shutdown()
+
+
+def setup(tmp_path, km=160, **kw):
+  params = FakeParams({"OsmAroundKm": km, "IsOffroad": True, "LastGPSPositionFused": json.dumps(HOME), "OsmStateName": "SD"} | kw)
+  old = tmp_path / "offline" / "30" / "-100"
+  old.mkdir(parents=True)
+  (old / "roads").write_text("old")
+  now = [0.]
+  return params, AroundMe(params, str(tmp_path), clock=lambda: now[0]), now
+
+
+def finish(a):
+  a.update()
+  a.thread.join(20)
+
+
+def test_tiles_cover_the_circle():
+  tiles = tile_download.tiles_around(HOME["latitude"], HOME["longitude"], 160)
+  assert tiles[0] == (42, -98) and 4 <= len(tiles) <= 9
+
+
+def test_downloads_then_replaces_the_old_maps(tmp_path, server):
+  params, a, _ = setup(tmp_path)
+  finish(a)
+  assert (tmp_path / "offline" / "42" / "-98" / "roads").read_bytes() == b"road"
+  assert not (tmp_path / "offline" / "30" / "-100").exists()
+  assert not (tmp_path.parent / "evil").exists()
+  assert "OsmAroundKm" not in params and "OsmStateName" not in params and params["OsmLocal"]
+  assert params["OSMDownloadProgress"]["downloaded_files"] == params["OSMDownloadProgress"]["total_files"] > 0
+
+
+def test_a_failure_keeps_the_old_maps_and_tries_again(tmp_path, server):
+  params, a, now = setup(tmp_path)
+  server.add("42/-98")
+  finish(a)
+  assert (tmp_path / "offline" / "30" / "-100" / "roads").read_text() == "old"
+  assert params["OsmAroundKm"] == 160 and params["OsmStateName"] == "SD"
+  server.clear()
+  first = a.thread
+  a.update()
+  assert a.thread is first  # not yet
+  now[0] = around_me.RETRY_S + 1
+  finish(a)
+  assert "OsmAroundKm" not in params
+
+
+@pytest.mark.parametrize("kw", [{"IsOffroad": False}, {"NetworkMetered": True}, {"km": 0}])
+def test_waits_until_parked_on_wifi(tmp_path, kw):
+  _, a, _ = setup(tmp_path, **kw)
+  a.update()
+  assert a.thread is None
+
+
+def test_without_a_position_it_gives_up(tmp_path):
+  params, a, _ = setup(tmp_path)
+  del params["LastGPSPositionFused"]
+  a.update()
+  assert a.thread is None and "OsmAroundKm" not in params
+
+
+def test_other_folders_are_left_alone(tmp_path):
+  for p in ("42/-98", "42/-96", "notes/x"):
+    os.makedirs(tmp_path / "offline" / p)
+  remove_other_tiles(str(tmp_path), [(42, -98)])
+  assert sorted(os.listdir(tmp_path / "offline")) == ["42", "notes"] and os.listdir(tmp_path / "offline" / "42") == ["-98"]

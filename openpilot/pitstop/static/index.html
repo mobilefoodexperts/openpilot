@@ -169,6 +169,9 @@
           <div class="map-size-row" style="margin-bottom:0.75rem">
             <span id="map-size">Calculating...</span>
           </div>
+          <h4 style="margin:0.5rem 0;font-size:0.85rem">Around me</h4>
+          <div id="map-around" style="display:flex;flex-wrap:wrap;gap:0.5rem"></div>
+          <p id="map-around-note" class="page-desc" style="margin:0.5rem 0 1rem">Only the roads within this distance of where the car last was. Replaces the maps on the comma.</p>
           <div class="search-wrap search-wrap--full" style="margin-bottom:0.5rem">
             <input type="text" id="map-country-search" placeholder="Search countries…" oninput="filterMapCountries()">
             <button class="search-clear" id="map-country-search-clear" onclick="clearMapCountrySearch()" title="Clear search">&#10005;</button>

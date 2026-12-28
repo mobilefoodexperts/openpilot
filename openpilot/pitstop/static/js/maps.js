@@ -34,6 +34,7 @@ function renderMapsUI() {
   }
   document.getElementById('map-size').textContent = sizeText;
 
+  renderAround();
   renderCountryList();
 
   if (mapsData?.country === 'US') {
@@ -51,6 +52,28 @@ function renderMapsUI() {
   }
 
   updateMapProgress();
+}
+
+const AROUND_MILES = [50, 100, 200, 300, 500];
+
+function renderAround() {
+  const box = document.getElementById('map-around');
+  const waiting = mapsData.around_km > 0;
+  box.innerHTML = waiting
+    ? '<button class="btn btn-sm" onclick="downloadAround(0)">Stop</button>'
+    : AROUND_MILES.map(mi => `<button class="btn btn-sm btn-primary" onclick="downloadAround(${Math.round(mi * 1.609344)})">${mi} miles</button>`).join('');
+  document.getElementById('map-around-note').textContent = mapsData.waiting_for_parked ? 'Starts when the car is off.'
+    : waiting && mapsData.waiting_for_wifi ? 'Waiting for Wi-Fi.'
+    : waiting ? 'Downloading. The old maps stay until the new ones are complete.'
+    : 'Only the roads within this distance of where the car last was. Replaces the maps on the comma.';
+}
+
+async function downloadAround(km) {
+  try {
+    await api('/api/osm/around', { method: 'POST', body: JSON.stringify({ km }) });
+    toast(km ? 'Map download requested' : 'Stopped', 'success');
+  } catch (e) { /* api() already said why */ }
+  loadMaps();
 }
 
 function countryFlag(code) {
