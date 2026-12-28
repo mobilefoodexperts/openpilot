@@ -198,12 +198,21 @@ class TestSocket(unittest.TestCase):
     with mock.patch.object(drive_view, "make_feed", lambda params: feed()):
       asyncio.run(go())
 
+  def test_rate_follows_the_cost(self):
+    f = feed()
+    self.assertEqual(.05, f.period)  # 20 a second when a picture is cheap
+    f.cost = .03
+    self.assertAlmostEqual(.12, f.period)  # 30 ms each: a quarter of a core is 8 a second
+    f.cost = 1.
+    self.assertEqual(drive_view.MAX_PERIOD, f.period)
+
   def test_waits_for_the_page_and_switches_camera(self):
     async def check(client, server):
       self.assertEqual(200, (await client.get("/drive")).status)
       async with client.ws_connect("/api/drive/ws") as ws:
-        self.assertEqual("road", json.loads(await ws.receive_str())["cam"])
-        self.assertEqual(b"jpg", await ws.receive_bytes())
+        for _ in range(drive_view.IN_FLIGHT):
+          self.assertEqual("road", json.loads(await ws.receive_str())["cam"])
+          self.assertEqual(b"jpg", await ws.receive_bytes())
         with self.assertRaises(asyncio.TimeoutError):
           await ws.receive(timeout=.3)  # nothing more until the page answers
     self.run_ws(check)
@@ -211,13 +220,18 @@ class TestSocket(unittest.TestCase):
   def test_camera_choice(self):
     async def check(client, server):
       async with client.ws_connect("/api/drive/ws") as ws:
+        async def seen():
+          cam = json.loads(await ws.receive_str())["cam"]
+          await ws.receive_bytes()
+          return cam
         for want, got in (("wide", "wide"), ("driver", "wide"), ("road", "road")):
-          await ws.receive_str()
-          await ws.receive_bytes()
+          cams = [await seen()]
+          for _ in range(4):  # pictures that were on their way still have the old camera
+            await ws.send_json({"ok": 1, "cam": want})
+            cams.append(await seen())
+          self.assertEqual(got, cams[-1])
+          self.assertNotIn("driver", cams)
           await ws.send_json({"ok": 1, "cam": want})
-          self.assertEqual(got, json.loads(await ws.receive_str())["cam"])
-          await ws.receive_bytes()
-          await ws.send_json({"ok": 1})
       await asyncio.sleep(.2)
       self.assertEqual(0, server._drive_viewers)
     self.run_ws(check)
