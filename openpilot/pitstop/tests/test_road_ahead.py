@@ -70,5 +70,28 @@ class TestRoadAhead:
 
   def test_lanes(self):
     for cls, oneway, lanes, expected in ((12, False, 0, 1), (7, False, 0, 0), (7, False, 2, 1), (7, False, 3, 1), (7, False, 4, 2),
-                                         (7, False, 5, 2), (7, True, 2, 2), (7, True, 1, 1), (12, True, 0, 0)):
+                                         (7, False, 5, 2), (7, True, 2, 2), (7, True, 1, 0), (2, True, 1, 0), (12, True, 0, 0)):
       assert lanes_our_way(way((0, 0), (0, 9), cls=cls, oneway=oneway, lanes=lanes)) == expected
+
+  def test_no_lane_on_that_side(self):
+    def sides(**kwargs):
+      ahead = look(way((0, -100), (0, 400), **kwargs))
+      return ahead.no_lane_left, ahead.no_lane_right
+    assert sides(cls=7, lanes=2) == (True, True)
+    assert sides(cls=7) == (True, False)
+    assert sides(cls=7, lanes=4) == (False, False)
+    assert sides(cls=2, lanes=1, oneway=True) == (False, False)
+    assert sides(cls=1, oneway=True) == (False, False)
+
+  def test_stays_on_its_road(self):
+    finder = RoadAheadFinder(Tiles(way((0, -100), (0, 900), name="Highway", cls=1, oneway=True, lanes=2),
+                                   way((20, -100), (20, 900), name="Frontage", cls=11)))
+    assert finder.look(*at(2, 0), 0.).name == "Highway"
+    for i in range(20):
+      assert finder.look(*at(13, 10 * i), 0.).name == "Highway"
+    assert finder.look(*at(20, 250), 0.).name == "Frontage"
+
+  def test_leaves_a_road_that_ended(self):
+    finder = RoadAheadFinder(Tiles(way((0, -100), (0, 60), name="First", cls=7, lanes=4), way((0, 60), (8, 160), name="Second")))
+    assert finder.look(*at(0, 50), 0.).name == "First"
+    assert finder.look(*at(1, 64), 3.).name == "Second"
