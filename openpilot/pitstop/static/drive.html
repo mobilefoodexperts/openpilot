@@ -31,6 +31,22 @@
   #edge.on { border-color: #1f9d55; }
   .blink { position: fixed; top: 42%; font-size: 64px; color: #3ddc84; }
   .blink.car { color: #ff9a3d; }
+  .half #edge { right: 50%; } .half #view { width: 50%; } .half #speed { left: 25%; }
+  .half #lead, .half #alert { right: calc(50% + 14px); } .half #limit { top: 124px; right: calc(50% + 14px); } .half #br { right: calc(50% + 24px) !important; }
+  #details { position: fixed; top: 0; right: 0; bottom: 64px; width: 50%; background: #0b0d10; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 6px; padding: 6px; box-sizing: border-box; }
+  #details > div { background: #161b21; border-radius: 10px; padding: 8px 10px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  #details b { font-size: 22px; } #details canvas { flex: 1; width: 100%; min-height: 0; margin-top: 4px; }
+  #details .small { font-size: 14px; }
+  #clips { position: fixed; top: 0; left: 0; bottom: 64px; width: 100%; font-size: 20px; background: #0b0d10; overflow: auto; padding: 16px; box-sizing: border-box; }
+  #clips video { width: 100%; max-height: 60vh; background: #000; border-radius: 10px; }
+  .clip { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #2a313a; font-size: 18px; flex-wrap: wrap; }
+  .clip span { flex: 1 1 100%; }
+  .clip button, .clip a { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 8px; padding: 10px 14px; text-decoration: none; }
+  #rec.on { background: #b3121d !important; }
+  #bar { overflow-x: auto; } #bar button, #bar a { flex: none; }
+  @media (max-width: 640px) { #bar { gap: 6px; padding: 0 6px; font-size: 16px; } #bar button, #bar a { padding: 0 10px; } #state { min-width: 70px; }
+    #details { width: 100%; top: 50%; } .half #edge { right: 0; bottom: 50%; } .half #view { width: 100%; height: 50%; } .half #speed { left: 50%; }
+    .half #lead, .half #alert { right: 14px; bottom: calc(50% + 14px); } .half #limit { right: 14px; } .half #br { right: 24px !important; } .half .blink { top: 24%; } }
   @media (max-width: 480px) { #speed { min-width: 80px; padding: 6px 14px 8px; } #speed b { font-size: 54px; } #set { left: 10px; } #limit { right: 10px; } #nav { max-width: 80%; } }
   [hidden] { display: none !important; }
 </style>
@@ -46,21 +62,31 @@
 <div id="br" class="blink" style="right:24px" hidden>&#9654;</div>
 <div id="lead" class="box" hidden><span class="small">CAR AHEAD</span><span class="num"></span><span class="small"></span></div>
 <div id="alert" class="box" hidden><div></div><div class="small"></div></div>
-<div id="bar"><span id="state">Connecting</span><button id="cam">Wide</button><a href="/">PitStop</a></div>
+<div id="details" hidden>
+  <div><span class="small">STEERING</span><b></b><canvas></canvas><span class="small">orange wanted, blue actual</span></div>
+  <div><span class="small">SPEEDING UP / BRAKING</span><b></b><canvas></canvas><span class="small">orange wanted, blue actual</span></div>
+  <div><span class="small">GAP TO CAR AHEAD</span><b></b><canvas></canvas><span class="small">seconds</span></div>
+  <div><span class="small">DRIVER ATTENTION</span><b></b><canvas></canvas><span class="small"></span></div>
+</div>
+<div id="clips" hidden></div>
+<div id="bar"><span id="state">Connecting</span><button id="rec">Record</button><button id="gal">Clips</button><button id="more">Details</button><button id="cam">Wide</button><a href="/" onclick="localStorage.setItem('pitstop_last_page', 'navigate')">Map</a><a href="/">PitStop</a></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const cv = $('view'), ctx = cv.getContext('2d');
-let ws = null, data = null, img = null, cam = 'road', lastMsg = 0, pending = null;
+let rec = null, ws = null, data = null, img = null, cam = 'road', lastMsg = 0, pending = null;
 
 function resize() {
-  const r = Math.min(window.devicePixelRatio || 1, 1.5);
-  cv.width = innerWidth * r; cv.height = innerHeight * r;
+  if (rec) return;  // a recording keeps its size
+  const r = Math.min(window.devicePixelRatio || 1, 1.5), b = cv.getBoundingClientRect();
+  cv.width = b.width * r; cv.height = b.height * r;
   draw();
 }
 
-// a = [x, y] as fractions of the picture; the picture fills the screen and is cropped, centred
-function draw() {
+function draw() { paint(); if (rec) stamp(); }
+
+// points are fractions of the picture; the picture fills the screen and is cropped, centred
+function paint() {
   const W = cv.width, H = cv.height;
   ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, W, H);
   if (!img) return;
@@ -102,9 +128,90 @@ function show() {
   ['bl', 'br'].forEach((id, i) => { $(id).hidden = !d.live || !((d.blink[i] && on) || d.bsm[i]); $(id).className = d.bsm[i] ? 'blink car' : 'blink'; });
   const al = $('alert'); al.hidden = !(d.live && d.alert);
   if (d.alert) { al.className = 'box ' + d.alert[2]; al.children[0].textContent = d.alert[0]; al.children[1].textContent = d.alert[1]; }
-  $('edge').className = d.live && (d.on || d.steering) ? 'on' : '';
+  $('edge').classList.toggle('on', !!(d.live && (d.on || d.steering)));
+  details();
+  if (Date.now() < noteUntil) return;
   $('state').textContent = !d.live ? 'The car is off' : d.rest ? 'Picture paused so the comma can keep up' :
     (d.on ? 'Driving' : d.steering ? 'Steering only' : 'Not engaged') + (d.brake ? ', brake pressed' : d.gas ? ', gas pressed' : '');
+}
+
+// Details: the last 30 s of each value
+const HIST = 300, hist = [[], [], [], []];
+function trace(c, rows, lo, hi) {
+  const w = c.width = c.clientWidth, h = c.height = c.clientHeight, g = c.getContext('2d'), n = rows.length ? rows[0].length : 0;
+  const all = rows.flat().filter(v => v !== null); lo = Math.min(lo, ...all); hi = Math.max(hi, ...all);
+  const Y = v => h - 3 - (v - lo) / (hi - lo) * (h - 6);
+  if (lo < 0) { g.strokeStyle = '#39424d'; g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(w, Y(0)); g.stroke(); }
+  rows.forEach((row, i) => {
+    g.strokeStyle = rows.length > 1 && i === 0 ? '#ffb02e' : '#409cff'; g.lineWidth = 2; g.beginPath(); let pen = false;
+    row.forEach((v, j) => { if (v === null) { pen = false; return; } g[pen ? 'lineTo' : 'moveTo']((HIST - n + j) / HIST * w, Y(v)); pen = true; });
+    g.stroke();
+  });
+}
+function details() {
+  const m = data.more, box = $('details').children, s = (v, u, k) => v === null || v === undefined ? '--' : v.toFixed(k) + u;
+  const vals = [m.steer, m.accel, [m.gap], [m.driver ? m.driver[0] : null]];
+  hist.forEach((h, i) => { h.push(data.live ? vals[i] : vals[i].map(() => null)); if (h.length > HIST) h.shift(); });
+  if ($('details').hidden) return;
+  const text = [s(m.steer[1], '\u00b0', 1), s(m.accel[1], ' m/s\u00b2', 1), s(m.gap, ' s', 1), m.driver ? m.driver[0] + '%' + (m.driver[1] ? '' : ', no face seen') : '--'];
+  const lim = [[-10, 10], [-2, 2], [0, 4], [0, 100]];
+  hist.forEach((h, i) => { box[i].querySelector('b').textContent = data.live ? text[i] : '--';
+    trace(box[i].querySelector('canvas'), h[0].map((_, r) => h.map(x => x[r])), ...lim[i]); });
+  const pc = v => v === null || v === undefined ? '--' : Math.round(v * 100) + '%';
+  box[3].lastElementChild.textContent = `lanes ${pc(m.lanes && m.lanes[0])} / ${pc(m.lanes && m.lanes[1])}, comma ${s(m.comma[0], '\u00b0C', 0)}, memory ${m.comma[1]}%`;
+}
+
+// Recording: this canvas with the readouts stamped on it, kept in this browser (nothing is stored on the comma)
+const store = (mode, f) => new Promise((ok, no) => {
+  const o = indexedDB.open('drive-view', 1);
+  o.onupgradeneeded = () => o.result.createObjectStore('clips', { keyPath: 'at' });
+  o.onerror = () => no(o.error);
+  o.onsuccess = () => { const t = o.result.transaction('clips', mode), r = f(t.objectStore('clips')); t.oncomplete = () => { o.result.close(); ok(r.result); }; t.onabort = t.onerror = () => { o.result.close(); no(t.error); }; };
+});
+function stamp() {
+  const u = cv.width / 800; ctx.fillStyle = 'rgba(11,13,16,.72)'; ctx.fillRect(0, 0, cv.width, 54 * u);
+  ctx.fillStyle = '#fff'; ctx.font = `600 ${30 * u}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+  ctx.fillText([$('speed').innerText.replace(/\s+/g, ' '), !$('set').hidden && 'SET ' + $('set').querySelector('.num').textContent,
+    !$('limit').hidden && 'LIMIT ' + $('limit').querySelector('.num').textContent, $('state').textContent,
+    new Date().toLocaleString()].filter(Boolean).join('   '), 14 * u, 27 * u, cv.width - 28 * u);
+}
+const MAX_CLIP_MS = 10 * 60 * 1000;
+function record() {
+  if (rec) { rec.stop(); return; }
+  const type = window.MediaRecorder && cv.captureStream && ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) { note("This browser can't record"); return; }
+  const parts = [], at = Date.now(), r = new MediaRecorder(cv.captureStream(10), { mimeType: type, videoBitsPerSecond: 2500000 });
+  const end = setTimeout(() => r.stop(), MAX_CLIP_MS);
+  r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  r.onstop = async () => {
+    clearTimeout(end); rec = null; $('rec').className = ''; $('rec').textContent = 'Record'; resize();
+    try { await store('readwrite', s => s.put({ at, ms: Date.now() - at, blob: new Blob(parts, { type }) })); note('Clip saved'); }
+    catch (e) { note('The clip could not be saved: this browser is out of space'); }
+  };
+  rec = r; r.start(1000); $('rec').className = 'on'; $('rec').textContent = 'Stop';
+}
+let noteUntil = 0;
+function note(t) { noteUntil = Date.now() + 4000; $('state').textContent = t; }
+let clipUrl = null;
+async function gallery() {
+  const box = $('clips'); if (clipUrl) { URL.revokeObjectURL(clipUrl); clipUrl = null; }
+  box.textContent = '';
+  if (box.hidden) return;
+  let all = [];
+  try { all = (await store('readonly', s => s.getAll())).reverse(); } catch (e) { box.textContent = "This browser can't keep clips."; return; }
+  box.textContent = '';
+  if (!all.length) { box.textContent = 'No clips yet. Tap Record while the picture is showing.'; return; }
+  const player = document.createElement('video'); player.controls = player.playsInline = true; player.hidden = true; box.append(player);
+  for (const c of all) {
+    const row = document.createElement('div'), name = document.createElement('span'); row.className = 'clip';
+    name.textContent = `${new Date(c.at).toLocaleString()}, ${Math.round(c.ms / 1000)} s, ${(c.blob.size / 1e6).toFixed(1)} MB`; row.append(name);
+    const add = (label, f) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => f(b); row.append(b); };
+    const url = () => { if (clipUrl) URL.revokeObjectURL(clipUrl); return clipUrl = URL.createObjectURL(c.blob); };
+    add('Play', () => { player.hidden = false; player.src = url(); player.play(); box.scrollTop = 0; });
+    add('Save', () => { const a = document.createElement('a'); a.href = url(); a.download = `drive-${new Date(c.at).toISOString().slice(0, 19).replace(/:/g, '-')}.${c.blob.type.includes('mp4') ? 'mp4' : 'webm'}`; a.click(); });
+    add('Delete', async b => { if (b.textContent === 'Delete') { b.textContent = 'Really delete?'; return; } await store('readwrite', s => s.delete(c.at)); gallery(); });
+    box.append(row);
+  }
 }
 
 function lost(text) { if (data) { data.live = false; data.draw = null; show(); } img = null; draw(); $('state').textContent = text; }
@@ -131,6 +238,9 @@ function connect() {
 setInterval(() => { if (ws && Date.now() - lastMsg > 2500) { const s = ws; ws = null; s.close(); lost('No connection to the comma'); setTimeout(connect, 500); } }, 500);
 
 $('cam').onclick = () => { cam = cam === 'road' ? 'wide' : 'road'; $('cam').textContent = cam === 'road' ? 'Wide' : 'Normal'; };
+$('more').onclick = () => { const on = $('details').hidden; $('details').hidden = !on; document.body.classList.toggle('half', on); resize(); };
+$('gal').onclick = () => { $('clips').hidden = !$('clips').hidden; $('gal').textContent = $('clips').hidden ? 'Clips' : 'Close'; gallery(); };
+$('rec').onclick = record;
 addEventListener('resize', resize);
 resize(); connect();
 </script>

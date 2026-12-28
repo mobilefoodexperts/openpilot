@@ -27,7 +27,7 @@ from .constants import STATIC_DIR
 logger = logging.getLogger("pitstop")
 
 SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "radarState", "extrinsicsCalibration", "deviceState",
-            "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction"]
+            "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction", "driverMonitoringState"]
 PERIOD = 0.1  # s between pictures at best
 STEP = 2  # every 2nd pixel
 MAX_VIEWERS = 3
@@ -95,6 +95,21 @@ def finite(v: float, digits: int = 1) -> float | None:
   return round(v, digits) if math.isfinite(v) else None
 
 
+def details(sm) -> dict[str, Any]:
+  """For the Details screen: [wanted, actual] pairs and gauges."""
+  cs, cc, lead, dev = sm["carState"], sm["carControl"], sm["radarState"].leadOne, sm["deviceState"]
+  dm, probs = sm["driverMonitoringState"].visionPolicyState, sm["modelV2"].laneLineProbs
+  temps = [t for t in dev.cpuTempC if math.isfinite(t)]
+  return {
+    "steer": [finite(cc.actuators.steeringAngleDeg) if cc.latActive else None, finite(cs.steeringAngleDeg)],
+    "accel": [finite(cc.actuators.accel, 2) if cc.longActive else None, finite(cs.aEgo, 2)],
+    "gap": finite(lead.dRel / cs.vEgo, 2) if lead.present and cs.vEgo > 2. else None,  # s
+    "driver": [int(dm.awarenessPercent), bool(dm.faceDetected)] if sm.alive["driverMonitoringState"] else None,
+    "lanes": [finite(p, 2) for p in list(probs)[1:3]] if sm.alive["modelV2"] and len(probs) == 4 else None,
+    "comma": [finite(max(temps), 0) if temps else None, int(dev.memoryUsagePercent), int(sm["extrinsicsCalibration"].calPerc)],
+  }
+
+
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
@@ -159,7 +174,7 @@ class DriveFeed:
       jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=frame_to_jpeg, max_age=0.)).jpeg(STEP) or b""
     self.sm.update(0)  # after the picture, so the overlay belongs to it
 
-    data = readouts(self.sm) | {"metric": self.metric, "rest": rest, "cam": name}
+    data = readouts(self.sm) | {"metric": self.metric, "rest": rest, "cam": name, "more": details(self.sm)}
     calib, model = self.sm["extrinsicsCalibration"], self.sm["modelV2"]
     cams = DEVICE_CAMERAS.get((str(self.sm["deviceState"].deviceType), str(self.sm["narrowRoadCameraState"].sensor)))
     if jpg and cams is not None and self.sm.alive["modelV2"] and len(model.position.x) and str(calib.calStatus) == "calibrated" and len(calib.rpyCalib) == 3:

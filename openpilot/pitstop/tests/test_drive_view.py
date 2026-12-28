@@ -129,6 +129,12 @@ class TestFeed(unittest.TestCase):
     self.assertEqual(None, d["limit"])
     self.assertIn("draw", d)
 
+  def test_details(self):
+    f = feed(driverMonitoringState=reader("driverMonitoringState", lambda m: setattr(m.visionPolicyState, "awarenessPercent", 90)))
+    more = json.loads(f.take("road")[0])["more"]
+    self.assertEqual(([None, 0.0], 1.5, [90, False]), (more["steer"], more["gap"], more["driver"]))  # not steering: nothing wanted
+    self.assertAlmostEqual(.9, more["lanes"][0], 2)
+
   def test_no_drawing_without_calibration(self):
     f = feed()
     f.sm["extrinsicsCalibration"] = reader("extrinsicsCalibration")

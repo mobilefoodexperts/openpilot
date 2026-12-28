@@ -9,6 +9,12 @@ browser, so nothing is installed in the car. It works in any phone or tablet bro
 2. In the Tesla: join the comma's hotspot under Wi-Fi.
 3. In the Tesla's browser open `http://100.100.0.1/drive` and save it as a bookmark.
 
+Buttons: **Details** (steering, speeding up and braking, gap, driver attention over the last 30 seconds), **Record** and **Clips** (kept in that
+browser, up to 10 minutes each, nothing is stored on the comma; the Tesla's browser may not support recording), **Wide**, **Map** (PitStop's
+navigation page) and **PitStop**.
+
+This build also supports the RiView app for phones and tablets, see [RIVIEW.md](RIVIEW.md).
+
 Why the hotspot: the Tesla's browser won't open home-network addresses such as `192.168.x.x`. The comma's hotspot uses `100.100.0.1`, which is
 not one of those, and PitStop answers the car's online check so it stays connected (`openpilot/pitstop/fathership.py`). While its hotspot
 is on, the comma is not on your home Wi-Fi.
