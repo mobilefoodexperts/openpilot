@@ -23,8 +23,9 @@ LANE_CHANGE_START_TIME = 0.5
 # A signaled turn without a route (from EVPilot, where each number comes from a drive). The model only sees a turn desire on its
 # rising edge and forgets it about 5 s later, so it is sent again until the car has really turned: wheel near center, and the
 # heading not changed toward the signal yet. A pulse after that reads as another turn, into the next street or driveway.
+# Not more often than that: played over a left turn that waited for traffic (Model X, Dec 28, 2026), pulses every second before the corner
+# made the model ask for up to 90 deg more wheel in it. In a slow corner LaneTurnController.remind sends it again.
 TURN_REPULSE_MAX_ANGLE = 30.  # deg of steering wheel
-TURN_REPULSE_INTERVAL = 60  # model frames (3 s)
 TURN_STARTED_HEADING = math.radians(30.)  # latched until the turn desire ends
 TURN_STARTED_ANGLE = 150.  # deg of steering wheel, also latched: lining up reaches about 80
 TURN_HEADING_STEER_RATIO = 15.  # a rough heading estimate for the latch only (Model S/X)
@@ -74,7 +75,8 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None, model=None):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None, model=None,
+             curvature=None):
     if model is not None:
       self.route_turn.sides.update(model)
     self.alc.update_params()
@@ -234,6 +236,7 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
+    remind = self.lane_turn_controller.remind(v_ego, self.turn_frames, curvature)
     if self.lane_turn_direction != TurnDirection.none:
       # A held lane turn desire goes out again every turn_repulse frames, the model keeping one for about 5 s. A route turn's
       # desire is the route's own: NavDesireController decides each of its pulses, and a turn command it did not give is
@@ -245,7 +248,7 @@ class DesireHelper:
       if self.turn_started or (carstate.steeringAngleDeg if signaled else -carstate.steeringAngleDeg) > TURN_REPULSE_MAX_ANGLE:
         self.turn_blind_spot.started()  # the wheel is in the turn
       before_turn = not self.turn_started and abs(carstate.steeringAngleDeg) < TURN_REPULSE_MAX_ANGLE
-      if not route_turn and before_turn and self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL):
+      if not route_turn and (remind or (before_turn and self.turn_frames >= self.turn_repulse)):
         self.turn_frames = 1
         self.desire = log.Desire.none  # one frame off, so the next is a new rising edge
     else:
