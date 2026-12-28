@@ -7,7 +7,7 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 
 
 class DriveViewPageMici(NavScroller):
-  """A QR code that opens PitStop's drive view on a phone. The address is read when the page opens."""
+  """A QR code that opens PitStop's Tesla view on a phone. The address is read when the page opens."""
 
   def __init__(self):
     super().__init__()
@@ -22,7 +22,7 @@ class DriveViewPageMici(NavScroller):
       self._scroller.scroll_indicator_start_after = qr
       widgets = [
         qr,
-        GreyBigButton("drive view on\nyour phone", f"{address}/drive", phone),
+        GreyBigButton("tesla view on\nyour phone", f"{address}/tesla", phone),
         GreyBigButton("", "scan with a phone on the same wi-fi or hotspot."),
         GreyBigButton("", "in the tesla: join this comma's hotspot, then open 100.100.0.1/drive in the browser."),
       ]
