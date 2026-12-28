@@ -63,13 +63,19 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     self.assertEqual(settle(LaneTurnGain(), -0.19, 3.0, LEFT, plan_k=-0.3), -0.19)
 
   def test_plan_speed_window(self):
-    full = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[0], LEFT, plan_k=-0.1)
-    mid = -settle(LaneTurnGain(), -0.02, sum(TURN_PLAN_SPEED_BP) / 2, LEFT, plan_k=-0.1)
-    off = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[1] + 0.5, LEFT, plan_k=-0.1)
+    full = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[2], LEFT, plan_k=-0.1)
+    mid = -settle(LaneTurnGain(), -0.02, sum(TURN_PLAN_SPEED_BP[2:]) / 2, LEFT, plan_k=-0.1)
+    off = -settle(LaneTurnGain(), -0.02, TURN_PLAN_SPEED_BP[3] + 0.5, LEFT, plan_k=-0.1)
     self.assertAlmostEqual(full, 0.1, places=6)  # full strength up to ~12 mph
     self.assertLess(mid, full)
     self.assertGreater(mid, 0.02)
     self.assertEqual(off, 0.02)
+
+  def test_never_pre_turns_the_wheel_at_a_crawl(self):
+    # waiting to turn left across traffic: the wheel stays where the model asks for it
+    for v in (0.0, 0.5, 1.25, 2.0):
+      self.assertAlmostEqual(settle(LaneTurnGain(), -0.012, v, LEFT, plan_k=-0.13), -0.012, places=6)
+    self.assertLess(settle(LaneTurnGain(), -0.012, 3.0, LEFT, plan_k=-0.13), -0.1)
 
   def test_plan_blends_in_and_out(self):
     g = LaneTurnGain()

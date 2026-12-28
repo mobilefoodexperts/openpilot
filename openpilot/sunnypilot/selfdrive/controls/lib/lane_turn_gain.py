@@ -12,7 +12,9 @@ ahead when it bends further toward the signalled side than the action.
 
 - Only the signalled direction, only plans bending more than TURN_PLAN_MIN_CURVATURE (not lane keeping),
   never past TURN_PLAN_MAX_CURVATURE, and never loosening the action.
-- Full up to TURN_PLAN_SPEED_BP[0], none from TURN_PLAN_SPEED_BP[1].
+- By speed (TURN_PLAN_SPEED_BP): none at a crawl, where the car may be waiting for oncoming traffic with the wheel near center and the
+  plan's curvature is yaw rate over almost no speed; full from ~7 to ~12 mph, none from ~18 mph. The low end is ours: on a recorded
+  Model X left turn (Dec 28, 2026), waiting at 3 mph, it asked for 338 deg of wheel where the model asked for 31.
 - Blended in and out over ~0.5 s, so the blinker cancelling mid-unwind doesn't step the command.
 - The plan curvature is low-passed (TURN_PLAN_SMOOTH_TAU): read raw it jumps frame to frame and the wheel wobbles.
 - Right turns are capped at TURN_RIGHT_MAX_RATIO x the action (not below TURN_RIGHT_MIN_CAP): on route 000000b3
@@ -39,8 +41,8 @@ TURN_BLEND_RATE = 2.0              # blend units per second (0 -> 1 in 0.5 s)
 TURN_PLAN_LEAD = 0.3               # s ahead on the model's planned path (0.7 turned in too early: ~2x at turn-in, same mid-turn help)
 TURN_PLAN_MIN_CURVATURE = 0.02     # 1/m, a plan bending less than this is lane keeping, left alone
 TURN_PLAN_MAX_CURVATURE = 0.135    # 1/m (~7.4 m radius), following the plan never pushes past this: 0.15 is HW1's one turn of the wheel
-TURN_PLAN_SPEED_BP = [5.4, 8.0]    # m/s, full up to ~12 mph, none from ~18 mph
-TURN_PLAN_SPEED_V = [1.0, 0.0]
+TURN_PLAN_SPEED_BP = [2.0, 3.0, 5.4, 8.0]  # m/s
+TURN_PLAN_SPEED_V = [0.0, 1.0, 1.0, 0.0]
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
 TURN_RIGHT_MAX_RATIO = 1.3         # right turns: follow the plan to at most 1.3x the action's curvature...
 TURN_RIGHT_MIN_CAP = 0.08          # 1/m ...but always allow up to this, so a lagging action can still turn in
