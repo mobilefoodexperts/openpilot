@@ -130,6 +130,7 @@ class LaneTurnGain:
       self.exit = 0.0
       self.turned = 0.0
       self.corner = 0.0
+      self.pushed = 0.0
     target = 1.0 if sign != 0.0 else 0.0
     step = TURN_BLEND_RATE * DT_CTRL
     self.blend = float(np.clip(target, self.blend - step, self.blend + step))
@@ -139,6 +140,7 @@ class LaneTurnGain:
       self.exit = 0.0
       self.turned = 0.0
       self.corner = 0.0
+      self.pushed = 0.0
       return curvature
 
     # turn exit: the action is unwinding from its peak, so stop pulling it back toward the plan

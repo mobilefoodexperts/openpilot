@@ -247,6 +247,17 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
       outs.append(g.update(.03, 1.7, RIGHT, True, .05, .2, .0131 + .004 * math.sin(i / 30)))
     self.assertLess(max(abs(b - a) for a, b in itertools.pairwise(outs)), .002)
 
+  def test_the_next_turn_is_helped_again(self):
+    # on the way out of a turn the wheel pushes back by itself, and that must not count for the next one
+    for gap in (0, 1000):  # the other side at once, or 10 s straight on
+      g = LaneTurnGain()
+      settle(g, 0.05, 5.0, RIGHT, plan_k=0.12)
+      for _ in range(80):
+        g.update(0.02, 5.0, RIGHT, True, 0.12, torque=1.5, pressed=True)
+      for _ in range(gap):
+        g.update(0.0, 10.0, NONE, True, 0.0)
+      self.assertLess(settle(g, -0.04, 5.0, LEFT, plan_k=-0.1), -0.06)
+
   def test_a_strong_pull_ends_it_at_once(self):
     g = LaneTurnGain()
     self.assertGreater(settle(g, 0.05, 5.0, RIGHT, plan_k=0.12), 0.07)
