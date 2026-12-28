@@ -49,6 +49,9 @@
   @media (max-width: 640px) { #bar { gap: 6px; padding: 0 6px; font-size: 16px; } #bar button, #bar a { padding: 0 10px; } #state { font-size: 18px; max-width: 46%; } .half #state { max-width: 46%; bottom: calc(50% + 14px); }
     #details { width: 100%; top: 50%; } .half #edge { right: 0; bottom: 50%; } .half #view { width: 100%; height: 50%; } .half #speed { left: 50%; }
     .half #lead, .half #alert { right: 14px; bottom: calc(50% + 14px); } .half #limit { right: 14px; } .half #br { right: 24px !important; } .half .blink { top: 24%; } }
+  /* half the screen: keep the set speed and the speed apart */
+  @media (min-width: 641px) { .half #speed { min-width: 84px; padding: 6px 14px 8px; } .half #speed b { font-size: 54px; }
+    .half #set { min-width: 50px; padding: 8px 10px; } .half #set .num, .half #limit .num { font-size: 30px; } }
   @media (max-width: 480px) { #speed { min-width: 80px; padding: 6px 14px 8px; } #speed b { font-size: 54px; } #set { left: 10px; } #limit { right: 10px; } #nav { max-width: 80%; } }
   [hidden] { display: none !important; }
 </style>

@@ -13,7 +13,8 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
-| 0.1.17 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.15 with clearer names: the Drive view is now the Tesla view, at `100.100.0.1/tesla`, and RiView is marked as a separate phone app (0.1.16 is the Jetlink build) | No |
+| 0.1.18 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.17 with the boxes on the Tesla view no longer touching when Details is open | No |
+| 0.1.17 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.15 with clearer names: the Drive view is now the Tesla view, at `100.100.0.1/tesla`, and RiView is marked as a separate phone app (0.1.16 is the Jetlink build) | No |
 | 0.1.15 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.14 plus an alert when the car itself turns cruise off while steering stays on. Before, nothing said so. Installs download 765 MB less | No |
 | 0.1.14 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.12 plus credits in PitStop for the people whose work this is. Nothing else changed (0.1.13 is the separate Jetlink build, `tesla-jetlink`) | No |
 | 0.1.12 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.11 after a third review, plus: a drive report page (`/report`), steering that joins by itself when a pull comes right after a firm wheel turn, an alert when only cruise is on, a sound when steering comes back after Park or Reverse (once the car rolls), wider turns and eyes for the comma four (both off by default) | No |
