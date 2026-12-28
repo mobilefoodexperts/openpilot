@@ -82,15 +82,18 @@ LEFT_ONLY = guidance((('left',), 'left'), (('straight', 'right'), None))
 
 NAV_TURN_10_MPH = 4.5
 NAV_TURN_SIDE_SPEEDS = nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED
+NAV_APPROACH_SPEED = nav_desire_module.NAV_APPROACH_SPEED
 
 
 def setUpModule():
   # these tests were written for one turn speed of 10 mph; test_nav_turn_side_speeds covers the speeds by side
   nav_desire_module.NAV_TURN_NEAR_SPEED = nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_10_MPH
+  nav_desire_module.NAV_APPROACH_SPEED = float("inf")  # no easing off before the signal here: test_blinker_turns.py has it
 
 
 def tearDownModule():
   nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_SIDE_SPEEDS
+  nav_desire_module.NAV_APPROACH_SPEED = NAV_APPROACH_SPEED
 
 
 class Road:
@@ -1296,7 +1299,8 @@ class TestTurnLaneWiring(OpenpilotTestCase):
     model.meta.laneChangeState, model.meta.laneChangeDirection = state, 'right'
     sp = messaging.new_message('modelDataV2SP').modelDataV2SP
     sp.navTurnLane = nav_turn_lane
-    selfdrived = SimpleNamespace(sm={'modelV2': model, 'modelDataV2SP': sp}, events=Events(), events_sp=EventsSP())
+    car_sp = messaging.new_message('carStateSP').carStateSP
+    selfdrived = SimpleNamespace(sm={'modelV2': model, 'modelDataV2SP': sp, 'carStateSP': car_sp}, events=Events(), events_sp=EventsSP())
     for event in events_sp:
       selfdrived.events_sp.add(event)
     exec(textwrap.dedent(block), names | {'self': selfdrived, 'CS': car_state()})

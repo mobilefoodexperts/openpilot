@@ -12,6 +12,8 @@ from openpilot.common.params import Params
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
+# The setting is the speed the car may hold and still turn: cruise set to 20 mph drives a little above and below 20
+TURN_SPEED_MARGIN = 1 * CV.MPH_TO_MS
 
 
 class LaneTurnController:
@@ -19,14 +21,15 @@ class LaneTurnController:
     self.DH = desire_helper
     self.turn_direction = TurnDirection.none
     self.params = Params()
-    self.lane_turn_value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
+    self.lane_turn_value = 0.
     self.param_read_counter = 0
-    self.enabled = self.params.get_bool("LaneTurnDesire")
+    self.enabled = False
+    self.read_params()
 
   def read_params(self):
     self.enabled = self.params.get_bool("LaneTurnDesire")
     value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
-    self.lane_turn_value = min(float(LANE_CHANGE_SPEED_MIN), value)
+    self.lane_turn_value = min(float(LANE_CHANGE_SPEED_MIN), value) + TURN_SPEED_MARGIN
 
   def update_params(self) -> None:
     if self.param_read_counter % 50 == 0:
@@ -45,3 +48,8 @@ class LaneTurnController:
     if not self.enabled:
       return TurnDirection.none
     return self.turn_direction
+
+  @property
+  def lane_change_speed_min(self) -> float:
+    """At a speed where the blinker asks for a turn, it never starts a lane change."""
+    return max(LANE_CHANGE_SPEED_MIN, self.lane_turn_value) if self.enabled else LANE_CHANGE_SPEED_MIN

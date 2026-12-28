@@ -44,12 +44,23 @@ class DrivingLayoutMici(NavScroller):
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
                                           description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
 
+    self._blinker_turns = BigParamControl("blinker turns", "LaneTurnDesire",
+                                          description="At 20 mph or below, your blinker tells the driving model to turn that way at the corner. Without this " +
+                                                      "it only changes lanes. Something beside the car holds the turn: look, then nudge the wheel. " +
+                                                      "Keep your hands light: a steady push gives you the wheel back.")
+    self._turn_slowdown = BigParamControl("slow for turns (alpha)", "TurnSlowdown",
+                                          description="With blinker turns: once you signal at 20 mph or below, slows to 15 mph, or down to 10 for a tight " +
+                                                      "corner, then speeds back up. Needs alpha longitudinal. The gas or blinker off ends it. " +
+                                                      "It can't see cross traffic or people.")
+    self._stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
+                                           description="Steers more into signaled turns below 18 mph when the car turns too wide or gives up halfway. " +
+                                                       "Not driven on a Tesla yet.")
     self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
-                                        description="Makes the turns on your route when you confirm each one with the blinker: signal about 8 seconds " +
-                                                    "before the turn and keep it on. Slows to about 15 mph for a left and 12 for a right. Needs " +
-                                                    "navigation and alpha longitudinal. It can't see cross traffic or people: check that it's clear, " +
-                                                    "hands on the wheel, foot over the brake. Blinker off calls it off until Turning shows. " +
-                                                    "After that, steer or brake.")
+                                        description="Makes the turns on your route when you confirm each one with the blinker: signal when the comma " +
+                                                    "asks and keep it on. Slows to 15 mph, or down to 10 for a tight corner. Smarter turns then only " +
+                                                    "has the turns without a route. Needs navigation and alpha longitudinal. It can't see cross " +
+                                                    "traffic or people: check that it's clear, hands on the wheel, foot over the brake. Blinker " +
+                                                    "off calls it off until Turning shows. After that, steer or brake.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
@@ -63,6 +74,9 @@ class DrivingLayoutMici(NavScroller):
       route_turns,
       self._set_speed_assist,
       self._follow_buffer,
+      self._blinker_turns,
+      self._turn_slowdown,
+      self._stronger_turns,
       self._route_turns,
       enable_openpilot,
     ])
@@ -77,6 +91,9 @@ class DrivingLayoutMici(NavScroller):
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
+      ("LaneTurnDesire", self._blinker_turns),
+      ("TurnSlowdown", self._turn_slowdown),
+      ("TurnPlanFollow", self._stronger_turns),
       ("NavTurnDesire", self._route_turns),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
@@ -112,6 +129,7 @@ class DrivingLayoutMici(NavScroller):
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)
       self._set_speed_assist.set_visible(ui_state.has_longitudinal_control)
       self._follow_buffer.set_visible(ui_state.has_longitudinal_control)
+      self._turn_slowdown.set_visible(ui_state.has_longitudinal_control)
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:

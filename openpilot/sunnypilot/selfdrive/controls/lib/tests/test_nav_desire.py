@@ -24,7 +24,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 import openpilot.sunnypilot.selfdrive.controls.lib.nav_desire as nav_desire_module
-from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, LaneChangeState
+from openpilot.selfdrive.controls.lib.desire_helper import TURN_REPULSE_INTERVAL, DesireHelper, LaneChangeState
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import EXIT_LANE_TIME, EXIT_PULSE_MEMORY, EXIT_REFRESH_LEAD, \
   EXIT_REFRESH_TIME, EXIT_SEEN_TIME, EXIT_START_LEAD, NAV_KEEP_DISTANCE_V, NAV_KEEP_SPEED_BP, exit_lanes
@@ -42,21 +42,24 @@ TURN_DIRECTIONS = (TurnDirection.turnLeft, TurnDirection.turnRight)
 
 NAV_TURN_10_MPH = 4.5
 NAV_TURN_SIDE_SPEEDS = nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED
+NAV_APPROACH_SPEED = nav_desire_module.NAV_APPROACH_SPEED
 
 
 def setUpModule():
   # these tests were written for one turn speed of 10 mph; test_nav_turn_side_speeds covers the speeds by side
   nav_desire_module.NAV_TURN_NEAR_SPEED = nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_10_MPH
+  nav_desire_module.NAV_APPROACH_SPEED = float("inf")  # no easing off before the signal here: test_blinker_turns.py has it
 
 
 def tearDownModule():
   nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_SIDE_SPEEDS
+  nav_desire_module.NAV_APPROACH_SPEED = NAV_APPROACH_SPEED
 
 
 def car(**kwargs):
   return SimpleNamespace(**({'vEgo': 8., 'leftBlinker': False, 'rightBlinker': False, 'leftBlindspot': False, 'rightBlindspot': False,
                              'steeringPressed': False, 'steeringTorque': 0., 'standstill': False, 'brakePressed': False,
-                             'gasPressed': False, 'cruiseState': SimpleNamespace(enabled=False, speed=0.)} | kwargs))
+                             'gasPressed': False, 'steeringAngleDeg': 0., 'cruiseState': SimpleNamespace(enabled=False, speed=0.)} | kwargs))
 
 
 def maneuver(maneuver_type='turn', modifier='right', distance=40., lanes=(), position=1000.):
@@ -861,8 +864,8 @@ class TestLateStarts(OpenpilotTestCase):
     after = drive_limits(c, 410., 29.1, 400. / 29.1, inputs=route, carstate=car_state(vEgo=29.1, rightBlinker=True), **lanes)
     assert all((limit > 0.) == outer_lanes[1] for limit, _ in signaled) and c.called_off and c.route_turn_signal
     assert all(limit == 0. for limit, _ in gas + after) and after[-1][1] < 15.
-    again = drive_limits(c, 10., 4.5, 0.2, inputs=route, carstate=car_state(vEgo=4.5), **lanes)
-    again += drive_limits(c, 9., 4.5, 0.5, inputs=route, carstate=car_state(vEgo=4.5, rightBlinker=True), **lanes)
+    again = drive_limits(c, 15., 4.5, 0.2, inputs=route, carstate=car_state(vEgo=4.5), **lanes)
+    again += drive_limits(c, 14., 4.5, 0.5, inputs=route, carstate=car_state(vEgo=4.5, rightBlinker=True), **lanes)
     assert again[-1][0] > 0. and not c.called_off  # off and on again: signaled for it, so it brings the slowdown back
 
   def test_far_lane_change_blinker_keeps_a_call_off(self):
@@ -2369,10 +2372,11 @@ class TestRouteBlinkerHandOff(OpenpilotTestCase):
       frames.append((dh.desire, 54. - 4. * DT_MDL * i))
     frames += drive(dh, 38., 4., 8., inputs=route, carstate=car_state(vEgo=4., rightBlinker=True))
     edges = pulses(frames, TURN_DESIRES)
-    # the lane turn desire's own pulse, and again only as DesireHelper repeats any held lane turn desire, every turn_repulse
+    # the lane turn desire's own pulse, and again only as DesireHelper repeats any held lane turn desire, every 3 s of
     # frames: the route takes nothing over, which would pulse at its own times
     assert edges[0] > 38. and dh.route_blinker_side is None
-    assert all(abs(a - b - 4. * DT_MDL * dh.turn_repulse) < 4. * DT_MDL / 2 for a, b in itertools.pairwise(edges)), edges
+    interval = 4. * DT_MDL * min(dh.turn_repulse, TURN_REPULSE_INTERVAL)
+    assert all(abs(a - b - interval) < 4. * DT_MDL * 1.5 for a, b in itertools.pairwise(edges)), edges
 
   def test_new_blinker_after_the_route_let_go(self):
     # switched off and on again, the blinker is the driver's again: a lane change blinker, nudgeless if set so

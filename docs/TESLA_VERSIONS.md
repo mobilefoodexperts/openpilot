@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.32 | Dec 28, 2026 | `tesla-turn-fixes` | 0.1.31 plus better turns with the blinker, now at 20 mph instead of below 19, switches for them on the comma, slowing down for a signaled turn by itself, more for a tight corner (off by default), blind spots that say when their sensors fail, no slowing on an old GPS position, and no creeping toward a stopped car. See [Blinker turns](TESLA_BLINKER_TURNS.md) | No |
 | 0.1.31 | Dec 28, 2026 | `tesla-route-turns` | 0.1.39 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
 | 0.1.39 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.38, and routes from the offline maps go without a U-turn when that takes at most 3 minutes longer | No |
 | 0.1.38 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.37, and U-turns on a divided street are now called that. They were called a left turn, so with the blinker on the car was asked to turn left, and after the U-turn it was asked again. The driver makes U-turns; the comma only holds a lane change back there. Also driven on a PC: a wrong turn without internet, new route 3 seconds after leaving the old one | No |

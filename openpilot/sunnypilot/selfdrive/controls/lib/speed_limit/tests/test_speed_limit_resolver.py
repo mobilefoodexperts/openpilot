@@ -47,7 +47,8 @@ def setup_sm_mock(mocker):
     'speedLimitAheadDistance': 0.,
   }, mocker)
   gps_data = create_mock({
-    'unixTimestampMillis': time.monotonic() * 1e3,
+    'unixTimestampMillis': time.time() * 1e3,  # noqa: TID251
+    'hasFix': True,
   }, mocker)
   sm_mock = mocker.MagicMock()
   sm_mock.__getitem__.side_effect = lambda key: {
@@ -56,6 +57,7 @@ def setup_sm_mock(mocker):
     'carStateSP': car_state_sp,
     'gpsLocation': gps_data,
   }[key]
+  sm_mock.recv_time = {'gpsLocation': time.monotonic()}
   return sm_mock
 
 
@@ -142,16 +144,32 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
     resolver = resolver_class()
     resolver.policy = policy
     sm_mock = mocker.MagicMock()
-    sm_mock['gpsLocation'].unixTimestampMillis = (time.monotonic() - 2 * LIMIT_MAX_MAP_DATA_AGE) * 1e3
-    sm_mock['carStateSP'].carGpsValid = False
-    resolver._get_from_map_data(sm_mock)
-    assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
-    assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+    for has_fix, age in ((True, 2 * LIMIT_MAX_MAP_DATA_AGE), (False, 0.)):  # an old fix, whatever its wall clock time, or none
+      sm_mock['gpsLocation'].unixTimestampMillis = time.time() * 1e3  # noqa: TID251
+      sm_mock['gpsLocation'].hasFix = has_fix
+      sm_mock.recv_time = {'gpsLocation': time.monotonic() - age}
+      sm_mock['carStateSP'].carGpsValid = False
+      sm_mock['liveMapDataSP'].speedLimit = 11.
+      resolver._get_from_map_data(sm_mock)
+      assert resolver.limit_solutions[SpeedLimitSource.map] == 0.
+      assert resolver.distance_solutions[SpeedLimitSource.map] == 0.
+
+  def test_lower_limit_ahead_is_anticipated(self, resolver_class, mocker):
+    resolver = resolver_class()
+    resolver.v_ego = 25.
+    sm_mock = setup_sm_mock(mocker)
+    limits = sm_mock['liveMapDataSP']
+    limits.speedLimit, limits.speedLimitAhead, limits.speedLimitAheadValid = 25., 13., True
+    for distance, expected in ((1000., 25.), (60., 13.)):  # the distance is real now, not zeroed by a clock mix-up
+      limits.speedLimitAheadDistance = distance
+      resolver._get_from_map_data(sm_mock)
+      assert resolver.limit_solutions[SpeedLimitSource.map] == expected
 
   def test_car_gps_keeps_map_data_usable(self, resolver_class, mocker):
     resolver = resolver_class()
     sm_mock = mocker.MagicMock()
-    sm_mock['gpsLocation'].unixTimestampMillis = 0
+    sm_mock['gpsLocation'].hasFix = False
+    sm_mock.recv_time = {'gpsLocation': 0.}
     sm_mock['carStateSP'].carGpsValid = True
     sm_mock['liveMapDataSP'].speedLimit = 20.
     sm_mock['liveMapDataSP'].speedLimitValid = True

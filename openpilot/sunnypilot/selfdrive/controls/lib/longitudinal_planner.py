@@ -22,6 +22,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_crui
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_wait import TurnWait
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
@@ -56,6 +57,7 @@ class LongitudinalPlannerSP:
     self.output_v_target = 0.
     self.output_a_target = 0.
     self.stop_hold = StopHold()
+    self.turn_wait = TurnWait()
     self.mpc = mpc
     self.follow_buffer = FollowBuffer()
     self.route_turn = RouteTurn()
@@ -64,7 +66,7 @@ class LongitudinalPlannerSP:
   # LongitudinalPlanner assigns this every frame: a release shorter than the debounce keeps the stop
   @property
   def output_should_stop(self) -> bool:
-    return self.stop_hold.should_stop
+    return self.stop_hold.should_stop or self.turn_wait.waiting
 
   @output_should_stop.setter
   def output_should_stop(self, should_stop: bool) -> None:
@@ -143,6 +145,9 @@ class LongitudinalPlannerSP:
     CS = sm['carState']
     self.route_turn.sides.update(sm['modelV2'])
     self.route_turn.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), CS.gasPressed)
+    # stopped with the blinker on: into the turn only once the driver says it is clear
+    if self.turn_wait.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, CS.gasPressed, sm['carControl'].enabled and self.openpilot_longitudinal):
+      self.events_sp.add(EventNameSP.turnWaiting)
 
     # full buffer while the lead brakes hard at speed or the last solve predicted a collision
     self.mpc.follow_buffer_removed = self.follow_buffer.update(self.mpc.x_sol[:, 1], sm['carState'].vEgo,

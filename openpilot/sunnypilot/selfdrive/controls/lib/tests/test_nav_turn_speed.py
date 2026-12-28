@@ -26,7 +26,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NAV_TURN_HOLD, NAV_TURN_MARGIN, NAV_TURN_SPEED, NavDesireController, \
   NavInputs, turn_speed_limit
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NAV_TURN_ALERT_DECEL, NAV_TURN_ALERT_RESET, NAV_TURN_JERK, \
-  NAV_TURN_MAX_DECEL, NavTurnSpeedController
+  NAV_TURN_MAX_DECEL, LATE_EXCESS_BP, LATE_JERK, LATE_MAX_DECEL, NavTurnSpeedController
 
 EventNameSP = custom.OnroadEventSP.EventName
 LongitudinalPlanSourceSP = custom.LongitudinalPlanSP.LongitudinalPlanSource
@@ -34,15 +34,18 @@ LongitudinalPlanSourceSP = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
 NAV_TURN_10_MPH = 4.5
 NAV_TURN_SIDE_SPEEDS = nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED
+NAV_APPROACH_SPEED = nav_desire_module.NAV_APPROACH_SPEED
 
 
 def setUpModule():
   # these tests were written for one turn speed of 10 mph; test_nav_turn_side_speeds covers the speeds by side
   nav_desire_module.NAV_TURN_NEAR_SPEED = nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_10_MPH
+  nav_desire_module.NAV_APPROACH_SPEED = float("inf")  # no easing off before the signal here: test_blinker_turns.py has it
 
 
 def tearDownModule():
   nav_desire_module.NAV_TURN_NEAR_SPEED, nav_desire_module.NAV_TURN_FAR_SPEED = NAV_TURN_SIDE_SPEEDS
+  nav_desire_module.NAV_APPROACH_SPEED = NAV_APPROACH_SPEED
 
 
 class FakeSubMaster(SimpleNamespace):
@@ -146,13 +149,15 @@ class TestNavTurnSpeed(OpenpilotTestCase):
 
   def test_more_braking_is_jerk_limited_and_capped(self):
     c = controller()
-    step(c, submaster(10.), 20.)
-    assert math.isclose(c.a_target, -NAV_TURN_JERK * DT_MDL)  # eases in from the planner's last output
-    a = 0.
-    for _ in range(100):
-      step(c, submaster(10.), 20., a_prev=a)
-      a = c.a_target
-    assert math.isclose(a, -NAV_TURN_MAX_DECEL)  # far behind the profile: never harder than its cap
+    # behind the profile it brakes up to its cap, and far behind, signaled late, up to the harder one
+    for behind, jerk, cap in ((LATE_EXCESS_BP[0], NAV_TURN_JERK, NAV_TURN_MAX_DECEL), (10., LATE_JERK, LATE_MAX_DECEL)):
+      step(c, submaster(10.), 10. + behind)
+      assert math.isclose(c.a_target, -jerk * DT_MDL)  # eases in from the planner's last output
+      a = 0.
+      for _ in range(100):
+        step(c, submaster(10.), 10. + behind, a_prev=a)
+        a = c.a_target
+      assert math.isclose(a, -cap)
 
   def test_never_holds_on_to_other_braking(self):
     c = controller()
@@ -250,8 +255,8 @@ class TestNavTurnPlanner(OpenpilotTestCase):
   def test_late_turn_brakes_at_most_the_cap(self):
     p = plant(speed=15.)
     accels = [p.step(v_cruise=20., nav_turn_speed=NAV_TURN_SPEED)['acceleration'] for _ in range(round(10. / DT_MDL))]
-    assert math.isclose(accels[0], -NAV_TURN_JERK * DT_MDL)  # eases in from the planner's last output
-    assert math.isclose(min(accels), -NAV_TURN_MAX_DECEL, abs_tol=1e-3)
+    assert math.isclose(accels[0], -LATE_JERK * DT_MDL)  # eases in from the planner's last output
+    assert math.isclose(min(accels), -LATE_MAX_DECEL, abs_tol=1e-3)
     assert abs(p.speed - NAV_TURN_SPEED) < 0.2
 
   def test_disengaged(self):
@@ -284,4 +289,4 @@ class TestNavTurnWiring(OpenpilotTestCase):
       assert updates and all(call.args and getattr(call.args[-1], 'id', None) in route_inputs for call in updates), modeld
       limits = [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
                 for target in node.targets if isinstance(target, ast.Attribute) and target.attr == 'navTurnSpeed']
-      assert limits and all(ast.unparse(value) == 'DH.nav_desire.speed_limit' for value in limits), modeld
+      assert limits and all(ast.unparse(value) == 'DH.turn_speed_limit[0]' for value in limits), modeld

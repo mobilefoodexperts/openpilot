@@ -28,7 +28,7 @@ from .constants import STATIC_DIR
 logger = logging.getLogger("pitstop")
 
 SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "selfdriveStateSP", "radarState", "extrinsicsCalibration", "deviceState",
-            "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction", "driverMonitoringState"]
+            "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction", "driverMonitoringState", "modelDataV2SP"]
 PERIOD = 0.05  # s between pictures at best, the camera's own rate
 MAX_PERIOD = 0.5
 MAX_SHARE = 0.25  # of one core
@@ -157,6 +157,24 @@ def driving_state(sm) -> tuple[str, str]:
   return "off", "Ready"
 
 
+def turn_state(sm, nav) -> list[str] | None:
+  """[what the car does about the next turn, its side], None for nothing: signal (the driver should now), slowing, turning, late."""
+  if not sm.alive["modelDataV2SP"]:
+    return None
+  m = sm["modelDataV2SP"]
+  side = {"turnLeft": "left", "turnRight": "right"}
+  if (turning := side.get(str(m.laneTurnDirection))) is not None:
+    return ["turning", turning]
+  if (cue := side.get(str(m.navTurnCue))) is not None:
+    return ["signal", cue]
+  ahead = next((s for s in ("left", "right") if nav is not None and s in nav.maneuverModifier), None)
+  if ahead is not None and m.navTurnTooLate:
+    return ["late", ahead]
+  if ahead is not None and m.navTurnSpeed > 0. and sm["carState"].vEgo > m.navTurnSpeed - 1.:
+    return ["slowing", ahead]
+  return None
+
+
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
@@ -177,6 +195,7 @@ def readouts(sm) -> dict[str, Any]:
     "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 and sm.alive["selfdriveState"] else None,
     "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present and sm.alive["radarState"] else None,
     "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
+    "turn": turn_state(sm, nav),
   }
 
 

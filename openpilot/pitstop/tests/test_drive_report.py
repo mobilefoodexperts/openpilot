@@ -124,12 +124,59 @@ def test_sample_from_messages():
   sp.selfdriveStateSP.mads.available, sp.selfdriveStateSP.mads.active = True, True
   data = {"carState": msg("carState", vEgo=10., brakePressed=True, gearShifter="drive").carState,
           "selfdriveState": msg("selfdriveState", enabled=False, alertText1="Seat belt", alertType="x/noEntry").selfdriveState,
-          "selfdriveStateSP": sp.selfdriveStateSP}
+          "selfdriveStateSP": sp.selfdriveStateSP,
+          "modelDataV2SP": msg("modelDataV2SP", laneTurnDirection="turnLeft", navTurnTooLate=True, turnHeld="turnRight").modelDataV2SP}
 
   class SM(dict):
-    alive = {"selfdriveState": True, "selfdriveStateSP": True}
+    alive = {"selfdriveState": True, "selfdriveStateSP": True, "modelDataV2SP": True}
   s = sample(SM(data))
   assert (s["cruise"], s["steering"], s["gear"], s["pressed"], s["alert"]) == (False, True, "drive", ("brake",), ("x/noEntry", "Seat belt", "normal"))
-  SM.alive = {"selfdriveState": False, "selfdriveStateSP": True}
+  assert s["turn"] == {"angle": 0., "left": False, "right": False, "pressed": False, "command": "left", "too_late": True, "held": True}
+  SM.alive = {"selfdriveState": False, "selfdriveStateSP": True, "modelDataV2SP": False}
   s = sample(SM(data))
-  assert not s["steering"] and s["alert"] == ("", "", "")
+  assert not s["steering"] and s["alert"] == ("", "", "") and "command" not in s["turn"]
+
+
+def one_turn(r, side="left", blinker=8., angle=300., v=4.5, lost=False, **kw):
+  """A corner: 3 s straight with the turn command out, the wheel turned for 3 s, then straight for 6 s."""
+  sign, t = 1 if side == "left" else -1, r.last_t
+  start = t
+  while t < start + 12.:
+    t += .2
+    s = t - start
+    turning = 3. < s < 6.
+    on = s < blinker
+    turn = {"angle": sign * angle if turning else 0., "left": on and side == "left", "right": on and side == "right", "command": side if on else None}
+    r.add(t, v, True, not (lost and s > 3.5), turn=turn | {k: x and on for k, x in kw.items()})
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("kw,result,why", [
+  ({}, "made", ""), ({"pressed": True}, "made", "With your hands helping"), ({"lost": True}, "driver", "You steered"),
+  ({"angle": 20.}, "missed", "It drove straight on"), ({"angle": 20., "blinker": 3.}, "missed", "The blinker was on for only 3 s"),
+  ({"angle": 20., "too_late": True}, "missed", "Signaled too late for the speed"), ({"angle": 20., "held": True}, "missed", "Something was beside the car"),
+  ({"angle": 20., "lost": True}, "missed", "Steering ended before the corner")])
+def test_turns(report, side, kw, result, why):
+  one_turn(report, side, **kw)
+  [turn] = report.data["turns"]
+  assert (turn["side"], turn["result"], turn["why"], turn["v"]) == (side, result, why, 4.5)
+  assert turn["t"] < 1.
+
+
+def test_one_blinker_is_one_turn_and_a_lane_change_is_none(report):
+  one_turn(report, blinker=11.)  # still on well after the corner
+  assert len(report.data["turns"]) == 1
+  one_turn(report, "right")
+  assert [t["side"] for t in report.data["turns"]] == ["left", "right"]
+  t = report.last_t
+  for _ in range(40):  # a blinker with no turn command
+    t += .2
+    report.add(t, 25., True, True, turn={"angle": 3., "left": True, "right": False, "command": None})
+  assert len(report.data["turns"]) == 2
+
+
+def test_turns_are_saved(report):
+  one_turn(report)
+  t = drive(report, report.last_t, 60)
+  report.stop(t)
+  assert report.load()[0]["turns"][0]["result"] == "made"

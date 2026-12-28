@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import RELEASE_DEBOUNCE_FRAMES, StopHold
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_wait import TurnWait
 
 
 class TestStopHold(OpenpilotTestCase):
@@ -28,7 +29,7 @@ class TestStopHold(OpenpilotTestCase):
 
   def test_planner_output_debounced(self):
     planner = object.__new__(LongitudinalPlanner)
-    planner.stop_hold = StopHold()
+    planner.stop_hold, planner.turn_wait = StopHold(), TurnWait()
     planner.output_should_stop = True
     planner.output_should_stop = False
     assert planner.output_should_stop

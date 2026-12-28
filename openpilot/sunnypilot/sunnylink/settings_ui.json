@@ -684,7 +684,7 @@
               "key": "NavTurnDesire",
               "widget": "toggle",
               "title": "Route Turns (Alpha)",
-              "description": "Makes the turns on your route when you confirm each one with the blinker. Signal about 8 seconds before the turn, from the lane you will turn from, and keep it on. On roads faster than about 45 mph (70 km/h), signal about 15 seconds before. The car slows to about 15 mph for a left turn, 12 for a right one and 10 for a sharp one. Needs openpilot longitudinal (alpha).",
+              "description": "Makes the turns on your route when you confirm each one with the blinker. Signal about 8 seconds before the turn, from the lane you will turn from, and keep it on. On roads faster than about 45 mph (70 km/h), signal about 15 seconds before. The car slows to about 15 mph, less for a tight corner and 10 for a sharp turn. Needs openpilot longitudinal (alpha).",
               "details": "It does not see cross traffic, people or cyclists, and it does not know whose turn it is. Check that it is clear, keep your hands on the wheel and your foot over the brake. Switching the blinker off calls the turn off until Turning shows; after that, steer or brake. A turn it is too late or too fast for is skipped, and the car goes straight.",
               "enablement": [
                 {
@@ -2369,7 +2369,7 @@
               "key": "LaneTurnValue",
               "widget": "option",
               "title": "Adjust Lane Turn Speed",
-              "description": "Set the maximum speed for lane turn desires. Default is 19 mph. Stored in mph whatever your unit setting.",
+              "description": "Set the maximum speed for lane turn desires. Default is 20 mph. Stored in mph whatever your unit setting.",
               "min": 5,
               "max": 20,
               "step": 1,

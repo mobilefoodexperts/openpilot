@@ -20,7 +20,7 @@ from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.mapsd import MapsD
 from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_to_mapbox
-from openpilot.selfdrive.navigation.navd import (DEVICE_ROUTE_TRIES, DEVICE_ROUTE_WAIT, REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine,
+from openpilot.selfdrive.navigation.navd import (DEVICE_ROUTE_TRIES, DEVICE_ROUTE_WAIT, RECOMPUTE_HOLD, REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine,
                                                 set_banner)
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
@@ -545,6 +545,44 @@ class TestRouteEngine(unittest.TestCase):
         self.engine.calculate_route((0.002, 0))
       self.assertGreater(self.engine.recompute_hold, 60)
       self.assertEqual(get.call_count, 2)  # at first, and once more after the tries
+
+  def updates_until_online(self, get, answer=True):
+    """Seconds until the next online request, with PitStop saying there is no offline route."""
+    self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+    for second in range(1, 100):
+      calls = get.call_count
+      request = self.values['NavRouteRequest']
+      assert isinstance(request, dict)
+      if answer:
+        self.values['NavRouteRequest'] = {**request, 'none': True}
+      self.sm.frame += 1
+      self.engine.recompute_route(gps_ok=True)
+      if get.call_count > calls:
+        return second
+    return None
+
+  def test_no_offline_route_goes_back_online_soon(self):
+    for answer, seconds in ((True, RECOMPUTE_HOLD), (False, DEVICE_ROUTE_TRIES * DEVICE_ROUTE_WAIT)):
+      self.setUp()
+      with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+        self.engine.calculate_route((0.002, 0))
+        self.assertEqual(self.updates_until_online(get, answer), seconds)
+        self.assertGreater(self.engine.recompute_hold, 60)  # and that failed too: neither way works here
+
+  def test_no_offline_route_with_that_choice_goes_online_at_once(self):
+    self.values['NavRouting'] = 'offline'
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertEqual(self.updates_until_online(get), 1)
+
+  def test_an_old_no_does_not_count(self):
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')):
+      self.engine.calculate_route((0.002, 0))
+      self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+      self.values['NavRouteRequest'] = {'time': -1., 'none': True}
+      self.sm.frame += 1
+      self.engine.recompute_route(gps_ok=True)
+    self.assertEqual(self.engine.device_route_tries, 1)
 
   def test_new_destination_does_not_wait(self):
     self.sm.frame = 1

@@ -5,6 +5,7 @@ import numpy as np
 from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper, DT_MDL
+from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
@@ -66,7 +67,7 @@ class Plant:
   def current_time(self):
     return float(self.rk.frame) / self.rate
 
-  def step(self, v_lead=0.0, prob_lead=1.0, v_cruise=50., nav_turn_speed=0.):
+  def step(self, v_lead=0.0, prob_lead=1.0, v_cruise=50., nav_turn_speed=0., right_blinker=False, gas=False, model_accel=None):
     # ******** publish a fake model going straight and fake calibration ********
     # note that this is worst case for MPC, since model will delay long mpc by one time step
     radar = messaging.new_message('radarState')
@@ -120,7 +121,8 @@ class Plant:
     position.x = [float(x) for x in (self.speed + 0.5) * np.array(ModelConstants.T_IDXS)]
     position.t = [float(t) for t in ModelConstants.T_IDXS]  # the planner's acceleration boost divides by its horizon
     model.modelV2.position = position
-    model.modelV2.action.desiredAcceleration = float(self.acceleration + 0.5)
+    model.modelV2.action.desiredAcceleration = float(self.acceleration + 0.5 if model_accel is None else model_accel)
+    model.modelV2.action.shouldStop = model_accel is not None and should_stop(self.speed, model_accel)
     velocity = log.XYZTData.new_message()
     velocity.x = [float(x) for x in (self.speed + 0.5) * np.ones_like(ModelConstants.T_IDXS)]
     velocity.x[0] = float(self.speed) # always start at current speed
@@ -145,6 +147,8 @@ class Plant:
     car_state.carState.vEgo = float(self.speed)
     car_state.carState.standstill = bool(self.speed < 0.01)
     car_state.carState.vCruise = float(v_cruise * 3.6)
+    car_state.carState.rightBlinker = right_blinker
+    car_state.carState.gasPressed = gas
 
     # ******** get controlsState messages for plotting ***
     sm = PlantSubMaster({'radarState': radar.radarState,

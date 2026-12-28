@@ -1,6 +1,7 @@
 import json
 import math
 import platform
+import time
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
@@ -20,6 +21,7 @@ ENABLED_STATES = (MapState.enabled, MapState.overriding, *ACTIVE_STATES)
 R = 6373000.0  # approximate radius of earth in meters
 TO_RADIANS = math.pi / 180
 TO_DEGREES = 180 / math.pi
+GPS_MAX_AGE = 2.0  # s
 TARGET_JERK = -0.6  # m/s^3 There's some jounce limits that are not consistent so we're fudging this some
 TARGET_ACCEL = -1.2  # m/s^2 should match up with the long planner limit
 TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you reach the target velocity. It also helps
@@ -103,9 +105,23 @@ class SmartCruiseControlMap:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.enabled = self.params.get_bool("SmartCruiseControlMap")
 
-  def update_calculations(self, sm: messaging.SubMaster) -> None:
+  def current_position(self, sm: messaging.SubMaster) -> Coordinate | None:
+    """The comma's fresh GPS fix, else the car's own GPS, as mapd takes them."""
     gps = sm[self.gps_location_service]
-    self.last_position = Coordinate(gps.latitude, gps.longitude)
+    if gps.hasFix and time.monotonic() - sm.recv_time[self.gps_location_service] <= GPS_MAX_AGE:
+      return Coordinate(gps.latitude, gps.longitude)
+    car = sm['carStateSP']
+    if car.carGpsValid:
+      return Coordinate(car.carGpsLatitude, car.carGpsLongitude)
+    return None
+
+  def update_calculations(self, sm: messaging.SubMaster) -> None:
+    position = self.current_position(sm)
+    if position is None:
+      # without a fix the last position stands still while the car drives on, and slows it for curves that are not there
+      self.v_target = self.target_lat = self.target_lon = 0.
+      return
+    self.last_position = position
     lat = self.last_position.latitude
     lon = self.last_position.longitude
 

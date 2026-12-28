@@ -219,6 +219,7 @@ class RouteEngine:
 
     self.override_version = None
     self.device_route_tries = 0
+    self.device_request_time: float | None = None  # of the request PitStop has not answered yet
     self.offline_until = 0.  # no internet: the time until which to ask the offline maps first
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
@@ -299,6 +300,10 @@ class RouteEngine:
     if (waiting or self.sm.frame % OVERRIDE_CHECK_PERIOD == 0) and self.override_changed():
       self.recompute_hold = 0
       self.step_idx = None
+    elif waiting and self.device_has_none():
+      # online next, not after two more tries. Where that just failed, a little later
+      self.device_route_tries = DEVICE_ROUTE_TRIES
+      self.recompute_hold = min(self.recompute_hold, RECOMPUTE_HOLD - 1) if time.monotonic() < self.offline_until else 0
     # Once the car arrived, navigation ends as it leaves, whichever way, never with a route back
     if self.arrived and new_destination == self.nav_destination:
       if not self.near_end():
@@ -469,13 +474,22 @@ class RouteEngine:
       return False
     self.device_route_tries += 1
     assert self.last_position is not None
+    self.device_request_time = time.monotonic()
     self.params.put("NavRouteRequest", {
-      "time": time.monotonic(), "kind": kind, "try": self.device_route_tries,
+      "time": self.device_request_time, "kind": kind, "try": self.device_route_tries,
       "from": {"latitude": self.last_position[1], "longitude": self.last_position[0], "bearing": self.last_bearing},
       "to": {"latitude": destination[1], "longitude": destination[0]},
     })
     self.recompute_hold = DEVICE_ROUTE_WAIT
     cloudlog.warning(f"Asking PitStop for a {kind} route ({self.device_route_tries}/{DEVICE_ROUTE_TRIES})")
+    return True
+
+  def device_has_none(self) -> bool:
+    """PitStop's answer to the last request, once: there is no offline route."""
+    answer = self.params.get("NavRouteRequest")
+    if self.device_request_time is None or not isinstance(answer, dict) or answer.get("time") != self.device_request_time or not answer.get("none"):
+      return False
+    self.device_request_time = None
     return True
 
   def send_instruction(self):

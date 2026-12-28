@@ -11,21 +11,25 @@ With a route set, the car slows for the next turn and makes it, after you confir
 
 ## Use it
 
-- Signal about 8 seconds before the turn, from the lane you will turn from, and keep the blinker on. On roads faster than about 45 mph, signal about 15 seconds before.
-- **Slowing for Route Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
+- The comma says **Signal Left** or **Signal Right** when it is time: about 320 ft before the turn at 25 mph, 690 at 40. Signal within 3 seconds, from the lane you will turn from, and keep the blinker on. With no signal the car goes straight.
+- The car already eases off to about 22 mph before the turn, also with no signal yet. In simulation a signal 130 ft before a tight corner is then enough, from 30, 40 and 50 mph. The gas or the other blinker calls it off for that turn. Drive straight past such a turn, and it stops easing off until you signal for one. It never eases off above 51 mph: there the route may be the frontage road's, so only your signal slows the car. Below that it still can, for a road up to 80 ft beside yours. Then press the gas.
+- With no destination set, **Smarter turns** (on by default) tells a corner from a lane change with the offline map. On a route it leaves the turns to Route turns while that is on: the two never act on the same turn.
+- PitStop > Navigate says what is in the way when route turns can't work. The route is only made once the car is on.
+- Signaling by yourself, do it about 8 seconds before the turn. On roads faster than about 45 mph, signal about 15 seconds before.
+- **Slowing for Turn** shows, then **Turning Left** or **Turning Right** about 3 seconds before the car steers.
 - Before **Turning** shows, blinker off calls it off. After that, steer or brake.
-- Too late or too fast, and it skips the turn and goes straight.
+- Signal late and it brakes harder, up to 2.5 m/s². Too late for that, it goes straight without braking for the turn and says **Too Late for This Turn**.
 
 | Turn | Speed |
 |---|---|
-| Left | about 15 mph |
-| Right | about 12 mph |
+| Left or right | about 15 mph, less for a tight corner: about 11 mph at 29 ft of radius |
 | Sharp | about 10 mph |
 
 The speeds come from openpilot's cornering limit (3 m/s2): the tightest path is about 49 ft of radius at 15 mph, 32 ft at 12 and 87 ft at 20. Faster, the car would swing wide, not turn quicker. They are `NAV_TURN_FAR_SPEED`, `NAV_TURN_NEAR_SPEED` and `NAV_TURN_SPEED` in `nav_desire.py` (left and right swap where traffic keeps left).
 
 ## What it can't do
 
+- It does not check for red lights or stop signs: you brake. Once stopped with the blinker on, it waits until you tap the gas.
 - It does not see cross traffic, oncoming gaps, people or cyclists, and does not know whose turn it is.
 - No U-turns or roundabouts, and no exits.
 - The HW1 steering stops at one full turn of the wheel, about 23 ft of radius at best.

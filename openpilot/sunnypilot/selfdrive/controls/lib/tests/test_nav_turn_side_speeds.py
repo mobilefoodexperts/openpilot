@@ -58,10 +58,11 @@ class TestSideSpeeds(OpenpilotTestCase):
                                      ('left', False, NAV_TURN_NEAR_SPEED), ('sharpRight', True, NAV_TURN_SPEED), ('sharpLeft', True, NAV_TURN_SPEED)]:
       assert route_turn_speed(('turn', direction), rht) == expected
     assert route_turn_speed(None, True) == NAV_TURN_SPEED
+    assert 14. < NAV_TURN_NEAR_SPEED / MPH < 16. and 14. < NAV_TURN_FAR_SPEED / MPH < 16.  # a tight corner lowers it, not the side
 
   def test_corners_fit_the_lateral_cap(self):
-    # the tightest path at turn speed: an ordinary near side corner, the wider far side turn, and a tight sharp one
-    for speed, radius in [(NAV_TURN_NEAR_SPEED, 10.), (NAV_TURN_FAR_SPEED, 15.), (NAV_TURN_SPEED, 7.)]:
+    # the tightest path at turn speed: a wide corner to either side, and a tight sharp one. Tighter ones: test_blinker_turns.py
+    for speed, radius in [(NAV_TURN_NEAR_SPEED, 15.), (NAV_TURN_FAR_SPEED, 15.), (NAV_TURN_SPEED, 7.)]:
       assert speed ** 2 / MAX_LATERAL_ACCEL <= radius
 
   @parameterized.expand([(modifier, speed, mph) for modifier, speed in (('right', NAV_TURN_NEAR_SPEED), ('left', NAV_TURN_FAR_SPEED), ('sharp right',
@@ -78,9 +79,10 @@ class TestSideSpeeds(OpenpilotTestCase):
     assert len(alerts) == 1
 
   @parameterized.expand([('right',), ('left',)])
-  def test_no_signal_no_turn_and_no_slowdown(self, modifier):
+  def test_no_signal_no_turn(self, modifier):
     pulses, speeds, alerts = approach(modifier, 30. * MPH, signal=False)
-    assert not pulses and not alerts and min(v for _, v in speeds) > 29. * MPH
+    assert not pulses and len(alerts) <= 1  # it eases off for the turn on the route, ready for a signal, and drives on straight
+    assert 21. * MPH < min(v for _, v in speeds) < 23. * MPH and speeds[-1][1] > 23. * MPH
 
   @parameterized.expand([('right',), ('left',)])
   def test_too_late_goes_straight(self, modifier):

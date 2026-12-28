@@ -35,6 +35,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import EDGE_PROB, NEARSIDE_PROB
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_wait import GasFromStop
 
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
@@ -199,15 +200,38 @@ NAV_AGREE_DISTANCE = 8.0  # m navd's distance may be beyond the dead reckoned on
 # A car standing still cannot change its distance to the maneuver, so navd's changes then are only GPS noise
 NAV_STANDSTILL_SPEED = 0.1  # m/s
 
+# With no blinker yet the car already eases down to this for the turn on the route. On 164 of our drives the blinker came only 20 to 80 m
+# before the corner (measured for route_turn.py), too late from 40 mph; from 22 mph 40 m is enough.
+NAV_APPROACH_SPEED = 9.8  # m/s (22 mph)
+NAV_APPROACH_MARGIN = 28.  # m before the maneuver point
+# Not from faster: navd takes a car up to 25 m beside the route for one on it, so on a highway it may be the frontage road's turn. There
+# only the signal slows the car
+NAV_APPROACH_MAX_SPEED = 23.  # m/s (51 mph)
+NAV_APPROACH_LAG = 0.5  # m/s below the car's speed at most
+# "Signal Right": when the driver should signal for the route's turn. A signal then leaves time to react to it and still slows the car
+# gently: about 12 s before the turn at 40 mph, 9 at 25 mph.
+CUE_REACTION_TIME = 4.5  # s; a driver takes 1 to 3
+CUE_DECEL = 1.2  # m/s^2
+TOO_LATE_TIME = 3.  # s a signaled turn that could not start is reported
+LATE_DEBOUNCE = 0.25  # s it has to be out of reach
+LATE_STOPPING_DECEL = 0.5  # m/s^2, slowing at least this much below turn speed the car may still stop short of the turn and make it
+TURN_DUE_DISTANCE = 40.  # m before a signaled turn from which something beside the car is worth telling the driver about
+
 # The slowdown: from the highest speed the car can slow to turn speed from at a gentle deceleration, to turn speed by the turn
 NAV_TURN_SPEED = 4.5  # m/s; 10 mph keeps a tight right turn within openpilot's 3 m/s^2 lateral acceleration cap: sharp turns
-# openpilot's cap makes the tightest turn 9.7 m of radius at 12 mph and 15 m at 15 mph, about an ordinary near side corner and
-# the wider far side turn. Faster, the car would run wide, toward the far curb or the oncoming lane, not turn faster.
-NAV_TURN_NEAR_SPEED = 5.4  # m/s (12 mph) for a near side turn (right, where traffic keeps right), the tight one
+# openpilot's cap makes the tightest turn 9.7 m of radius at 12 mph and 15 m at 15 mph, about a street corner and a wide
+# one. Faster, the car would run wide, toward the far curb or the oncoming lane, not turn faster.
+# Both sides come down to the same speed: plannerd lowers it for the corner the driving model plans (nav_turn_speed.py), so a wide
+# near side corner isn't taken at a tight one's speed.
+NAV_TURN_NEAR_SPEED = 6.7  # m/s (15 mph) for a near side turn (right, where traffic keeps right)
 NAV_TURN_FAR_SPEED = 6.7  # m/s (15 mph) for a far side turn
 NAV_TURN_MARGIN = 15.  # m before the maneuver point the car is down to turn speed
 NAV_TURN_DECEL = 0.8  # m/s^2
 NAV_TURN_MAX_DECEL = 1.5  # m/s^2 plannerd slows for a route turn at most, when the turn comes up late
+LATE_MAX_DECEL = 2.5  # m/s^2, and at most when the driver signaled late, or for a tight corner close ahead
+LATE_JERK = 3.  # m/s^3 for that braking
+LATE_CORNER_SEEN = 0.3  # s
+LATE_CORNER_SPEED = 5.2  # m/s (11.6 mph), the most openpilot's 3 m/s^2 cap allows in a street corner of 29 ft of radius
 NAV_TURN_HOLD = 20.  # m past the maneuver point the turn speed holds, through the turn
 NAV_TURN_TIME_STEPS = 32  # steps at most of the time to the steering point along the slowdown
 
@@ -522,6 +546,19 @@ def turn_speed_limit(distance: float, turn_speed: float = NAV_TURN_SPEED) -> flo
   return math.sqrt(turn_speed ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_TURN_MARGIN, 0.))
 
 
+def approach_speed_limit(distance: float, v_ego: float) -> float:
+  """The highest speed this far before a route turn nobody signaled for yet, never far below the car's: it brakes no harder for it than
+  gently, also when a new route puts the turn close ahead."""
+  limit = math.sqrt(NAV_APPROACH_SPEED ** 2 + 2 * NAV_TURN_DECEL * max(distance - NAV_APPROACH_MARGIN, 0.))
+  return max(limit, v_ego - NAV_APPROACH_LAG)
+
+
+def cue_distance(v_ego: float, turn_speed: float) -> float:
+  """How far before a route turn the driver is asked to signal, never before the blinker latches."""
+  distance = NAV_TURN_MARGIN + max(v_ego ** 2 - turn_speed ** 2, 0.) / (2. * CUE_DECEL) + CUE_REACTION_TIME * max(v_ego, 0.)
+  return min(distance, signal_distance(v_ego))
+
+
 def slowdown_distance(v_ego: float, turn_speed: float = NAV_TURN_SPEED) -> float:
   """How far before a route turn the slowdown starts slowing a car at this speed."""
   return NAV_TURN_MARGIN + max(v_ego ** 2 - turn_speed ** 2, 0.) / (2 * NAV_TURN_DECEL)
@@ -775,6 +812,7 @@ class NavDesireController:
     # the turn log, which nothing else reads: the frame a turn pulse last went out (the start, before any), which a
     # keep-alive's pulse_frame, set the frame before, does not tell, and the maneuver whose turn was logged as skipped
     self.pulse_sent = 0
+    self.too_late_maneuver: int | None = None  # the signaled turn that was reported
     self.skip_logged: int | None = None
     self.reset()
 
@@ -799,8 +837,16 @@ class NavDesireController:
     self.turning: bool | None = None  # the side (left) of the turn desire being held
     self.turn_by_blinker = False
     self.started = False  # the current maneuver's turn desire went out to the model
+    self.gas = GasFromStop()
     self.called_off = False  # the current maneuver's automatic turn and slowdown are off, until the driver signals for it
     self.auto_off = False  # the current maneuver's automatic turn is off, until the driver signals for it
+    self.cue_maneuver = -1  # the maneuver of the cue
+    self.eased_maneuver: int | None = None  # one the car eased down for, close by, with no signal
+    self.easing_ignored = False  # the driver drove straight past such a turn
+    self.signal_cue: bool | None = None  # the side (left) the driver should signal to now, for the route's turn
+    self.too_late_time = 0.  # s the signaled turn has been out of reach
+    self.skipping = False  # it is: the car goes straight there
+    self.too_late_frame = -1  # the frame that was reported
     self.signal_prompt = False  # a far side turn that will not start, or go on, by itself: signal for it
     self.turn_across = False  # an automatic far side turn holds its desire
     self.handed_back = False  # the current maneuver's automatic far side turn started, and was handed back to the driver
@@ -853,6 +899,15 @@ class NavDesireController:
   def lined_up(self) -> bool:
     """The car still faces along the approach, not into the turn."""
     return self.turned < NAV_TURN_LINED_UP
+
+  @property
+  def turn_due(self) -> bool:
+    """The driver signaled for the route's next turn and it is close, or under way: what is beside the car matters now."""
+    return self.route_turn_signal and not self.tracker.passed and self.tracker.distance <= TURN_DUE_DISTANCE
+
+  @property
+  def too_late(self) -> bool:
+    return self.too_late_frame >= 0 and (self.frame - self.too_late_frame) * DT_MDL < TOO_LATE_TIME
 
   @property
   def asked(self) -> bool:
@@ -984,16 +1039,19 @@ class NavDesireController:
     # driver does but steer against it, so from then on these call off only the automatic turn: the car still slows to
     # turning speed for the corner, in whichever lane it ends up, and the turn's blinker brings the turn back as it would.
     stopped = bool(carstate.standstill) or v_ego <= NAV_TURN_CRAWL_SPEED
+    gas = self.gas.update(v_ego, carstate.gasPressed)
+    if self.auto_enabled or self.route_blinker != turn:
+      gas = carstate.gasPressed
     if pending and not self.started and self.tracker.distance <= approach_distance(v_ego, self.turn_speed):
       other_blinker = side is not None and side != turn and side != self.stale_blinker
-      if carstate.gasPressed or other_blinker or (self.auto_enabled and not nav.long_active):
+      if gas or other_blinker or (self.auto_enabled and not nav.long_active):
         if self.lane_move_maneuver == self.maneuver_id:
           self.auto_off = True
         else:
           self.called_off = True
           self.pins.pop(self.maneuver_id, None)
         self.reviving = False
-        self.gas_frame = self.frame if carstate.gasPressed else self.gas_frame
+        self.gas_frame = self.frame if gas else self.gas_frame
       self.auto_off |= self.called_off or not lateral_active or (turn == nav.right_hand_traffic and stopped)
     self.auto_off |= self.asked
 
@@ -1038,7 +1096,9 @@ class NavDesireController:
     self.signal_prompt = prompt
     self.turn_across = self.turning is not None and not self.turn_by_blinker and self.turning == nav.right_hand_traffic
 
-    self._update_speed_limit(carstate, pending, turn)
+    self._watch_too_late(carstate, nav, lateral_active, v_ego, pending, turn)
+    self._update_signal_cue(nav, lateral_active, v_ego, pending, turn, side)
+    self._update_speed_limit(carstate, nav, lateral_active, v_ego, pending, turn)
     self._log_turns(carstate, nav, lateral_active, v_ego, pending)
 
     if (self.exit_enabled and self.turning is None and nav.instruction is not None and self.tracker.maneuver is not None and lateral_active
@@ -1051,6 +1111,54 @@ class NavDesireController:
     # Taking Exit, for as long as the model may still have the automatic keep's last pulse, up to the split
     self.auto_exit = bool(self.exit_maneuver == self.maneuver_id and self.tracker.distance >= 0.
                           and (self.frame - self.exit_edge_frame) * DT_MDL < EXIT_PULSE_MEMORY)
+
+  def _too_late(self, nav: NavInputs, v_ego: float) -> bool:
+    """Whether the turn can no longer start: past the last point it starts from, unless the car is about to stop short of it, or,
+    before that, too fast to be slow enough there with the hardest braking plannerd has for a late signal."""
+    distance = self.tracker.distance
+    if distance <= NAV_TURN_STEER_DISTANCE + NAV_TURN_LAG * v_ego:
+      return v_ego > self.turn_speed + NAV_TURN_REACH_MARGIN or nav.accel > -LATE_STOPPING_DECEL
+    return nav.long_active and not self._tight_corner_reachable(nav, distance, v_ego)
+
+  def _update_signal_cue(self, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool, turn: bool | None, side: bool | None) -> None:
+    """Ask for the blinker while a signal can still start the turn. Only asks: with no signal the car drives on straight. Not with
+    automatic turns, which have their own prompt, nor against a blinker that is already on for something else."""
+    wanted = bool(pending and turn is not None and self.turn_enabled and not self.auto_enabled and lateral_active and side is None
+                  and not self.started and nav.instruction is not None and self.lined_up)
+    if not nav.long_active:  # the car won't slow down for it: only where a signal starts the turn at this speed
+      wanted &= v_ego <= (NAV_TURN_STOCK_NEAR_SPEED if turn != nav.right_hand_traffic else NAV_TURN_STOCK_FAR_SPEED)
+    near = (self.signal_cue is not None and self.cue_maneuver == self.maneuver_id) or self.tracker.distance <= cue_distance(v_ego, self.turn_speed)
+    self.cue_maneuver = self.maneuver_id
+    stopped = v_ego <= NAV_TURN_CRAWL_SPEED
+    in_time = self.tracker.distance > self._crawl_room(nav, turn) if stopped and turn is not None else not self._too_late(nav, v_ego)
+    self.signal_cue = turn if wanted and near and in_time else None
+
+  @staticmethod
+  def _tight_corner_reachable(nav: NavInputs, distance: float, v: float) -> bool:
+    """Whether that braking gets the car down to a tight corner's speed by the steering point. Nothing knows yet how tight this one
+    is, and a turn started faster than its corner allows runs wide."""
+    if v <= LATE_CORNER_SPEED + NAV_TURN_REACH_MARGIN:
+      return True
+    # s until it brakes that hard, on average, and until the driving model shows the corner
+    ramp = NAV_TURN_LAG + max(LATE_MAX_DECEL + nav.accel, 0.) / LATE_JERK / 2. + LATE_CORNER_SEEN
+    room = distance - NAV_TURN_STEER_DISTANCE - ramp * v
+    return v ** 2 - LATE_CORNER_SPEED ** 2 <= 2. * LATE_MAX_DECEL * max(room, 0.)
+
+  def _watch_too_late(self, carstate, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool, turn: bool | None) -> None:
+    """The driver signaled too late for the turn, so no turn command comes and the car drives on straight. It says so, once per
+    maneuver, and does not slow for it meanwhile: braking on through the intersection helps nobody, least of all the car behind.
+    In reach again, as after a GPS error or with the driver braking, the slowdown is back."""
+    if self.route_blinker is None or self.started or not lateral_active:
+      self.too_late_frame = -1
+    signaled = (pending and turn is not None and self.route_blinker == turn and lateral_active and nav.instruction is not None
+                and self.pulsed_maneuver != self.maneuver_id and not self.called_off and v_ego > NAV_TURN_CRAWL_SPEED
+                and not (carstate.leftBlindspot if turn else carstate.rightBlindspot))
+    self.too_late_time = self.too_late_time + DT_MDL if signaled and self._too_late(nav, v_ego) else 0.
+    self.skipping = self.too_late_time >= LATE_DEBOUNCE - 1e-6
+    if self.skipping:
+      self.pins.pop(self.maneuver_id, None)
+      if self.too_late_maneuver != self.maneuver_id:
+        self.too_late_frame, self.too_late_maneuver = self.frame, self.maneuver_id
 
   def _time_to_steer(self, nav: NavInputs, distance: float, v_ego: float, to: float = NAV_TURN_STEER_DISTANCE) -> float:
     return time_to_steer(distance, v_ego, nav.long_active and self.slowing, to, self.turn_speed)
@@ -1084,6 +1192,8 @@ class NavDesireController:
         return False
       if not nav.long_active:
         return v <= min(max_speed, stock_speed)
+      if not self._tight_corner_reachable(nav, distance, v):
+        return False
       if v > self.turn_speed + NAV_TURN_REACH_MARGIN and nav.accel > NAV_TURN_START_ACCEL:
         return False
       braking = distance - NAV_TURN_STEER_DISTANCE - NAV_TURN_LAG * v
@@ -1342,7 +1452,7 @@ class NavDesireController:
     nearest, farthest, _ = self.pins.get(self.maneuver_id, (math.inf, -math.inf, 0.))
     self.pins[self.maneuver_id] = (min(nearest, point), max(farthest, point), self.turn_speed)
 
-  def _update_speed_limit(self, carstate, pending: bool, turn: bool | None) -> None:
+  def _update_speed_limit(self, carstate, nav: NavInputs, lateral_active: bool, v_ego: float, pending: bool, turn: bool | None) -> None:
     # the route turn's slowdown: a started turn's until the car passes it, whatever the route gap, else every turn's with
     # automatic turns on, or the one the driver signals for, while nothing called it off. A lane change with the turn's
     # blinker goes toward the turn, and the other blinker calls it off, so it keeps going through a lane change: with
@@ -1353,6 +1463,7 @@ class NavDesireController:
     no_blinker = not (carstate.leftBlinker or carstate.rightBlinker)
     toward_turn = side is not None and side == turn and side != self.stale_blinker
     through = self.started and turn is not None and not self.tracker.passed
+    pending = pending and not self.skipping
     moved = self.lane_move_maneuver == self.maneuver_id
     automatic = self.auto_enabled and (no_blinker or toward_turn or moved)
     self.slowing = through or (pending and not self.called_off and (automatic or self.route_blinker == turn))
@@ -1363,6 +1474,17 @@ class NavDesireController:
     limits = [(turn_speed_limit(nearest - self.odometer, speed), speed) for nearest, _, speed in self.pins.values()]
     if self.slowing:
       limits.append((turn_speed_limit(self.tracker.distance, self.turn_speed), self.turn_speed))
+    # Easing down before the signal, also with the turn's blinker on from too far out to be its signal yet. A driver who drove straight
+    # past a turn the car eased down for goes another way: not again at every corner, until they signal for one.
+    if self.route_blinker is not None or self.started:
+      self.eased_maneuver, self.easing_ignored = None, False
+    elif self.eased_maneuver is not None and self.eased_maneuver != self.maneuver_id:
+      self.eased_maneuver, self.easing_ignored = None, True
+    if (pending and not self.slowing and self.turn_enabled and not self.auto_enabled and (side is None or side == turn) and not self.called_off
+        and not self.easing_ignored and v_ego <= NAV_APPROACH_MAX_SPEED and lateral_active and nav.long_active and nav.instruction is not None):
+      limits.append((approach_speed_limit(self.tracker.distance, v_ego), NAV_APPROACH_SPEED))
+      if self.tracker.distance <= NAV_APPROACH_MARGIN:
+        self.eased_maneuver = self.maneuver_id
     limit, turn_speed = min(limits, default=(math.inf, 0.))
     self.speed_limit, self.limit_turn_speed = (limit, turn_speed) if math.isfinite(limit) else (0., 0.)
 

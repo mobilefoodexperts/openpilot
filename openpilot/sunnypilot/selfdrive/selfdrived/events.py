@@ -27,6 +27,18 @@ EVENT_NAME_SP = {v: k for k, v in EventNameSP.schema.enumerants.items()}
 IS_MICI = HARDWARE.get_device_type() == 'mici'
 
 
+def turn_held_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  side = "Left" if sm['modelDataV2SP'].turnHeld == custom.ModelDataV2SP.TurnDirection.turnLeft else "Right"
+  return Alert(f"Something on Your {side}", "Look, Then Nudge Wheel to Turn", AlertStatus.normal, AlertSize.mid,
+               Priority.MID, VisualAlert.none, AudibleAlert.prompt, .2)
+
+
+def nav_turn_cue_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  side = "Left" if sm['modelDataV2SP'].navTurnCue == custom.ModelDataV2SP.TurnDirection.turnLeft else "Right"
+  return Alert(f"Signal {side}", "For the Turn on Your Route", AlertStatus.normal, AlertSize.mid,
+               Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, .2)
+
+
 def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speedLimit = sm['longitudinalPlanSP'].speedLimit.resolver.speedLimit
   speed = round(speedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
@@ -205,6 +217,39 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.WARNING: NoEntryAlert("Pedal Pressed")
   },
 
+  EventNameSP.turnHeld: {
+    ET.WARNING: turn_held_alert,
+  },
+
+  # a route turn the driver signaled for that the car cannot start anymore
+  EventNameSP.navTurnTooLate: {
+    ET.WARNING: Alert(
+      "Too Late for This Turn",
+      "The Car Goes Straight",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
+  },
+
+  EventNameSP.turnWaiting: {
+    ET.WARNING: Alert(
+      "Waiting to Turn",
+      "When It's Clear, Tap the Gas",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.navTurnCue: {
+    ET.WARNING: nav_turn_cue_alert,
+  },
+
+  EventNameSP.blindSpotUnavailable: {
+    ET.WARNING: Alert(
+      "Blind Spot Sensors Not Working",
+      "Look, Then Steer to Change Lanes",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, .1),
+  },
+
   EventNameSP.laneTurnLeft: {
     ET.WARNING: Alert(
       "Turning Left",
@@ -223,7 +268,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventNameSP.navTurnSlowing: {
     ET.WARNING: Alert(
-      "Slowing for Route Turn",
+      "Slowing for Turn",
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
