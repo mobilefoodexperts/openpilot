@@ -76,6 +76,11 @@ function launch {
   ln -sfn rednose_repo/rednose rednose
   ln -sfn teleoprtc_repo/teleoprtc teleoprtc
   ln -sfn tinygrad_repo/tinygrad tinygrad
+  ln -sfn jetlink_repo/jetlink jetlink
+  # with Jetlink on, draw no power from the USB-C port, so the comma never runs off the computer. Does nothing when it is off
+  if [ -f /AGNOS ] && grep -qs '^[12]' /data/params/d/JetlinkLink; then
+    sudo -n bash jetlink/comma/jetlink-root.sh boot /data/params/d/JetlinkLink &
+  fi
 
   # hardware specific init
   if [ -f /AGNOS ]; then

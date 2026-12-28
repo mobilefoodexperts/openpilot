@@ -257,6 +257,23 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 0.1),
   },
 
+  # Jetlink: the big model on the computer is ready while something is on. It only takes over while nothing is
+  EventNameSP.jetlinkReady: {
+    ET.PERMANENT: Alert(
+      "Big Model Ready",
+      "Push the stalk away, then pull again to use it",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 3.),
+  },
+
+  EventNameSP.jetlinkLost: {
+    ET.WARNING: Alert(
+      "TAKE CONTROL",
+      "Computer link lost, the small model is driving",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.prompt, 3.),
+  },
+
   EventNameSP.bigModelReady: {
     ET.PERMANENT: Alert(
       "Big Model Ready",
