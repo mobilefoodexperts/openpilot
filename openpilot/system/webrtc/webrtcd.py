@@ -17,7 +17,9 @@ from typing import Any
 from openpilot.system.webrtc.device.bitrate import LivestreamBitrateController
 from openpilot.system.webrtc.device.messaging import CerealIncomingMessageProxy, CerealOutgoingMessageProxy, DynamicPubMaster
 from openpilot.system.webrtc.helpers import StreamRequestBody
+from openpilot.system.webrtc.opview_nav import set_nav_destination
 from openpilot.system.webrtc.schema import generate_field
+from openpilot.system.webrtc.viewer import VIEWER_CAMERAS, VIEWER_HEADER, check_viewer_request
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
@@ -45,12 +47,13 @@ def _default_route_ip() -> str | None:
 class StreamSession:
   shared_pub_master = DynamicPubMaster([])
 
-  def __init__(self, body: StreamRequestBody):
+  def __init__(self, body: StreamRequestBody, viewer: bool = False):
     from teleoprtc.builder import WebRTCAnswerBuilder
 
     self.identifier = str(uuid.uuid4())
     self.params = Params()
     self.is_body = "testJoystick" in body.bridge_services_in
+    self.viewer = viewer  # RiView on the local network: may watch, may not send anything into openpilot
 
     builder = WebRTCAnswerBuilder(body.sdp, bind_address=_default_route_ip())
 
@@ -73,7 +76,7 @@ class StreamSession:
     if len(body.bridge_services_in) > 0:
       self.incoming_bridge = CerealIncomingMessageProxy(self.shared_pub_master)
     if len(body.bridge_services_out) > 0:
-      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw)
+      self.outgoing_bridge = CerealOutgoingMessageProxy(body.bridge_services_out, self.video_enabled, self.raw, viewer)
 
     # async tasks helpers
     self.run_task: asyncio.Task | None = None
@@ -117,7 +120,7 @@ class StreamSession:
         match msg_type:
           case "livestreamCameraSwitch":
             # only needed for 1 track stream
-            if len(self.video_tracks) == 1:
+            if len(self.video_tracks) == 1 and (not self.viewer or payload["data"]["camera"] in VIEWER_CAMERAS):
               self.video_tracks[0].switch_camera(payload["data"]["camera"])
           case "livestreamSettings":
             if self.bitrate_controller is not None:
@@ -138,6 +141,10 @@ class StreamSession:
               "action": "pong", "browserSendTime": payload["data"]["browserSendTime"], "deviceTime": time.time() * 1000, # noqa: TID251
             }})
             self.stream.get_messaging_channel().send(pong)
+          case "navDestination" if self.viewer:
+            error = set_nav_destination(self.params, payload.get("data"))
+            reply = json.dumps({"type": "navDestinationResult", "data": {"ok": error is None, "error": error}})
+            self.stream.get_messaging_channel().send(reply)
           case "enableTimingSei":
             for track in self.video_tracks:
               track.timing_sei_enabled = bool(payload["data"]["enabled"])
@@ -183,7 +190,7 @@ class StreamSession:
 
       with cloudlog.ctx(session_id=self.identifier):
         cloudlog.warning("webrtcd.session.connected")
-      if self.is_body or self.raw:
+      if self.is_body or self.raw or self.viewer:  # a viewer stays for the whole drive
         await self.run_body_session()
       else:
         await self.run_normal_session()
@@ -239,12 +246,24 @@ def _text_response(text: str, status: int = 200) -> tuple[int, bytes, str]:
   return (status, text.encode(), "text/plain; charset=utf-8")
 
 
-async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str) -> tuple[int, bytes, str]:
+async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: str, remote: bool = False) -> tuple[int, bytes, str]:
   if content_type != "application/json":
     return _json_response({"error": "unsupported media type"}, status=415)
 
   stream_dict = state.streams
   body = StreamRequestBody(**json.loads(raw_body))
+
+  params = Params()
+  viewer = False
+  if params.get_bool("OpviewEnabled"):
+    bridge = params.get_bool("BridgeEnabled")
+    # with network streaming on, Cabana and PlotJuggler still connect from the network as before (they ask for raw)
+    viewer = remote and not (bridge and body.raw)
+    if viewer:
+      check_viewer_request(body)
+    elif not remote and not bridge and not body.bridge_services_in and params.get_bool("IsOnroad"):
+      # webrtcd only runs while driving for RiView: comma connect's stream stays offroad only
+      return _json_response({"error": "onroad", "message": "turn car ignition off to use livestreaming."})
 
   async with state.stream_lock:
     # don't remove existing connection on prewarm request
@@ -262,7 +281,7 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
       await s.stop()
       stream_dict.pop(sid, None)
 
-    session = StreamSession(body)
+    session = StreamSession(body, viewer)
     stream_dict[session.identifier] = session
     try:
       answer = await asyncio.wait_for(session.get_answer(), timeout=30)
@@ -354,21 +373,27 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
     assert isinstance(self.server, WebrtcdHTTPServer)
     return asyncio.run_coroutine_threadsafe(coro, self.server.loop).result()
 
+  def _is_remote(self) -> bool:
+    return self.client_address[0] != "127.0.0.1" or self.headers.get(VIEWER_HEADER) is not None
+
   def _dispatch_request(self) -> None:
     assert isinstance(self.server, WebrtcdHTTPServer)
     parsed = urlparse(self.path)
     allowed = self._routes.get(parsed.path)
+    remote = self._is_remote()
 
     try:
       if allowed is None:
         result = _json_response({"error": "not found"}, status=404)
       elif self.command not in allowed:
         result = _json_response({"error": "method not allowed"}, status=405)
+      elif remote and parsed.path != "/stream" and not Params().get_bool("BridgeEnabled"):
+        result = _json_response({"error": "forbidden"}, status=403)
       elif parsed.path == "/schema":
         services = parse_qs(parsed.query).get("services", [""])[0]
         result = self._run(handle_get_schema(self.server.state, services))
       elif parsed.path == "/stream":
-        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type()))
+        result = self._run(handle_get_stream(self.server.state, self._read_body(), self.headers.get_content_type(), remote))
       else:  # /notify
         try:
           payload = json.loads(self._read_body())
@@ -474,10 +499,21 @@ def webrtcd_thread(host: str, port: int):
 def main():
   parser = argparse.ArgumentParser(description="WebRTC daemon")
   # with network streaming on (BridgeEnabled), listen on the network so Cabana and PlotJuggler can connect
-  default_host = "0.0.0.0" if Params().get_bool("BridgeEnabled") else "127.0.0.1"
+  # and with RiView on, so its app can (what it may do is limited in handle_get_stream)
+  params = Params()
+  opview = params.get_bool("OpviewEnabled")
+  default_host = "0.0.0.0" if params.get_bool("BridgeEnabled") or opview else "127.0.0.1"
   parser.add_argument("--host", type=str, default=default_host, help="Host to listen on")
   parser.add_argument("--port", type=int, default=5001, help="Port to listen on")
   args = parser.parse_args()
+
+  if opview:
+    # libdatachannel's send() holds the GIL and teleoprtc's PliHandler calls into Python from a libdatachannel thread
+    # that holds the DTLS lock: a keyframe request during send() deadlocks webrtcd (EVPilot saw it on weak Wi-Fi). The
+    # stream encoder sends a keyframe every 5 frames anyway, so use a pass-through handler.
+    import teleoprtc.stream
+    from libdatachannel import MediaHandler
+    teleoprtc.stream.PliHandler = lambda _request_keyframe: MediaHandler()
 
   webrtcd_thread(args.host, args.port)
 
