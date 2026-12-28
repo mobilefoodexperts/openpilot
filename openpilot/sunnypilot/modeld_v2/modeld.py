@@ -535,7 +535,7 @@ def main(demo=False):
 
       if not sm['carControl'].latActive:
         prev_action.desiredCurvature = sm['controlsState'].curvature
-      blendful_active = desire == log.Desire.none and DH.lane_change_state == log.LaneChangeState.off
+      blendful_active = desire == log.Desire.none and DH.turn_frames == 0 and DH.lane_change_state == log.LaneChangeState.off
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
                                            partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled))
       prev_action = action
@@ -551,8 +551,10 @@ def main(demo=False):
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       nav = nav_inputs(sm, modelv2_send.modelV2, CP.openpilotLongitudinalControl, CP.longitudinalActuatorDelay)
       turn_active = DH.turn_frames > 0
+      curvature = sm['controlsState'].curvature if sm.alive['controlsState'] else None
       DH.blind_spot_unavailable = sm['carStateSP'].blindSpotUnavailable
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav, model=modelv2_send.modelV2)
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav, model=modelv2_send.modelV2,
+                curvature=curvature)
       # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn.
       # A turn desire held again meanwhile keeps its pulse: a route turn's, which holds turn_frames at 0, as a new lane turn's.
       turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0 and DH.turn_desire == log.Desire.none

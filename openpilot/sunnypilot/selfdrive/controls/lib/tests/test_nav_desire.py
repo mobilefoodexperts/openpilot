@@ -24,7 +24,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.test import OpenpilotTestCase
 import openpilot.sunnypilot.selfdrive.controls.lib.nav_desire as nav_desire_module
-from openpilot.selfdrive.controls.lib.desire_helper import TURN_REPULSE_INTERVAL, DesireHelper, LaneChangeState
+from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, LaneChangeState
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import EXIT_LANE_TIME, EXIT_PULSE_MEMORY, EXIT_REFRESH_LEAD, \
   EXIT_REFRESH_TIME, EXIT_SEEN_TIME, EXIT_START_LEAD, NAV_KEEP_DISTANCE_V, NAV_KEEP_SPEED_BP, exit_lanes
@@ -2372,10 +2372,10 @@ class TestRouteBlinkerHandOff(OpenpilotTestCase):
       frames.append((dh.desire, 54. - 4. * DT_MDL * i))
     frames += drive(dh, 38., 4., 8., inputs=route, carstate=car_state(vEgo=4., rightBlinker=True))
     edges = pulses(frames, TURN_DESIRES)
-    # the lane turn desire's own pulse, and again only as DesireHelper repeats any held lane turn desire, every 3 s of
+    # the lane turn desire's own pulse, and again only as DesireHelper repeats any held lane turn desire, every 5 s of
     # frames: the route takes nothing over, which would pulse at its own times
     assert edges[0] > 38. and dh.route_blinker_side is None
-    interval = 4. * DT_MDL * min(dh.turn_repulse, TURN_REPULSE_INTERVAL)
+    interval = 4. * DT_MDL * dh.turn_repulse
     assert all(abs(a - b - interval) < 4. * DT_MDL * 1.5 for a, b in itertools.pairwise(edges)), edges
 
   def test_new_blinker_after_the_route_let_go(self):
