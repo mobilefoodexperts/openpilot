@@ -156,6 +156,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Version", {PERSISTENT, STRING}},
 
     // pitstop params
+    {"OpviewEnabled", {PERSISTENT | BACKUP, BOOL}},  // RiView: live view for a phone or tablet on the local network
     {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},

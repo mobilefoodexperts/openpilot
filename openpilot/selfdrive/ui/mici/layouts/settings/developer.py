@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
+from openpilot.selfdrive.ui.mici.layouts.settings.riview import RiViewPageMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
 from openpilot.system.ui.lib.application import gui_app
@@ -75,6 +76,11 @@ class DeveloperLayoutMici(NavScroller):
                                           description="Stream to Cabana or PlotJuggler on a computer with openpilot/system/webrtc/bridge.py.")
     self._pitstop_toggle = BigToggle("PitStop (local web UI :80)", initial_state=ui_state.params.get_bool("PitStopEnabled"),
                                      toggle_callback=self._on_enable_pitstop, description="Local web UI for settings and diagnostics.")
+    self._riview_toggle = BigParamControl("riview\n(live view)", "OpviewEnabled",
+                                          description="Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
+                                                      "Anyone on that Wi-Fi can watch.")
+    self._riview_btn = BigButton("riview on\nyour phone", "setup")
+    self._riview_btn.set_click_callback(lambda: gui_app.push_widget(RiViewPageMici()))
     self._joystick_toggle = BigToggle("joystick debug\nmode", initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode, description="Control the car with a joystick for debugging.")
     self._long_maneuver_toggle = BigToggle("longitudinal maneuver mode", initial_state=ui_state.params.get_bool("LongitudinalManeuverMode"),
@@ -99,6 +105,8 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_keys_btn,
       self._bridge_toggle,
       self._pitstop_toggle,
+      self._riview_toggle,
+      self._riview_btn,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -113,6 +121,7 @@ class DeveloperLayoutMici(NavScroller):
       ("SshEnabled", self._ssh_toggle),
       ("BridgeEnabled", self._bridge_toggle),
       ("PitStopEnabled", self._pitstop_toggle),
+      ("OpviewEnabled", self._riview_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
@@ -120,7 +129,7 @@ class DeveloperLayoutMici(NavScroller):
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
     )
-    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._joystick_toggle)
+    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._riview_toggle, self._joystick_toggle)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._navigation_toggle)
     engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
 
