@@ -295,7 +295,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Left Turn Ahead",
       "Signal to turn",
       AlertStatus.normal, AlertSize.mid,
-      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
+      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
   },
 
   EventNameSP.routeTurnAheadRight: {
@@ -303,7 +303,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Right Turn Ahead",
       "Signal to turn",
       AlertStatus.normal, AlertSize.mid,
-      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
+      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
   },
 
   EventNameSP.laneChangeHeld: {
