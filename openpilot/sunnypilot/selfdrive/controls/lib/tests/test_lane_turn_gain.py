@@ -147,18 +147,18 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
     self.assertEqual(g.exit, 0.0)
     self.assertGreater(TURN_EXIT_RATE, 0.0)
 
-  def slow_corner(self, side, v, turned_deg, frames=200, action=0.02, plan=0.0, far=0.2):
-    """The car has turned so far at 3 m/s, then goes on at v."""
+  def slow_corner(self, side, v, turned_deg, frames=200, action=0.02, plan=0.0, far=0.2, driven=0.):
+    """The car has turned so far at 3 m/s, then goes on at v, on a curve of driven 1/m."""
     g, k = LaneTurnGain(), 1. if side == RIGHT else -1.
     for _ in range(100):
       g.update(k * action, 3.0, side, True, k * plan, k * far, k * np.radians(turned_deg) / 3.0)
-    return [k * g.update(k * action, v, side, True, k * plan, k * far, 0.) for _ in range(frames)]
+    return [k * g.update(k * action, v, side, True, k * plan, k * far, k * driven) for _ in range(frames)]
 
   def test_follows_the_plan_in_a_slow_corner(self):
     # Dec 28, 2026, 11:50 and 13:05 min: 1.6 to 2.4 m/s, 8 to 18 deg into a right turn, action ~0.03, the path ahead ~0.2
     for v in (1.6, 2.0, 2.4):
-      self.assertAlmostEqual(self.slow_corner(RIGHT, v, 10., action=0.03)[-1], TURN_RIGHT_MIN_CAP, delta=0.002)
-      self.assertAlmostEqual(self.slow_corner(LEFT, v, 10., action=0.03)[-1], TURN_LEFT_MIN_CAP, delta=0.002)
+      self.assertAlmostEqual(self.slow_corner(RIGHT, v, 10., action=0.03, driven=0.03)[-1], TURN_RIGHT_MIN_CAP, delta=0.002)
+      self.assertAlmostEqual(self.slow_corner(LEFT, v, 10., action=0.03, driven=0.03)[-1], TURN_LEFT_MIN_CAP, delta=0.002)
 
   def test_waiting_to_turn_is_not_a_slow_corner(self):
     for v in (0., 0.5, 1.6, 2.0):
@@ -182,6 +182,26 @@ class TestLaneTurnPlanFollow(unittest.TestCase):
         g.update(0.045, 3.0, RIGHT, True, 0.05, 0.2, np.radians(turned) / 3.0)
       out = [g.update(0.025, 1.8, RIGHT, True, 0.0, 0.2, 0.) for _ in range(150)][-1]
       self.assertEqual(out > 0.07, helped, turned)
+
+  def test_the_driver_steering_out_of_the_turn_ends_it(self):
+    # Dec 28, 2026, 10:06 min: the driver straightened the wheel in a left turn
+    for side, k in ((RIGHT, 1.), (LEFT, -1.)):
+      g = LaneTurnGain()
+      helped = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05) for _ in range(100)][-1]
+      self.assertGreater(helped, 0.07)
+      out = [k * g.update(k * 0.05, 4.0, side, True, k * 0.12, k * 0.2, k * 0.05, against=i < 5) for i in range(200)]
+      self.assertAlmostEqual(out[40], 0.05, places=6)  # gone within half a second
+      self.assertAlmostEqual(out[-1], 0.05, places=6)  # and it stays away for this turn
+      settle(g, 0.0, 4.0, NONE)
+      self.assertGreater(k * settle(g, k * 0.05, 4.0, side, plan_k=k * 0.12), 0.07)  # the next turn is a new one
+
+  def test_a_curved_street_before_the_turn_is_not_the_corner(self):
+    # 60 m of street that bends 34 deg toward the turn, the blinker on, then creeping up to a gap in the traffic
+    g = LaneTurnGain()
+    for _ in range(1200):
+      g.update(-0.01, 5.0, LEFT, True, -0.01, -0.2, -0.01)
+    out = [-g.update(-0.012, 2.0, LEFT, True, -0.01, -0.2, -0.01) for _ in range(300)]
+    self.assertAlmostEqual(max(out), 0.012, places=6)
 
   def test_the_next_corner_starts_over(self):
     g = LaneTurnGain()

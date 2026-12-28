@@ -49,7 +49,8 @@ TURN_PLAN_MAX_CURVATURE = 0.135    # 1/m (~7.4 m radius), following the plan nev
 TURN_PLAN_SPEED_BP = [2.0, 3.0, 5.4, 8.0]  # m/s
 TURN_PLAN_SPEED_V = [0.0, 1.0, 1.0, 0.0]
 TURN_PLAN_FAR_LEAD = 1.0           # s ahead on the plan in a slow corner
-TURN_IN_CORNER = np.radians(6.)    # turned toward the signalled side since the turn command came on
+TURN_IN_CORNER = np.radians(6.)    # turned toward the signalled side over about the last...
+TURN_IN_CORNER_OVER = 8.           # m, so a street that bends before the turn is not the corner
 TURN_EXIT_HEADING = np.radians(30.)  # a slow car that turned less than this is not on its way out: there the action also drops as it stalls
 TURN_SLOW_BP = [1.0, 1.6]          # m/s, in the corner: from a walk, never as the car stands
 TURN_PLAN_SMOOTH_TAU = 0.3         # s, low-pass on the plan curvature (route 000000b3: raw plan jitter ~3x the action, wobbly wheel)
@@ -106,8 +107,9 @@ class LaneTurnGain:
     return old + DT_CTRL / (TURN_PLAN_SMOOTH_TAU + DT_CTRL) * (new - old)
 
   def update(self, curvature: float, v_ego: float, turn_direction, active: bool, plan_k: float | None = None, far_k: float | None = None,
-             car_curvature: float | None = None) -> float:
-    """far_k: the plan's curvature TURN_PLAN_FAR_LEAD ahead. car_curvature: what the car drives now, None if not known."""
+             car_curvature: float | None = None, against: bool = False) -> float:
+    """far_k: the plan's curvature TURN_PLAN_FAR_LEAD ahead. car_curvature: what the car drives now, None if not known. against: the
+    driver steers out of the turn, which ends the help until the next one."""
     plan_k = self.plan_k = self._smooth(self.plan_k, plan_k)
     far_k = self.far_k = self._smooth(self.far_k, far_k)
     sign = turn_sign(turn_direction) if active else 0.0
@@ -130,10 +132,11 @@ class LaneTurnGain:
 
     # turn exit: the action is unwinding from its peak, so stop pulling it back toward the plan
     s_action = self.direction * curvature
-    self.turned += self.direction * (car_curvature or 0.) * max(v_ego, 0.) * DT_CTRL
+    gone = max(v_ego, 0.) * DT_CTRL
+    self.turned += self.direction * (car_curvature or 0.) * gone - self.turned * gone / TURN_IN_CORNER_OVER
     self.peak = max(self.peak, s_action)
     stalling = car_curvature is not None and v_ego < TURN_PLAN_SPEED_BP[1] and self.turned < TURN_EXIT_HEADING
-    if self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak and not stalling):
+    if against or self.exit > 0.0 or (self.peak >= TURN_EXIT_MIN_PEAK and s_action < TURN_EXIT_FRACTION * self.peak and not stalling):
       self.exit = min(1.0, self.exit + TURN_EXIT_RATE * DT_CTRL)
 
     # follow the plan: move toward the plan's curvature when it bends further into the turn than the action
