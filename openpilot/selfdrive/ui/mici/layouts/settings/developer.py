@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 import raylib_nb as rl
 
+from openpilot import jetlink_adapter
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.layouts.settings.drive_view import DriveViewPageMici
@@ -110,6 +111,12 @@ class DeveloperLayoutMici(NavScroller):
                                                     "Braking (AEB).")
     self._navigation_toggle = BigParamControl("navigation (alpha)", "NavigationEnabled",
                                               description="Turn-by-turn navigation with a route map. Set a destination from comma connect or PitStop.")
+    self._jetlink_toggle = BigToggle("big model on\na computer", initial_state=jetlink_adapter.link_on(), toggle_callback=self._on_jetlink,
+                                     description="Jetlink (experimental): a computer on the comma's USB-C port runs a bigger driving model. " +
+                                                 "The comma needs its own power. If the link drops, the small model drives on: take control.")
+    self._jetlink_btn = BigButton("jetlink", "off")
+    self._jetlink_btn.set_visible(jetlink_adapter.link_on)
+    self._jetlink_read = float("-inf")
     self._debug_mode_toggle = BigParamControl("ui debug mode", "ShowDebugInfo",
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked), gui_app.set_show_fps(checked)),
                                               description="Show touch locations and the UI frame rate.")
@@ -129,6 +136,8 @@ class DeveloperLayoutMici(NavScroller):
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
+      self._jetlink_toggle,
+      self._jetlink_btn,
       self._debug_mode_toggle,
       self._navigation_toggle,
     ])
@@ -148,7 +157,7 @@ class DeveloperLayoutMici(NavScroller):
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
     )
-    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._riview_toggle, self._joystick_toggle)
+    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._riview_toggle, self._joystick_toggle, self._jetlink_toggle)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._navigation_toggle)
     engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
 
@@ -178,6 +187,10 @@ class DeveloperLayoutMici(NavScroller):
       self._pitstop_code_read = rl.get_time()
       self._pitstop_code_btn.set_value(ui_state.params.get("PitStopCode") or "open pitstop once")
 
+    if self._jetlink_btn.is_visible and rl.get_time() - self._jetlink_read > 1.:
+      self._jetlink_read = rl.get_time()
+      self._jetlink_btn.set_value(jetlink_adapter.status_text())
+
   def show_event(self):
     super().show_event()
     self._update_toggles()
@@ -203,12 +216,17 @@ class DeveloperLayoutMici(NavScroller):
       self._alpha_long_toggle.set_visible(False)
 
     # Refresh toggles from params to mirror external changes
+    self._jetlink_toggle.set_checked(jetlink_adapter.link_on())
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
 
   @staticmethod
   def _on_new_pitstop_code():
     ui_state.params.put("PitStopCode", f"{secrets.randbelow(10 ** 6):06d}")
+
+  @staticmethod
+  def _on_jetlink(state: bool):
+    ui_state.params.put("JetlinkLink", int(state), block=True)  # 1: a computer over USB
 
   def _on_enable_pitstop(self, state: bool):
     ui_state.params.put_bool("PitStopEnabled", state)

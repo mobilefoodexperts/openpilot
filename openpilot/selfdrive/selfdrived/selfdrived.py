@@ -12,6 +12,7 @@ from msgq.visionipc import VisionIpcClient
 
 
 from openpilot.common.params import Params
+from openpilot import jetlink_adapter
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper, DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.gps import get_gps_location_service
@@ -166,7 +167,7 @@ class SelfdriveD:
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
     # the last three only show the road on another screen while driving (RiView)
-    self.ignored_processes = {'mapd', 'roadaheadd', 'pitstop', 'webrtcd', 'stream_encoderd', 'opview_web'}
+    self.ignored_processes = {'mapd', 'roadaheadd', 'pitstop', 'webrtcd', 'stream_encoderd', 'opview_web', jetlink_adapter.OWNER}
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote
@@ -196,6 +197,7 @@ class SelfdriveD:
     self.car_events_sp = CarSpecificEventsSP(self.CP, self.CP_SP)
 
     self.button_state_tracker = ButtonStateTracker()
+    self.jetlink_swaps = jetlink_adapter.hooks().swap_events(DT_CTRL) if jetlink_adapter.link_on() else None
 
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
@@ -219,6 +221,19 @@ class SelfdriveD:
     self.big_model_loading = loading
     if self.big_model_loading:
       self.events.add(EventName.bigModelLoading)
+
+    # Jetlink: the big model on a computer joins during a drive, and can leave again
+    if self.jetlink_swaps is not None:
+      model_ok = self.sm.alive['modelV2'] and self.sm.valid['modelV2']
+      flags = self.jetlink_swaps.update(model_ok, model_ok and self.sm['modelV2'].big, self.enabled or self.mads.enabled)
+      if flags.no_entry:
+        self.events.add(EventName.bigModelLoading)  # no engaging for the second after a switch
+      if flags.chime:
+        self.events_sp.add(custom.OnroadEventSP.EventName.bigModelReady)
+      if flags.offer:
+        self.events_sp.add(custom.OnroadEventSP.EventName.jetlinkReady)
+      if flags.link_lost:
+        self.events_sp.add(custom.OnroadEventSP.EventName.jetlinkLost)
 
     big_active = self.chestnut_active
     chestnut_present = self.sm['deviceState'].chestnutPresent
@@ -462,7 +477,8 @@ class SelfdriveD:
     has_disable_events = self.events.contains(ET.NO_ENTRY) and (self.events.contains(ET.SOFT_DISABLE) or self.events.contains(ET.IMMEDIATE_DISABLE))
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
     warmup_sec = 5.
-    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec
+    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec \
+      or (self.jetlink_swaps is not None and self.jetlink_swaps.settling)
     if not self.sm.all_checks() and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
       if not self.sm.all_alive():
         self.events.add(EventName.commIssue)

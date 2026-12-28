@@ -14,6 +14,7 @@ from collections import OrderedDict, namedtuple
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
+from openpilot import jetlink_adapter
 from openpilot.common.utils import strip_deprecated_keys
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
@@ -39,6 +40,7 @@ NetworkStrength = log.DeviceState.NetworkStrength
 TEMP_TAU = 5.   # 5s time constant
 DISCONNECT_TIMEOUT = 5.  # wait 5 seconds before going offroad after disconnect so you get an alert
 PANDA_STATES_TIMEOUT = round(1000 / SERVICE_LIST['pandaStates'].frequency * 1.5)  # 1.5x the expected pandaState frequency
+JETLINK_SHUTDOWN_CAP_S = 30.  # how long a Jetlink computer that turns off with the comma may take
 ONROAD_CYCLE_TIME = 1  # seconds to wait offroad after requesting an onroad cycle
 
 _FW_VERSION_RE = re.compile(r"^custom (.+)-CLEAN$")
@@ -253,6 +255,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   off_ts: float | None = None
   started_ts: float | None = None
   started_seen = False
+  shutdown_since: float | None = None
   startup_blocked_ts: float | None = None
   thermal_status = ThermalStatus.ok
 
@@ -485,7 +488,14 @@ def hardware_thread(end_event, hw_queue) -> None:
     msg.deviceState.somPowerDrawW = som_power_draw
 
     # Check if we need to shut down
-    if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
+    should_shutdown = power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen)
+    link_on = jetlink_adapter.link_on()
+    shutdown_since = (shutdown_since or time.monotonic()) if should_shutdown else None
+    if link_on and shutdown_since is not None and time.monotonic() - shutdown_since < JETLINK_SHUTDOWN_CAP_S:
+      should_shutdown = jetlink_adapter.hooks().shutdown_step(should_shutdown, f"offroad since {off_ts}")
+    reason = jetlink_adapter.hooks().reason() if link_on else None  # why it can't run
+    set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", reason is not None, extra_text=reason)
+    if should_shutdown:
       cloudlog.warning(f"shutting device down, offroad since {off_ts}")
       params.put_bool("DoShutdown", True, block=True)
 

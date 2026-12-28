@@ -361,8 +361,8 @@ struct OnroadEventSP @0xda96579883444c35 {
     laneChangeRoadEdge @24;
     bigModelReady @25;
     cruiseOnly @26;
-    jetlinkReady @27;  # used by the tesla-jetlink build
-    jetlinkLost @28;  # used by the tesla-jetlink build
+    jetlinkReady @27;
+    jetlinkLost @28;
     cruiseEndedByCar @29;
     routeTurnLeft @30;
     routeTurnRight @31;
