@@ -232,7 +232,8 @@ function connect() {
     pic.onerror = () => { URL.revokeObjectURL(url); next(); };
     pic.src = url;
   };
-  s.onclose = () => { if (s === ws) { ws = null; lost('No connection to the comma'); setTimeout(connect, 1500); } };
+  s.onclose = () => { if (s === ws) { ws = null; lost('No connection to the comma'); setTimeout(connect, 1500);
+    fetch('/api/status').then(r => { if (r.status === 401) location.href = '/login?next=/drive'; }).catch(() => {}); } };
 }
 // an old picture must never look live
 setInterval(() => { if (ws && Date.now() - lastMsg > 2500) { const s = ws; ws = null; s.close(); lost('No connection to the comma'); setTimeout(connect, 500); } }, 500);

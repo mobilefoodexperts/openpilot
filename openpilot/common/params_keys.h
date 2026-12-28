@@ -157,7 +157,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // pitstop params
     {"OpviewEnabled", {PERSISTENT | BACKUP, BOOL}},  // RiView: live view for a phone or tablet on the local network
+    {"PitStopCode", {PERSISTENT, STRING}},  // the code a browser gives once to open PitStop, shown on the device
     {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
+    {"PitStopLock", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},
 

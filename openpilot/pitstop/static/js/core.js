@@ -263,6 +263,7 @@ async function api(path, opts = {}) {
     clearTimeout(timeout);
   }
   connOk();
+  if (res.status === 401) location.href = '/login';  // a new code was made on the comma
   if (res.status === 428) {
     // the car is on: show the server's warning, and only go on if the driver confirms
     const body = await res.json().catch(() => ({}));
