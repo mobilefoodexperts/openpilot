@@ -64,7 +64,8 @@ class TestSideSpeeds(OpenpilotTestCase):
     for speed, radius in [(NAV_TURN_NEAR_SPEED, 10.), (NAV_TURN_FAR_SPEED, 15.), (NAV_TURN_SPEED, 7.)]:
       assert speed ** 2 / MAX_LATERAL_ACCEL <= radius
 
-  @parameterized.expand([(modifier, speed, mph) for modifier, speed in (('right', NAV_TURN_NEAR_SPEED), ('left', NAV_TURN_FAR_SPEED), ('sharp right', NAV_TURN_SPEED))
+  @parameterized.expand([(modifier, speed, mph) for modifier, speed in (('right', NAV_TURN_NEAR_SPEED), ('left', NAV_TURN_FAR_SPEED), ('sharp right',
+                         NAV_TURN_SPEED))
                          for mph in (25, 30, 35, 40)])
   def test_signaled_turn(self, modifier, speed, mph):
     pulses, speeds, alerts = approach(modifier, mph * MPH, signal_at=15. + 12. * mph * MPH)

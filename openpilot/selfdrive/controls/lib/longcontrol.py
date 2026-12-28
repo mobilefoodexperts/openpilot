@@ -9,6 +9,10 @@ CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 LongCtrlState = car.CarControl.Actuators.LongControlState
 
+# Below this speed a braking plan never becomes throttle (from EVPilot). The planner only asks to stop below 0.3 m/s, so an
+# integral built up while braking could hold the car at a crawl just above that, rolling toward a stopped car ahead.
+CRAWL_GUARD_SPEED = 1.0  # m/s
+
 
 def long_control_state_trans(CP_SP, active, long_control_state,
                              should_stop, brake_pressed, cruise_standstill):
@@ -75,6 +79,9 @@ class LongControl:
       error = a_target - CS.aEgo
       output_accel = self.pid.update(error, speed=CS.vEgo,
                                      feedforward=a_target)
+      if a_target < 0. and CS.vEgo < CRAWL_GUARD_SPEED:
+        self.pid.i = min(self.pid.i, 0.)
+        output_accel = min(output_accel, a_target)
 
     self.last_output_accel = np.clip(output_accel, accel_limits[0], accel_limits[1])
     return self.last_output_accel

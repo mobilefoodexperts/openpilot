@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from openpilot.cereal import log, custom
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
@@ -72,7 +74,7 @@ class TestLaneTurnDesire(OpenpilotTestCase):
 
 class DummyCarState:
   def __init__(self, vEgo=0, leftBlinker=False, rightBlinker=False, leftBlindspot=False, rightBlindspot=False,
-               steeringPressed=False, steeringTorque=0, brakePressed=False):
+               steeringPressed=False, steeringTorque=0, brakePressed=False, steeringAngleDeg=0.):
     self.vEgo = vEgo
     self.leftBlinker = leftBlinker
     self.rightBlinker = rightBlinker
@@ -81,6 +83,9 @@ class DummyCarState:
     self.steeringPressed = steeringPressed
     self.steeringTorque = steeringTorque
     self.brakePressed = brakePressed
+    self.steeringAngleDeg = steeringAngleDeg
+    self.standstill, self.gasPressed = vEgo < 0.01, False
+    self.cruiseState = SimpleNamespace(enabled=False, speed=0.)
 
 
 def set_lane_turn_params():

@@ -1,3 +1,5 @@
+import math
+
 from openpilot.cereal import log, custom
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
@@ -5,6 +7,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NavDesireController, blinker_side
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_blind_spot import ClearedBlindSpots, TurnBlindSpot
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -13,6 +16,17 @@ TurnDirection = custom.ModelDataV2SP.TurnDirection
 LANE_CHANGE_SPEED_MIN = 20 * CV.MPH_TO_MS
 LANE_CHANGE_TIME_MAX = 10.
 LANE_CHANGE_START_TIME = 0.5
+
+# A signaled turn without a route (from EVPilot, where each number comes from a drive). The model only sees a turn desire on its
+# rising edge and forgets it about 5 s later, so it is sent again until the car has really turned: wheel near center, and the
+# heading not changed toward the signal yet. A pulse after that reads as another turn, into the next street or driveway.
+TURN_REPULSE_MAX_ANGLE = 30.  # deg of steering wheel
+TURN_REPULSE_INTERVAL = 60  # model frames (3 s)
+TURN_STARTED_HEADING = math.radians(30.)  # latched until the turn desire ends
+TURN_STARTED_ANGLE = 150.  # deg of steering wheel, also latched: lining up reaches about 80
+TURN_HEADING_STEER_RATIO = 15.  # a rough heading estimate for the latch only (Model S/X)
+TURN_HEADING_WHEELBASE = 2.96  # m
+TURN_COOLDOWN = 5.  # s after a finished turn in which a new blinker gets no turn: it would take the next side street
 
 TURN_DESIRES = {
   TurnDirection.none: log.Desire.none,
@@ -41,6 +55,15 @@ class DesireHelper:
     self.turn_repulse = 98
     # the turn desire held, route's or lane turn's, also on the frame turn_repulse drops it to pulse it again
     self.turn_desire = log.Desire.none
+    self.turn_blind_spot = TurnBlindSpot()
+    self.turn_held = TurnDirection.none  # a turn waiting for the driver to look at what is beside the car
+    # the blind spot sensors don't work, so nothing seen does not mean clear: automatic lane changes need a nudge
+    self.blind_spot_unavailable = False
+    self.turn_started = False
+    self.turn_heading = 0.  # rad turned toward the signaled side since the turn desire came on
+    self.turn_cooldown = 0.  # s left in which a new blinker gets no turn
+    self.turn_suppressed = False  # this blinker came on during the cooldown
+    self.prev_turn_signalled = False
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -59,9 +82,24 @@ class DesireHelper:
     self.prev_steering_pressed = carstate.steeringPressed
 
     # Lane turn controller update
-    self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
+    self.lane_turn_controller.update_lane_turn(blindspot_left=False, blindspot_right=False,
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
+    self.update_turn_cooldown()
+
+    # what is beside the car holds a turn until the driver has looked, never silently (turn_blind_spot.py)
+    signaled = blinker_side(carstate)
+    blindspot = signaled is not None and bool(carstate.leftBlindspot if signaled else carstate.rightBlindspot)
+    nudged = self.steering_pressed and (carstate.steeringTorque > 0) == signaled and carstate.steeringTorque != 0
+    wants_turn = lateral_active and (self.lane_turn_direction != TurnDirection.none or self.nav_desire.turn_due)
+    holds = self.turn_blind_spot.update(signaled, blindspot, wants_turn, nudged)
+    held = self.turn_blind_spot.held
+    self.turn_held = TurnDirection.none if held is None else TurnDirection.turnLeft if held else TurnDirection.turnRight
+    if holds:
+      self.lane_turn_direction = TurnDirection.none
+    turn_carstate = carstate
+    if blindspot and not holds:
+      turn_carstate = ClearedBlindSpots(carstate, carstate.leftBlindspot and not signaled, carstate.rightBlindspot and signaled)
 
     # Route turns: a blinker for the route's next turn gets that turn's desire shortly before it, and no other desire, and
     # from a route turn's start to its maneuver point no lane turn desire pulses either way. A blinker the route has had
@@ -77,7 +115,7 @@ class DesireHelper:
     lane_turning = self.turn_desire in (log.Desire.turnLeft, log.Desire.turnRight) and not route_owned
     failed = False
     try:
-      self.nav_desire.update(carstate, lateral_active, nav, self.lane_change_state == LaneChangeState.laneChangeStarting, lane_turning)
+      self.nav_desire.update(turn_carstate, lateral_active, nav, self.lane_change_state == LaneChangeState.laneChangeStarting, lane_turning)
     except Exception:
       if not self.nav_desire_failed:
         cloudlog.exception("desire_helper.nav_desire_failed")
@@ -151,7 +189,8 @@ class DesireHelper:
         # the route let go of it (a reroute, or navd moving on) while it stays on, nor does one toward the turn switched on
         # before it latches, which may be the early signal the guide asks for on a fast road
         auto_lane_change_allowed = (self.alc.auto_lane_change_allowed and not self.nav_desire.route_turn_signal
-                                    and self.route_blinker_side is None and self.ahead_blinker_side is None)
+                                    and self.route_blinker_side is None and self.ahead_blinker_side is None
+                                    and not self.blind_spot_unavailable)
 
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off
@@ -188,9 +227,18 @@ class DesireHelper:
       # worse than none, so it goes out as the route has it.
       route_turn = self.nav_desire.owns_turn_desire or self.route_blinker_side is not None
       self.turn_frames = 0 if route_turn else self.turn_frames + 1
-      self.turn_desire = TURN_DESIRES[self.lane_turn_direction]
-      self.desire = self.turn_desire if route_turn or self.turn_frames % self.turn_repulse else log.Desire.none
+      self.turn_desire = self.desire = TURN_DESIRES[self.lane_turn_direction]
+      self.update_turn_progress(carstate, v_ego)
+      if self.turn_started or (carstate.steeringAngleDeg if signaled else -carstate.steeringAngleDeg) > TURN_REPULSE_MAX_ANGLE:
+        self.turn_blind_spot.started()  # the wheel is in the turn
+      before_turn = not self.turn_started and abs(carstate.steeringAngleDeg) < TURN_REPULSE_MAX_ANGLE
+      if not route_turn and before_turn and self.turn_frames >= min(self.turn_repulse, TURN_REPULSE_INTERVAL):
+        self.turn_frames = 1
+        self.desire = log.Desire.none  # one frame off, so the next is a new rising edge
     else:
+      if self.turn_started:
+        self.turn_cooldown = TURN_COOLDOWN
+      self.turn_started, self.turn_heading = False, 0.
       self.turn_frames = 0
       self.turn_desire = log.Desire.none
       self.desire = log.Desire.none
@@ -203,3 +251,21 @@ class DesireHelper:
         self.desire = self.nav_desire.keep_desire
 
     self.alc.update_state()
+
+  def update_turn_cooldown(self) -> None:
+    """A blinker back on right after a finished turn gets no turn of its own, for as long as it stays on."""
+    self.turn_cooldown = max(0., self.turn_cooldown - DT_MDL)
+    signalled = self.lane_turn_direction != TurnDirection.none
+    if not signalled:
+      self.turn_suppressed = False
+    elif not self.prev_turn_signalled and self.turn_cooldown > 0.:
+      self.turn_suppressed = True
+    self.prev_turn_signalled = signalled
+    if self.turn_suppressed:
+      self.lane_turn_direction = TurnDirection.none
+
+  def update_turn_progress(self, carstate, v_ego: float) -> None:
+    sign = 1. if self.lane_turn_direction == TurnDirection.turnLeft else -1.  # steering angle + = left
+    yaw_rate = v_ego * math.tan(math.radians(carstate.steeringAngleDeg) / TURN_HEADING_STEER_RATIO) / TURN_HEADING_WHEELBASE
+    self.turn_heading += sign * yaw_rate * DT_MDL
+    self.turn_started |= self.turn_heading > TURN_STARTED_HEADING or abs(carstate.steeringAngleDeg) > TURN_STARTED_ANGLE

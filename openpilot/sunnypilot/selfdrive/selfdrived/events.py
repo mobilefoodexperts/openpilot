@@ -27,6 +27,12 @@ EVENT_NAME_SP = {v: k for k, v in EventNameSP.schema.enumerants.items()}
 IS_MICI = HARDWARE.get_device_type() == 'mici'
 
 
+def turn_held_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  side = "Left" if sm['modelDataV2SP'].turnHeld == custom.ModelDataV2SP.TurnDirection.turnLeft else "Right"
+  return Alert(f"Something on Your {side}", "Look, Then Nudge Wheel to Turn", AlertStatus.normal, AlertSize.mid,
+               Priority.MID, VisualAlert.none, AudibleAlert.prompt, .2)
+
+
 def speed_limit_adjust_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   speedLimit = sm['longitudinalPlanSP'].speedLimit.resolver.speedLimit
   speed = round(speedLimit * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH))
@@ -187,6 +193,18 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventNameSP.pedalPressedAlertOnly: {
     ET.WARNING: NoEntryAlert("Pedal Pressed")
+  },
+
+  EventNameSP.turnHeld: {
+    ET.WARNING: turn_held_alert,
+  },
+
+  EventNameSP.blindSpotUnavailable: {
+    ET.WARNING: Alert(
+      "Blind Spot Sensors Not Working",
+      "Look, Then Steer to Change Lanes",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, .1),
   },
 
   EventNameSP.laneTurnLeft: {

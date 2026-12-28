@@ -480,11 +480,13 @@ def main(demo=False):
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       nav = nav_inputs(sm, modelv2_send.modelV2, CP.openpilotLongitudinalControl, CP.longitudinalActuatorDelay)
+      DH.blind_spot_unavailable = sm['carStateSP'].blindSpotUnavailable
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
+      mdv2sp_send.modelDataV2SP.turnHeld = DH.turn_held
       mdv2sp_send.modelDataV2SP.navTurnSpeed = DH.nav_desire.speed_limit
       mdv2sp_send.modelDataV2SP.navTurnSpeedFinal = DH.nav_desire.limit_turn_speed
       mdv2sp_send.modelDataV2SP.navTurnAcross = 'turning' if DH.nav_desire.turn_across else 'signal' if DH.nav_desire.signal_prompt else 'none'

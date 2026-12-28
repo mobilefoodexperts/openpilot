@@ -385,6 +385,9 @@ class SelfdriveD:
     if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
       direction = self.sm['modelV2'].meta.laneChangeDirection
       mdv2sp = self.sm['modelDataV2SP']
+      # nothing seen does not mean clear while the blind spot sensors don't work
+      if self.sm['carStateSP'].blindSpotUnavailable:
+        self.events_sp.add(custom.OnroadEventSP.EventName.blindSpotUnavailable)
 
       if (CS.leftBlindspot and direction == LaneChangeDirection.left) or \
          (CS.rightBlindspot and direction == LaneChangeDirection.right):
@@ -417,6 +420,9 @@ class SelfdriveD:
       self.events_sp.add(custom.OnroadEventSP.EventName.laneTurnLeft)
     elif lane_turn_direction == TurnDirection.turnRight:
       self.events_sp.add(custom.OnroadEventSP.EventName.laneTurnRight)
+    # a signaled turn that waits: something is beside the car, the driver looks and nudges the wheel
+    if self.sm['modelDataV2SP'].turnHeld != TurnDirection.none:
+      self.events_sp.add(custom.OnroadEventSP.EventName.turnHeld)
     if nav_turn_across == NavTurnAcross.signal:
       self.events_sp.add(custom.OnroadEventSP.EventName.navTurnSignal)
     # the route's own keep toward an exit or fork, which no blinker announces

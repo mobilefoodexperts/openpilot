@@ -40,7 +40,7 @@ class ControlsExt(ModelStateBase):
     if self.CP.brand == 'tesla' and self.CP_SP.flags & TeslaFlagsSP.AUTO_HEIGHT:
       self.car_param_keys += ["TeslaAutoHeightPark", "TeslaAutoHeightDrive"]
 
-    self.sm_services_ext = ['radarState', 'selfdriveStateSP']
+    self.sm_services_ext = ['radarState', 'selfdriveStateSP', 'modelDataV2SP']
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):

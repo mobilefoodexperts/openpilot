@@ -199,6 +199,8 @@ NAV_AGREE_DISTANCE = 8.0  # m navd's distance may be beyond the dead reckoned on
 # A car standing still cannot change its distance to the maneuver, so navd's changes then are only GPS noise
 NAV_STANDSTILL_SPEED = 0.1  # m/s
 
+TURN_DUE_DISTANCE = 40.  # m before a signaled turn from which something beside the car is worth telling the driver about
+
 # The slowdown: from the highest speed the car can slow to turn speed from at a gentle deceleration, to turn speed by the turn
 NAV_TURN_SPEED = 4.5  # m/s; 10 mph keeps a tight right turn within openpilot's 3 m/s^2 lateral acceleration cap: sharp turns
 # openpilot's cap makes the tightest turn 9.7 m of radius at 12 mph and 15 m at 15 mph, about an ordinary near side corner and
@@ -853,6 +855,11 @@ class NavDesireController:
   def lined_up(self) -> bool:
     """The car still faces along the approach, not into the turn."""
     return self.turned < NAV_TURN_LINED_UP
+
+  @property
+  def turn_due(self) -> bool:
+    """The driver signaled for the route's next turn and it is close, or under way: what is beside the car matters now."""
+    return self.route_turn_signal and not self.tracker.passed and self.tracker.distance <= TURN_DUE_DISTANCE
 
   @property
   def asked(self) -> bool:

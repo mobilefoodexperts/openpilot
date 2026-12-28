@@ -288,6 +288,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"NavAutoTurnLane", {PERSISTENT, BOOL, "0"}},
     {"NavExitDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"NavTurnDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TurnPlanFollow", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     // mapd
     {"MapAdvisorySpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT}},

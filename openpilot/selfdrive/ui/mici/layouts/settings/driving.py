@@ -38,6 +38,13 @@ class DrivingLayoutMici(NavScroller):
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
                                           description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
 
+    self._blinker_turns = BigParamControl("blinker turns", "LaneTurnDesire",
+                                          description="Below 19 mph, your blinker tells the driving model to turn that way at the corner. Without this " +
+                                                      "it only changes lanes. Something beside the car holds the turn: look, then nudge the wheel. " +
+                                                      "Keep your hands light: a steady push gives you the wheel back.")
+    self._stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
+                                           description="Steers more into signaled turns below 18 mph when the car turns too wide or gives up halfway. " +
+                                                       "Not driven on a Tesla yet.")
     self._route_turns = BigParamControl("route turns (alpha)", "NavTurnDesire",
                                         description="Makes the turns on your route when you confirm each one with the blinker: signal about 8 seconds " +
                                                     "before the turn and keep it on. Slows to about 15 mph for a left and 12 for a right. Needs " +
@@ -54,6 +61,8 @@ class DrivingLayoutMici(NavScroller):
       self._lane_guard,
       self._set_speed_assist,
       self._follow_buffer,
+      self._blinker_turns,
+      self._stronger_turns,
       self._route_turns,
       enable_openpilot,
     ])
@@ -65,6 +74,8 @@ class DrivingLayoutMici(NavScroller):
       ("LaneGuardEnabled", self._lane_guard),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
+      ("LaneTurnDesire", self._blinker_turns),
+      ("TurnPlanFollow", self._stronger_turns),
       ("NavTurnDesire", self._route_turns),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),

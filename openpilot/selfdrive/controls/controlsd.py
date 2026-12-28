@@ -25,6 +25,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -57,6 +58,8 @@ class Controls(ControlsExt):
 
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_guard_enabled = self.left_hand_traffic = False
+    self.lane_turn_gain = LaneTurnGain()
+    self.turn_plan_follow = False
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -79,6 +82,7 @@ class Controls(ControlsExt):
     # Blendful also steers on top of the model: never both, two corrections would stack
     self.lane_guard_enabled = self.params.get_bool("LaneGuardEnabled") and not self.params.get_bool("Blendful")
     self.left_hand_traffic = self.params.get_bool("IsRhdDetected")
+    self.turn_plan_follow = self.params.get_bool("TurnPlanFollow")
 
   def update(self):
     self.sm.update(15)
@@ -159,6 +163,13 @@ class Controls(ControlsExt):
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
       new_desired_curvature = model_v2.action.desiredCurvature + lane_guard_curvature if CC.latActive else self.curvature
+    # Stronger turns: in a signaled turn, follow the model's planned path where its steering request lags it
+    if CC.latActive and self.turn_plan_follow and not self.sm.valid['lateralManeuverPlan']:
+      turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
+      plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
+      new_desired_curvature = self.lane_turn_gain.update(new_desired_curvature, CS.vEgo, turn_direction, True, plan_k)
+    else:
+      self.lane_turn_gain.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 

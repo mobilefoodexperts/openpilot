@@ -1296,7 +1296,8 @@ class TestTurnLaneWiring(OpenpilotTestCase):
     model.meta.laneChangeState, model.meta.laneChangeDirection = state, 'right'
     sp = messaging.new_message('modelDataV2SP').modelDataV2SP
     sp.navTurnLane = nav_turn_lane
-    selfdrived = SimpleNamespace(sm={'modelV2': model, 'modelDataV2SP': sp}, events=Events(), events_sp=EventsSP())
+    car_sp = messaging.new_message('carStateSP').carStateSP
+    selfdrived = SimpleNamespace(sm={'modelV2': model, 'modelDataV2SP': sp, 'carStateSP': car_sp}, events=Events(), events_sp=EventsSP())
     for event in events_sp:
       selfdrived.events_sp.add(event)
     exec(textwrap.dedent(block), names | {'self': selfdrived, 'CS': car_state()})

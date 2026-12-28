@@ -7,6 +7,8 @@ See the LICENSE.md file in the root directory for more details.
 import json
 import math
 import platform
+import time
+from collections import defaultdict
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -28,7 +30,10 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
     self.reset_params()
     self.scc_m = SmartCruiseControlMap()
     self.sm = MagicMock()
-    self.sm.__getitem__.return_value = SimpleNamespace(latitude=0.0, longitude=0.0)
+    self.gps = SimpleNamespace(latitude=0.0, longitude=0.0, hasFix=True)
+    self.car = SimpleNamespace(carGpsValid=False, carGpsLatitude=0.0, carGpsLongitude=0.0)
+    self.sm.__getitem__.side_effect = lambda service: self.car if service == 'carStateSP' else self.gps
+    self.sm.recv_time = defaultdict(time.monotonic)
 
   def reset_params(self):
     self.params.put_bool("SmartCruiseControlMap", True, block=True)
@@ -70,6 +75,18 @@ class TestSmartCruiseControlMap(OpenpilotTestCase):
 
     self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
 
+    self.assertAlmostEqual(self.scc_m.v_target, 24.0, delta=24.0 * 1e-6)
+
+  def test_lost_gps_never_slows(self):
+    waypoint_lon_deg = (40.0 / R) * (180.0 / math.pi)
+    self.mem_params.put("MapTargetVelocities", json.dumps([{"latitude": 0.0, "longitude": waypoint_lon_deg, "velocity": 24.0}]), block=True)
+    for has_fix, age in ((False, 0.), (True, 5.)):
+      self.gps.hasFix, self.sm.recv_time = has_fix, defaultdict(lambda age=age: time.monotonic() - age)
+      self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+      self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
+      assert self.scc_m.v_target == 0. and not self.scc_m.is_active and self.scc_m.output_v_target == V_CRUISE_UNSET
+    self.car.carGpsValid = True  # the car's own GPS stands in
+    self.scc_m.update(self.sm, True, False, 25.0, 0.0, 30.0)
     self.assertAlmostEqual(self.scc_m.v_target, 24.0, delta=24.0 * 1e-6)
 
   # TODO-SP: mock data from modelV2 to test other states
