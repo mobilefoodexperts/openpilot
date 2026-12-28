@@ -13,7 +13,7 @@ does not include the app, only what it needs on the comma.
 
 It is off by default. A viewer can only watch the two road cameras and the driving data. It can't watch the driver camera or send anything
 into openpilot, except a navigation destination. There is no password, so anyone on the same Wi-Fi can watch,
-see where the car is and set that destination: use your own Wi-Fi.
+see where the car is and set that destination: use your own Wi-Fi. One device watches at a time: the newest one takes over.
 If RiView's processes stop, driving carries on. comma connect's stream still works only with the car off.
 
 The comma-side code is ported from [EVPilot](https://github.com/evpilotgo/openpilot) (MIT), without its Rivian parts and with the limits above.

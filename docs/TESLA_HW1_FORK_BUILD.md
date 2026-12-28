@@ -11,7 +11,7 @@ To update: push their new commits as `sync/p6-<commit>` in both repos, `git merg
 What we add:
 - opendbc: brake rule same as the panda, a CAN error when the Bosch radar goes quiet, one GTW_status ignition counter per bus, and tests.
 - opendbc `has_bsm`: only the Model S HW1 claims blind-spot monitoring. Theirs reads the parking sensors on that car only but claims it for every Tesla. We also read them on the Model X HW1 (`BSM_CARS`): a detected car blocks the lane change, but the car only joins `BSM_PROVEN_CARS` after a drive shows the flags match real traffic.
-- PitStop refuses a reboot while the car is on (theirs asks for a confirmation).
+- PitStop refuses a reboot, a restart, a backup restore and system settings while the car is on (theirs asks for a confirmation).
 - `.gitmodules` points opendbc to `mobilefoodexperts/opendbc`.
 
 Dropped because theirs replaces it: our PitStop launcher and venv sync (they bundle aiohttp), the offroad-only block on every PitStop change (theirs gates settings one by one and refuses CAN sends while the car is on).
@@ -59,7 +59,7 @@ The fork's history isn't linked to sunnypilot's by real merges, so a plain `git 
 
 ## Prebuilt branch (faster install)
 
-A `-prebuilt` branch has everything already compiled, so the comma skips the long build on install. The driving models are compiled for the comma's own GPU, so a prebuilt can only be made **on a comma** (sunnypilot does the same with its own devices; the original fork's GitHub-runner workflow relied on model files copied from a device and broke whenever tinygrad changed, so it was not carried over).
+A `-prebuilt` branch has everything already compiled, so the comma skips the long build on install. GitHub can make it without a comma (checked Dec 28 2026): `.github/workflows/sunnypilot-build-prebuilt.yaml` builds in the AGNOS system image on an arm runner and takes the driving models, compiled for the comma's GPU, from sunnypilot's public model store. That works only while our models and our `tinygrad_repo` commit are in that store. It publishes `<branch>-prebuilt`. **Waiting:** GitHub has disabled Actions for this repository, and only GitHub Support can turn it back on. Until then the way below, on a comma, is the only one:
 
 1. Install the source branch on the comma and confirm it builds and drives.
 2. Enable SSH on the comma (Settings → Developer → SSH keys: a GitHub username whose keys include the PC's key).
@@ -127,17 +127,18 @@ Nothing on community.sunnypilot.ai covers HW1/AP1 S/X; these are the general les
 - `updated.py` `sync_venv()` builds a **relocatable** `.venv` in the staging dir (a default uv venv hard-codes its path and breaks when the update is moved into place) and never fails an update: if uv is missing or the sync fails it removes `.venv`, and `launch_chffrplus.sh` uses AGNOS's `/usr/local/venv` like upstream. On a fresh install there is no `.venv`, so PitStop (needs `aiohttp`) may not start until the first update.
 - PitStop runs on port 8080, and port 80 is sent to it. copyparty uses 8080 too, so don't turn both on. With the car on it only changes settings from its own pages, and refuses a reboot, a restore, CAN sends and system keys. It has an optional lock.
 - Legacy Model S/X other than the Model S HW1 report **no blind-spot sensors** (`has_bsm` in opendbc's `sunnypilot/car/interfaces.py`): the Model X HW1 flags are unproven and the other cars never fill them, so BSM-gated lane-change features stay off.
-- To confirm on the car: `safety/ignition.h` treats any `0x201` frame on bus 0/2 as ignition on (from the original fork). If HW1 sends 0x201 while parked, the comma would never go offroad (no updates, 12 V drain).
+- `safety/ignition.h` treats any `0x201` frame on bus 0/2 as ignition on (from the original fork). Our 2016 Model X never sends it (all logs up to Dec 28 2026) and its comma does go offroad after parking. A car that sends it while parked would keep the comma on: no updates, 12 V drain.
 - PitStop only sends CAN messages while the car is off (`selfdrive/controls/lib/can_api/handler.py`), so it can never compete with `card` for `sendcan` while driving.
 - The fork's static model `.pkl` self-heal and `chestnut_link.py` were removed in Nov 2026: sunnypilot removed model chunking (#38941), and they would have made every update fail.
 - PitStop's Chestnut flash/overheat and model-provisioning cards show empty, because nothing writes those params any more.
+- `.lfsconfig` leaves out `big_driving_tinygrad.pkl` (765 MB): nothing loads it, because `chestnut_compiled()` is always False. A Chestnut runs a model picked in Settings > Models. If comma's own big model is ever turned on here, take that line out (a test checks this).
 
 ## Check on the first HW1 drive (from the Nov 25 2026 car-code review)
 
-- **Cruise set speed:** `carstate.py` reads `DI_digitalSpeed` (bit 48) as the set speed; the DBC note and `todo_HW1.md` #5 say the Unity and xnor layouts disagree on which of bit 32/48 is the set speed. Set cruise to e.g. 60 and check that openpilot's MAX shows 60 (not the current speed). If it follows the speedometer, switch to `DI_cruiseSet`.
+- **Cruise set speed:** `carstate.py` reads `DI_digitalSpeed` (bit 48) as the set speed; the DBC note and `todo_HW1.md` #5 say the Unity and xnor layouts disagree on which of bit 32/48 is the set speed. Set cruise to e.g. 60 and check that openpilot's MAX shows 60 (not the current speed). If it follows the speedometer, switch to `DI_cruiseSet`. Fine on our 2016 Model X: its logs of Nov 27 2026 hold steady at 67, 70 and 80 while the speed moves.
 - **Radar:** HW1 is configured with the Bosch radar on bus 1 (`radarUnavailable` is only set for S HW2). If the comma shows a radar error that blocks engaging, the radar bus isn't reaching the panda; then make `radarUnavailable` depend on the radar messages being present.
 - **Brake:** fixed in the Dec 2026 build: openpilot and the panda both treat `driverBrakeStatus` 0/2/3 as pressed and only 1 as released. If the comma shows "brake pressed" while you are off the pedal, the car is sending 0 or 3 (undefined/SNA) - look at the brake signal in the logs.
-- **Ignition / offroad:** see the 0x201 note above (park check).
+- **Ignition / offroad:** see the 0x201 note above. Fine on our 2016 Model X.
 - Door-open: the Nov 25 2026 "fix" was wrong and broke detection, see the top of this page.
 - Fixed Dec 15 2026 (pre-drive review of the Dec build): the Bosch radar's last frame was repeated forever when the radar went quiet (now a radar CAN error, and 20 Hz instead of 100 Hz); the panda reads `DI_cruiseState` as 4 bits (8-15 never engage); GTW_status ignition keeps one counter per bus. The 0x201 (SDM1) ignition rule is unchanged: check the park/offroad behavior on the first drive.
 - Static analysis: ruff passes; `ty` still reports ~16 type-only errors (PitStop/CAN-API schema dicts and type ripple from the fork's opendbc). Not runtime problems.

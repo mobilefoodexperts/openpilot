@@ -7,7 +7,7 @@
 </p>
 
 > [!WARNING]
-> **Not road-tested yet.** This version (Dec 27, 2026) passed the Tesla safety tests, but it has not been installed on a comma or driven. The original project's version it is based on has been.
+> **Not road-tested yet.** It passed the tests on a PC, but it has not been installed on a comma or driven. The original project's version it is based on has been.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
@@ -45,6 +45,12 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. Use it on your own Wi-Fi or the comma's hotspot; an optional lock (Settings > Developer) asks each browser for a code.
 
 **What we add**
+- **Drive view:** the comma's road picture on the Tesla's own screen, in its browser ([how](../docs/DRIVE_VIEW.md)).
+- **One pull of the stalk** starts cruise and steering together. Turn Unified Engagement Mode off for two separate pulls.
+- **It says who is driving:** alerts for cruise only, and for the car turning cruise off by itself.
+- **Drive report:** how each drive went, what ended it and why it would not start (`/report` in PitStop).
+- **Offline maps** for just the area around you, and your set speed always on the comma four.
+- **Off until you turn them on:** Lane Guard, Set Speed Assist, a closer following gap, wider turns, eyes on the comma four, and the [RiView](../docs/RIVIEW.md) app.
 - The brake is read by the same rule as the safety code.
 - A radar that goes quiet gives an error instead of repeating old positions.
 - The ignition signal is tracked separately on each of the car's networks.
