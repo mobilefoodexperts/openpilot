@@ -2,6 +2,7 @@
 import math
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom, log
@@ -14,6 +15,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import TURN_COOLDOWN, Desire
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_desire import NavInputs
 from openpilot.sunnypilot.selfdrive.controls.lib.nav_turn_speed import NavTurnSpeedController
+from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn
 import itertools
 
 Desire, TurnDirection, LaneChangeState = log.Desire, custom.ModelDataV2SP.TurnDirection, log.LaneChangeState
@@ -110,6 +112,16 @@ class TestSensorsFail(OpenpilotTestCase):
 
 
 class TestOneTurn(OpenpilotTestCase):
+  def test_the_next_turn_on_the_map_right_after_a_turn(self):
+    for known, desire in ((TurnDirection.turnRight, Desire.turnRight), (TurnDirection.turnLeft, Desire.none), (TurnDirection.none, Desire.none)):
+      dh = helper()
+      run(dh, 1., 'left')
+      run(dh, 1., 'left', angle=200.)
+      run(dh, 1.5)
+      with patch.object(RouteTurn, 'active', known != TurnDirection.none), patch.object(RouteTurn, 'update', lambda s, *a, k=known: setattr(s, 'direction', k)):
+        assert set(run(dh, 2.5, 'right')) == {Desire.none}  # not at once: that would be the street right here
+        assert run(dh, TURN_COOLDOWN, 'right')[-1] == desire, known
+
   def test_waiting_at_a_light_keeps_telling_the_model(self):
     out = run(helper(), 30., 'right', v=0.)
     assert 8 <= sum(a == Desire.none and b == Desire.turnRight for a, b in itertools.pairwise(out)) <= 11

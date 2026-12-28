@@ -288,13 +288,16 @@ class DesireHelper:
     return TurnDirection.none if cue is None else TurnDirection.turnLeft if cue else TurnDirection.turnRight
 
   def update_turn_cooldown(self) -> None:
-    """A blinker back on right after a finished turn gets no turn of its own, for as long as it stays on."""
+    """A blinker back on right after a finished turn gets no turn of its own, for as long as it stays on: it would take the next side street.
+    Unless the car slows for a turn to that side that the route or the map knows: then it does, once the cooldown is over."""
     self.turn_cooldown = max(0., self.turn_cooldown - DT_MDL)
     signalled = self.lane_turn_direction != TurnDirection.none
     if not signalled:
       self.turn_suppressed = False
     elif not self.prev_turn_signalled and self.turn_cooldown > 0.:
       self.turn_suppressed = True
+    elif self.turn_cooldown <= 0. and self.route_turn.active and self.route_turn.direction == self.lane_turn_direction:
+      self.turn_suppressed = False
     self.prev_turn_signalled = signalled
     if self.turn_suppressed:
       self.lane_turn_direction = TurnDirection.none
