@@ -42,7 +42,7 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, model=None):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, model=None, curvature=None):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     v_ego = carstate.vEgo
@@ -113,7 +113,7 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
-    remind = self.lane_turn_controller.remind(v_ego, self.since_told)
+    remind = self.lane_turn_controller.remind(v_ego, self.since_told, curvature)
     if self.lane_turn_direction != TurnDirection.none:
       self.turn_frames += 1
       self.since_told += 1

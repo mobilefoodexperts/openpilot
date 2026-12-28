@@ -11,36 +11,52 @@ MPH = CV.MPH_TO_MS
 
 
 class TestTurnReminder(OpenpilotTestCase):
-  def told(self, speed, stronger=True, seconds=6., right=True):
-    """The times the model is told about a right turn. speed(t) in mph."""
+  def told(self, speed, curvature=lambda t: .03, stronger=True, seconds=6., left=False, blinker=True):
+    """The times the model is told about a turn. speed(t) in mph, curvature(t) in 1/m, positive to the right."""
     params = Params()
     params.put_bool("LaneTurnDesire", True, block=True)
     params.put_bool("TurnPlanFollow", stronger, block=True)
     params.put_bool("RouteTurns", False, block=True)
     helper, times, last = DesireHelper(), [], log.Desire.none
+    turn = log.Desire.turnLeft if left else log.Desire.turnRight
     for frame in range(round(seconds * 20)):
-      CS = SimpleNamespace(vEgo=speed(frame / 20) * MPH, leftBlinker=False, rightBlinker=right, leftBlindspot=False, rightBlindspot=False,
-                           steeringPressed=False, steeringTorque=0, brakePressed=False)
-      helper.update(CS, True, 0.)
-      assert helper.desire in (log.Desire.none, log.Desire.turnRight)
-      if helper.desire != last and helper.desire == log.Desire.turnRight:
-        times.append(frame / 20)
+      t = frame / 20
+      CS = SimpleNamespace(vEgo=speed(t) * MPH, leftBlinker=left and blinker, rightBlinker=not left and blinker, leftBlindspot=False,
+                           rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False)
+      helper.update(CS, True, 0., curvature=curvature(t) if curvature else None)
+      assert helper.desire in (log.Desire.none, turn)
+      if helper.desire != last and helper.desire == turn:
+        times.append(t)
       last = helper.desire
     return times
 
-  def test_every_second_while_crawling(self):
-    times = self.told(lambda t: 4.)
-    assert len(times) == 6
-    assert all(.95 <= b - a <= 1.1 for a, b in pairwise(times)), times
+  def test_every_second_while_crawling_in_the_corner(self):
+    for left in (False, True):
+      times = self.told(lambda t: 3., lambda t, k=-.05 if left else .05: k, left=left)  # 6 deg after 1.6 s
+      assert 1.5 < times[1] < 2.5 and len(times) == 5, times
+      assert all(.95 <= b - a <= 1.1 for a, b in pairwise(times[1:])), times
+
+  def test_never_while_waiting_for_a_gap(self):
+    """Rolling up to the corner with the blinker on: the model must not be told to go."""
+    normal = [0., 4.9]
+    assert self.told(lambda t: 4., lambda t: 0.) == normal
+    assert self.told(lambda t: 3., lambda t: .008) == normal  # a bend before the corner
+    assert self.told(lambda t: 3., lambda t: -.05) == normal  # turned to the other side
+    assert self.told(lambda t: 3., None) == normal  # not known
+    # turned in, and then stopped to wait
+    times = self.told(lambda t: 3. if t < 2.5 else 0., lambda t: .05, seconds=7.)
+    assert not [t for t in times if 2.6 < t < 5.], times
 
   def test_as_before_otherwise(self):
     normal = [0., 4.9]
     assert self.told(lambda t: 4., stronger=False) == normal
     assert self.told(lambda t: 12.) == normal  # a normal turn
-    assert self.told(lambda t: 0.) == normal  # waiting
+    assert self.told(lambda t: 0.) == normal  # standing
     assert self.told(lambda t: 2.5 * t) == normal  # starting off
-    assert self.told(lambda t: 4., right=False) == []
+    assert self.told(lambda t: 4., blinker=False) == []
 
-  def test_slowing_down_into_a_crawl(self):
-    times = self.told(lambda t: max(14. - 3. * t, 4.))
-    assert times[0] == 0. and 2. <= times[1] <= 2.1, times
+  def test_not_on_the_way_out(self):
+    # 60 deg are turned after 2.8 s
+    times = self.told(lambda t: 6., lambda t: .14)
+    assert not [t for t in times if 3. < t < 3.7], times
+    assert len([t for t in times if t > 3.]) <= 1, times
