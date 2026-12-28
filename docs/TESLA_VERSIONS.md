@@ -4,6 +4,10 @@ The middle number goes up only when a build has been driven and works: the first
 build. The comma shows it as "Tesla 0.1.4" on its home screen and under Settings > Software, and each build has a git tag (`tesla-v0.1.4`).
 When a build changes, raise the number in `openpilot/sunnypilot/common/TESLA_VERSION`, add a row here and tag it.
 
+Install `mobilefoodexperts/tesla`: that name never changes and only moves when a version is released, so owners get each release by themselves.
+`sunnypilot-dec-2026` moves along with it for people who installed it under that name. Everything newer stays on its own branch until it has driven
+well. Today both are 0.1.3.
+
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
 | 0.1.9 | Dec 28, 2026 | `tesla-maps` | 0.1.8 plus a QR code on the comma four that opens the drive view on a phone | No |
