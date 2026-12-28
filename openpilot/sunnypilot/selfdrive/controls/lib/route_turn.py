@@ -289,7 +289,8 @@ class RouteTurn:
 
   @property
   def in_window(self) -> bool:
-    return not self.elsewhere and self.nav_direction != NONE and 0. < self.nav_distance < WINDOW
+    """Time to say that a turn comes. Not in the crossing any more: just after the turn navd can still be a few meters before it."""
+    return not self.elsewhere and self.nav_direction != NONE and IN_CROSSING < self.nav_distance < WINDOW and not self.passed
 
   def approach_speed(self) -> float:
     """The speed before the blinker is on, inf when there is no turn ahead."""
