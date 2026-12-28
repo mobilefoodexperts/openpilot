@@ -1,0 +1,18 @@
+# Drive view: the comma's picture on the Tesla's own screen
+
+A full-screen page with the road camera, planned path, lane lines, car ahead, speeds, blinkers, alerts and next turn. It opens in the car's
+browser, so nothing is installed in the car. It works in any phone or tablet browser too.
+
+**Not tried on a comma or in a car yet. Try it parked first.**
+
+1. On the comma: turn on PitStop (Settings > Developer) and the hotspot (Settings > Network).
+2. In the Tesla: join the comma's hotspot under Wi-Fi.
+3. In the Tesla's browser open `http://100.100.0.1/drive` and save it as a bookmark.
+
+Why the hotspot: the Tesla's browser won't open home-network addresses such as `192.168.x.x`. The comma's hotspot uses `100.100.0.1`, which is
+not one of those, and PitStop answers the car's online check so it stays connected (`openpilot/pitstop/fathership.py`). While its hotspot
+is on, the comma is not on your home Wi-Fi.
+
+- The page asks for one picture at a time, at most 10 a second. Nothing runs while it is closed.
+- If openpilot reports that it is falling behind, the picture stops for 30 seconds. The speeds keep coming.
+- The page can only watch and pick the normal or wide camera. PitStop itself has no password: change the hotspot's default password.

@@ -22,6 +22,7 @@ from .diagnostics import DiagnosticMixin
 from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
+from .drive_view import DriveViewMixin
 from .live import LiveMixin
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
@@ -64,7 +65,7 @@ async def access_log_middleware(request, handler):
 
 
 class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
-                    HotspotMixin, CameraMixin, LiveMixin):
+                    HotspotMixin, CameraMixin, DriveViewMixin, LiveMixin):
 
   def __init__(self):
     self.params = Params()
@@ -141,6 +142,10 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/cockpit", self.handle_cockpit)
     app.router.add_get("/api/cockpit/live", self.handle_cockpit_live)
     app.router.add_get("/api/cockpit/camera/{name}", self.handle_cockpit_camera)
+
+    # Drive view, the full-screen page for the car's browser
+    app.router.add_get("/drive", self.handle_drive_page)
+    app.router.add_get("/api/drive/ws", self.handle_drive_ws)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)

@@ -40,8 +40,10 @@ class CameraGrabber:
   """One camera's newest frame from camerad. Connects only when a picture is asked for, so nothing runs
   while the Cockpit card is closed, and drops the connection when camerad goes away (offroad)."""
 
-  def __init__(self, stream_name: str):
+  def __init__(self, stream_name: str, encode=None, max_age: float = MAX_AGE):
     self.stream_name = stream_name
+    self.encode = encode or (lambda buf, step: encode_jpeg(frame_to_rgb(buf, step)))
+    self.max_age = max_age
     self.lock = threading.Lock()
     self.client = None
     self.cache: dict[int, tuple[float, bytes]] = {}
@@ -56,7 +58,7 @@ class CameraGrabber:
   def jpeg(self, step: int) -> bytes | None:
     with self.lock:
       hit = self.cache.get(step)
-      if hit is not None and time.monotonic() - hit[0] < MAX_AGE:
+      if hit is not None and time.monotonic() - hit[0] < self.max_age:
         return hit[1]
       if not self._connect() or self.client is None:
         return None
@@ -64,7 +66,7 @@ class CameraGrabber:
       if buf is None:
         self.client = None  # camerad restarted or stopped: reconnect next time
         return None
-      jpg = encode_jpeg(frame_to_rgb(buf, step))
+      jpg = self.encode(buf, step)
       self.cache[step] = (time.monotonic(), jpg)
       return jpg
 

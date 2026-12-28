@@ -1,0 +1,222 @@
+"""Drive view: the road camera with the planned path, lane lines and lead car drawn over it, as one full-screen page (/drive).
+
+Made for the car's own browser. A Tesla's browser won't open 192.168.x.x addresses and may not play video while driving, so
+this is a page of small pictures drawn on a canvas, reached on the comma's hotspot (http://100.100.0.1/drive).
+
+One picture at a time: the next is only made once the page says it has drawn the last one, so a slow browser or weak Wi-Fi
+lowers the picture rate instead of falling behind. Nothing runs while no page is open. Read-only: the page can only pick a camera.
+"""
+import asyncio
+import io
+import json
+import logging
+import math
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import numpy as np
+from aiohttp import WSMsgType, web
+
+from .base import PitStopBase
+from .cameras import CAMERAS, CameraGrabber
+from .constants import STATIC_DIR
+
+logger = logging.getLogger("pitstop")
+
+SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "radarState", "extrinsicsCalibration", "deviceState",
+            "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction"]
+PERIOD = 0.1  # s between pictures at best
+STEP = 2  # every 2nd pixel
+MAX_VIEWERS = 3
+PATH_HALF_WIDTH = 0.9  # m
+NEAR = 0.5  # m in front of the camera, nearer points can't be drawn
+V_CRUISE_UNSET = 255
+# the comma is struggling: stop taking pictures for a while, driving comes first
+OVERLOAD_EVENTS = {"commIssue", "commIssueAvgFreq", "selfdrivedLagging", "locationdTemporaryError", "modeldLagging", "cameraFrameRate"}
+REST_S = 30.
+
+VIEW_FROM_DEVICE = np.array([[0., 1., 0.], [0., 0., 1.], [1., 0., 0.]])
+
+
+def frame_to_jpeg(buf, step: int = STEP, quality: int = 60) -> bytes:
+  """An NV12 frame as a JPEG. JPEG stores Y, U and V too, so there is no colour conversion to pay for."""
+  from PIL import Image
+  w, h, stride = buf.width, buf.height, buf.stride
+  data = np.asarray(buf.data, dtype=np.uint8)
+  y = data[:buf.uv_offset].reshape(-1, stride)[:h:step, :w:step]
+  uv = data[buf.uv_offset:buf.uv_offset + stride * (h // 2)].reshape(-1, stride)[::step // 2, :w]
+  planes = [y, uv[:y.shape[0], 0::step], uv[:y.shape[0], 1::step]]
+  out = io.BytesIO()
+  Image.merge("YCbCr", [Image.fromarray(np.ascontiguousarray(p)) for p in planes]).save(out, "JPEG", quality=quality)
+  return out.getvalue()
+
+
+def rot(rpy) -> np.ndarray:
+  (sr, sp, sy), (cr, cp, cy) = np.sin(rpy), np.cos(rpy)
+  return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                   [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                   [-sp, cp * sr, cp * cr]])
+
+
+def image_from_road(cam, rpy, wide_euler=None) -> np.ndarray:
+  """Road points (x forward, y right, z down, from the camera) to the picture, as fractions of its width and height."""
+  m = VIEW_FROM_DEVICE @ (rot(wide_euler) if wide_euler is not None else np.eye(3)) @ rot(rpy)
+  k = np.array([[cam.focal_length / cam.width, 0., .5], [0., cam.focal_length / cam.height, .5], [0., 0., 1.]])
+  return k @ m
+
+
+def project(m: np.ndarray, x, y, z) -> list[list[float]]:
+  p = m @ np.vstack((x, y, z)).astype(np.float64)
+  p = p[:, np.isfinite(p).all(axis=0) & (p[2] > NEAR)]
+  return np.round((p[:2] / p[2]).T, 4).tolist() if p.shape[1] else []
+
+
+def overlay(m: np.ndarray, model, height: float, lead_d: float | None, lead_y: float) -> dict[str, Any]:
+  x, y, z = (np.array(v) for v in (model.position.x, model.position.y, model.position.z))
+  far = min(max(lead_d - 5., 10.), 100.) if lead_d is not None else 100.
+  keep = x <= far
+  x, y, z = x[keep], y[keep], z[keep] + height
+  out: dict[str, Any] = {
+    "path": [project(m, x, y - PATH_HALF_WIDTH, z), project(m, x, y + PATH_HALF_WIDTH, z)],
+    "lanes": [[round(float(p), 2), project(m, line.x, line.y, line.z)] for line, p in zip(model.laneLines, model.laneLineProbs, strict=False)],
+    "edges": [[round(max(0., 1. - float(s)), 2), project(m, line.x, line.y, line.z)] for line, s in zip(model.roadEdges, model.roadEdgeStds, strict=False)],
+  }
+  if lead_d is not None and len(x):
+    lead_z = float(np.interp(lead_d, model.position.x, model.position.z)) + height
+    pt = project(m, [lead_d], [lead_y], [lead_z])
+    out["lead"] = pt[0] if pt else None
+  return out
+
+
+def finite(v: float, digits: int = 1) -> float | None:
+  return round(v, digits) if math.isfinite(v) else None
+
+
+def readouts(sm) -> dict[str, Any]:
+  cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
+  resolver = sm["longitudinalPlanSP"].speedLimit.resolver
+  nav = sm["navInstruction"] if sm.alive["navInstruction"] and sm.valid["navInstruction"] else None
+  unset = cs.vCruiseCluster in (0, V_CRUISE_UNSET) or not cs.cruiseState.enabled
+  return {
+    "live": bool(sm.alive["carState"]),
+    "v": finite(cs.vEgoCluster or cs.vEgo, 2),
+    "set": None if unset else finite(cs.vCruiseCluster),  # km/h
+    "limit": finite(resolver.speedLimit, 2) if resolver.speedLimitValid else None,
+    "gear": str(cs.gearShifter),
+    "steer": finite(cs.steeringAngleDeg),
+    "blink": [bool(cs.leftBlinker), bool(cs.rightBlinker)],
+    "bsm": [bool(cs.leftBlindspot), bool(cs.rightBlindspot)],
+    "gas": bool(cs.gasPressed), "brake": bool(cs.brakePressed),
+    "on": bool(ss.enabled), "state": str(ss.state), "steering": bool(sm["carControl"].latActive),
+    "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 else None,
+    "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present else None,
+    "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
+  }
+
+
+class DriveFeed:
+  """Everything here runs on one low-priority thread, shared by all open pages."""
+
+  def __init__(self, params):
+    self.params = params
+    self.grabbers: dict[str, CameraGrabber] = {}
+    self.sm: Any = None
+    self.metric = False
+    self.metric_at = float("-inf")
+    self.rest_until = float("-inf")
+    self.last: dict[str, tuple[float, str, bytes]] = {}
+
+  @staticmethod
+  def lower_priority() -> None:
+    try:
+      os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+    except (AttributeError, OSError):
+      logger.warning("drive view: could not lower its priority")
+
+  def resting(self, now: float) -> bool:
+    if self.sm.alive["onroadEvents"] and any(str(e.name) in OVERLOAD_EVENTS for e in self.sm["onroadEvents"]):
+      self.rest_until = now + REST_S
+    return now < self.rest_until
+
+  def take(self, name: str) -> tuple[str, bytes]:
+    """(JSON readouts and overlay, JPEG) for one camera; the JPEG is empty when there is no picture."""
+    from openpilot.common.transformations.camera import DEVICE_CAMERAS
+    now = time.monotonic()
+    hit = self.last.get(name)
+    if hit is not None and now - hit[0] < PERIOD * .8:
+      return hit[1], hit[2]
+    if self.sm is None:
+      from openpilot.cereal import messaging
+      self.sm = messaging.SubMaster(SERVICES)
+    if now - self.metric_at > 5.:
+      self.metric, self.metric_at = self.params.get_bool("IsMetric"), now
+
+    rest, jpg = self.resting(now), b""
+    if not rest:
+      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=frame_to_jpeg, max_age=0.)).jpeg(STEP) or b""
+    self.sm.update(0)  # after the picture, so the overlay belongs to it
+
+    data = readouts(self.sm) | {"metric": self.metric, "rest": rest, "cam": name}
+    calib, model = self.sm["extrinsicsCalibration"], self.sm["modelV2"]
+    cams = DEVICE_CAMERAS.get((str(self.sm["deviceState"].deviceType), str(self.sm["narrowRoadCameraState"].sensor)))
+    if jpg and cams is not None and self.sm.alive["modelV2"] and len(model.position.x) and str(calib.calStatus) == "calibrated" and len(calib.rpyCalib) == 3:
+      wide = name == "wide"
+      if not wide or len(calib.wideFromDeviceEuler) == 3:
+        m = image_from_road(cams.wide_road if wide else cams.narrow_road, list(calib.rpyCalib), list(calib.wideFromDeviceEuler) if wide else None)
+        lead = self.sm["radarState"].leadOne
+        height = float(calib.height[0]) if len(calib.height) else 1.22
+        data["draw"] = overlay(m, model, height, float(lead.dRel) if lead.present else None, -float(lead.yRel))
+    text = json.dumps(data)
+    self.last[name] = (time.monotonic(), text, jpg)
+    return text, jpg
+
+
+def make_feed(params) -> DriveFeed:
+  return DriveFeed(params)
+
+
+class DriveViewMixin(PitStopBase):
+  _drive_feed: DriveFeed | None = None
+  _drive_pool: ThreadPoolExecutor | None = None
+  _drive_viewers = 0
+
+  async def handle_drive_page(self, request):
+    return web.FileResponse(os.path.join(STATIC_DIR, "drive.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_drive_ws(self, request):
+    """Sends the readouts (text) then the picture (binary, may be empty), and waits for {"ok": 1} or {"cam": "road"|"wide"}."""
+    origin = request.headers.get("Origin")
+    if origin and origin.split("://", 1)[-1] != request.host:
+      raise web.HTTPForbidden(text="only PitStop's own page may open this")
+    if self._drive_viewers >= MAX_VIEWERS:
+      raise web.HTTPServiceUnavailable(text="too many drive views are open")
+    ws = web.WebSocketResponse(heartbeat=5, max_msg_size=1024)
+    self._drive_viewers += 1
+    try:
+      await ws.prepare(request)
+      if self._drive_feed is None:
+        self._drive_feed = make_feed(self.params)
+        self._drive_pool = ThreadPoolExecutor(1, "drive_view", initializer=DriveFeed.lower_priority)
+      loop, cam = asyncio.get_running_loop(), "road"
+      while not ws.closed:
+        start = time.monotonic()
+        text, jpg = await loop.run_in_executor(self._drive_pool, self._drive_feed.take, cam)
+        await ws.send_str(text)
+        await ws.send_bytes(jpg)
+        msg = await ws.receive()
+        if msg.type != WSMsgType.TEXT:
+          break
+        try:
+          want = json.loads(msg.data).get("cam")
+        except (ValueError, AttributeError):
+          break
+        cam = want if want in ("road", "wide") else cam
+        await asyncio.sleep(max(0., (PERIOD if jpg else .5) - (time.monotonic() - start)))
+    except ConnectionError:
+      pass  # the page was closed
+    finally:
+      self._drive_viewers -= 1
+    return ws
