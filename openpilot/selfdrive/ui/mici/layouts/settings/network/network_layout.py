@@ -49,6 +49,11 @@ class NetworkLayoutMici(NavScroller):
     self._tethering_password_btn = BigButton("tethering password", "", txt_tethering)
     self._tethering_password_btn.set_click_callback(tethering_password_clicked)
 
+    # both at once: on a phone's hotspot, and a Wi-Fi for the car's browser (pitstop/tesla_wifi.py)
+    self._tesla_wifi_btn = BigParamControl("tesla wi-fi", "TeslaWifi",
+                                           description="Stay on your phone's hotspot and share a Wi-Fi with the Tesla at the same time. Its name ends in " +
+                                                       "-tesla, the password is the tethering password. In the Tesla's browser open 100.100.0.1/tesla")
+
     # ******** Network Metered ********
     def network_metered_callback(value: str):
       self._network_metered_btn.set_enabled(False)
@@ -97,6 +102,7 @@ class NetworkLayoutMici(NavScroller):
       self._network_metered_btn,
       self._tethering_toggle_btn,
       self._tethering_password_btn,
+      self._tesla_wifi_btn,
       # /* Advanced settings
       self._roaming_btn,
       self._apn_btn,

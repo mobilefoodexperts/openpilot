@@ -28,6 +28,7 @@ from .drive_view import DriveViewMixin
 from .live import LiveMixin
 from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
+from .tesla_wifi import CHECK_EVERY, TeslaWifi
 from .onroad_warning import onroad_warning_middleware
 from .web_guard import web_guard_middleware
 from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
@@ -116,8 +117,15 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._tesla_loop,
       self._map_prebuild_loop,
       self._map_route_loop,
+      self._tesla_wifi_loop,
     ):
       threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
+
+  def _tesla_wifi_loop(self):
+    wifi = TeslaWifi(self.params)
+    while self._running:
+      wifi.step()
+      time.sleep(CHECK_EVERY)
 
   def _keep_running(self, target):
     """A loop that ends after an error would freeze what it last saw, so start it again."""
