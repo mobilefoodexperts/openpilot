@@ -364,6 +364,10 @@ struct OnroadEventSP @0xda96579883444c35 {
     jetlinkReady @27;
     jetlinkLost @28;
     cruiseEndedByCar @29;
+    routeTurnLeft @30;
+    routeTurnRight @31;
+    routeTurnAheadLeft @32;
+    routeTurnAheadRight @33;
   }
 }
 
@@ -533,7 +537,10 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
   fused @8 :Bool;  # false while passing the raw fix through
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+struct RoadAheadSP @0xc2243c65e0340384 {
+  lanes @0 :UInt8;  # going the car's way, 0 unknown
+  left @1 :List(Float32);  # m to the next streets on that side, nearest first
+  right @2 :List(Float32);
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

@@ -13,8 +13,13 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.21 | Dec 28, 2026 | `tesla-jetlink` | 0.1.20 plus Jetlink. Install only after 0.1.20 has driven well | No |
+| 0.1.20 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.19 plus the same without a destination, from the offline map (`roadaheadd`): a street within about 105 m on the side of the blinker is a turn (below 35 mph, off the gas), and a road with one lane our way never gets a lane change without a nudge. Driveways and parking lots are not on the map: there the blinker is still a lane change above 20 mph | No |
+| 0.1.19 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.18 plus turns on the route: with a destination set, the car eases down to 22 mph before a turn, and the blinker within about 120 m of it slows to 15 mph and makes the turn. Before, a blinker above 20 mph started a lane change there. Without a route nothing changes | No |
+| 0.1.18 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.17 with the boxes on the Tesla view no longer touching when Details is open | No |
+| 0.1.17 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.15 with clearer names: the Drive view is now the Tesla view, at `100.100.0.1/tesla`, and RiView is marked as a separate phone app (0.1.16 is the Jetlink build) | No |
 | 0.1.16 | Dec 28, 2026 | `tesla-jetlink` | 0.1.15 plus Jetlink. Install only after 0.1.15 has driven well | No |
-| 0.1.15 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.14 plus an alert when the car itself turns cruise off while steering stays on. Before, nothing said so. Installs download 765 MB less | No |
+| 0.1.15 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.14 plus an alert when the car itself turns cruise off while steering stays on. Before, nothing said so. Installs download 765 MB less | No |
 | 0.1.14 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.12 plus credits in PitStop for the people whose work this is. Nothing else changed (0.1.13 is the separate Jetlink build, `tesla-jetlink`) | No |
 | 0.1.13 | Dec 28, 2026 | `tesla-jetlink` | 0.1.12 plus Jetlink, off by default: a computer on the USB-C port runs one of comma's big driving models ([how](JETLINK.md)). Install only after 0.1.12 has driven well | No |
 | 0.1.12 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.11 after a third review, plus: a drive report page (`/report`), steering that joins by itself when a pull comes right after a firm wheel turn, an alert when only cruise is on, a sound when steering comes back after Park or Reverse (once the car rolls), wider turns and eyes for the comma four (both off by default) | No |

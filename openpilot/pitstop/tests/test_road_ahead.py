@@ -1,0 +1,74 @@
+import math
+
+from openpilot.pitstop.mapd_tiles import Road
+from openpilot.pitstop.road_ahead import RoadAheadFinder, lanes_our_way
+
+LAT, LON = 43.6, -96.8
+KX = math.cos(math.radians(LAT))
+
+
+def at(x, y):
+  """(lat, lon) x m east and y m north."""
+  return LAT + y / 111195., LON + x / 111195. / KX
+
+
+def way(*points, name="", cls=12, oneway=False, lanes=0):
+  return Road(name, "", cls, oneway, 0., 0., 0., [at(*p) for p in points], lanes)
+
+
+class Tiles:
+  def __init__(self, *roads):
+    self.all = list(roads)
+
+  def roads_near(self, points, margin):
+    return self.all
+
+
+def look(*roads, x=0., y=0., heading=0.):
+  return RoadAheadFinder(Tiles(*roads)).look(*at(x, y), heading)
+
+
+def near(found, expected):
+  return len(found) == len(expected) and all(abs(a - b) < 2. for a, b in zip(found, expected, strict=True))
+
+
+MAIN = way((0, -100), (0, 60), (0, 120), (0, 400), name="Main")
+
+
+class TestRoadAhead:
+  def test_crossing_and_side_street(self):
+    ahead = look(MAIN, way((-100, 60), (0, 60), (100, 60)), way((0, 120), (80, 120)), x=3., y=10., heading=3.)
+    assert ahead.name == "Main" and ahead.lanes == 1
+    assert near(ahead.left, [50]) and near(ahead.right, [50, 110])
+
+  def test_the_other_way(self):
+    ahead = look(MAIN, way((0, 120), (80, 120)), y=200., heading=180.)
+    assert near(ahead.left, [80]) and ahead.right == []
+
+  def test_one_way_street_against_us_is_no_turn(self):
+    assert look(MAIN, way((-80, 60), (0, 60), oneway=True)).left == []
+    assert near(look(MAIN, way((0, 60), (-80, 60), oneway=True)).left, [60])
+
+  def test_end_of_the_road_and_a_bend(self):
+    end = way((0, -100), (0, 60))
+    ahead = look(end, way((-90, 60), (0, 60), (90, 60)))
+    assert near(ahead.left, [60]) and near(ahead.right, [60])
+    ahead = look(end, way((0, 60), (-90, 60)))
+    assert ahead.left == [] and ahead.right == []
+
+  def test_divided_street_counts_once(self):
+    ahead = look(MAIN, way((80, 60), (0, 60), (-80, 60), oneway=True), way((-80, 75), (0, 75), (80, 75), oneway=True),
+                 way((0, 60), (0, 75)))
+    assert near(ahead.left, [60])
+
+  def test_ramps_do_not_count(self):
+    assert look(MAIN, way((0, 60), (60, 60), cls=2)).right == []
+
+  def test_off_the_road(self):
+    assert look(MAIN, x=40.) is None
+    assert look(MAIN, heading=90.) is None
+
+  def test_lanes(self):
+    for cls, oneway, lanes, expected in ((12, False, 0, 1), (7, False, 0, 0), (7, False, 2, 1), (7, False, 3, 1), (7, False, 4, 2),
+                                         (7, False, 5, 2), (7, True, 2, 2), (7, True, 1, 1), (12, True, 0, 0)):
+      assert lanes_our_way(way((0, 0), (0, 9), cls=cls, oneway=oneway, lanes=lanes)) == expected

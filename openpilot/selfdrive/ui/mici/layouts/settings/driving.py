@@ -35,6 +35,9 @@ class DrivingLayoutMici(NavScroller):
                                                    "Off while Blendful is on.")
     wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
                                  description="Takes tight turns a few inches wider, because the back wheels cut inside.")
+    route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
+                                  description="Before a corner the blinker makes the turn instead of changing lanes. " +
+                                              "With a route set, the car also slows down for it by itself.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
@@ -50,6 +53,7 @@ class DrivingLayoutMici(NavScroller):
       eyes,
       self._lane_guard,
       wide_turns,
+      route_turns,
       self._set_speed_assist,
       self._follow_buffer,
       enable_openpilot,
@@ -61,6 +65,7 @@ class DrivingLayoutMici(NavScroller):
       ("AlwaysShowSetSpeed", always_set_speed),
       ("LaneGuardEnabled", self._lane_guard),
       ("WideTurns", wide_turns),
+      ("RouteTurns", route_turns),
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
