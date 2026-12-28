@@ -9,6 +9,7 @@
   main { max-width: 860px; margin: 0 auto; padding: 18px 18px 60px; }
   header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   h1 { font-size: 28px; margin: 0; flex: 1; } h2 { font-size: 21px; margin: 30px 0 8px; }
+  .note a { color: #8ec2ff; }
   a.btn { color: #fff; background: #2a313a; border-radius: 10px; padding: 11px 18px; text-decoration: none; }
   table { width: 100%; border-collapse: collapse; } td { padding: 11px 6px; border-bottom: 1px solid #2a313a; vertical-align: top; } td:first-child { width: 42%; font-weight: 600; }
   .f { display: flex; gap: 16px; align-items: center; padding: 14px 0; border-bottom: 1px solid #2a313a; } .f > div { flex: 1; }
@@ -34,6 +35,13 @@
 <tr><td>Bottom left</td><td>Says who is driving, or why it won't start.</td></tr>
 <tr><td>The frame</td><td>Green: it steers. Orange: only cruise is on and you steer. Gray: you drive.</td></tr>
 </table>
+<h2 id="credits">Credits</h2>
+<p class="note">PitStop was made by <a href="https://github.com/P6g9YHK6">P6g9YHK6</a>, who also made the older Teslas (Autopilot HW1) work with this software.
+This version adds to that work: the Drive view, the drive report and this page.</p>
+<p class="note">Lane Guard, Set Speed Assist, the closer following gap, maps around you, wider turns (the idea) and the RiView support come from
+<a href="https://github.com/evpilotgo/openpilot">EVPilot</a>. RiView is its own app by <a href="https://github.com/gerrylum/RiView">the EVPilot project</a>.</p>
+<p class="note">All of it is built on <a href="https://github.com/sunnypilot/sunnypilot">sunnypilot</a>, <a href="https://github.com/xnor-tech/openpilot">xnor</a>,
+<a href="https://github.com/BogGyver/openpilot">Tinkla</a> and comma.ai's <a href="https://github.com/commaai/openpilot">openpilot</a>. None of them supports this version.</p>
 </main>
 <script>
 'use strict';
