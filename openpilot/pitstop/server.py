@@ -239,6 +239,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_post("/api/nav/destination", self.handle_nav_set_destination)
     app.router.add_delete("/api/nav/destination", self.handle_nav_clear_destination)
     app.router.add_get("/api/nav/search", self.handle_nav_search)
+    app.router.add_post("/api/nav/loops/{number}", self.handle_nav_loop)
     app.router.add_put("/api/nav/places/{slot}", self.handle_nav_place)
     app.router.add_delete("/api/nav/places/{slot}", self.handle_nav_place)
     app.router.add_post("/api/nav/favorites", self.handle_nav_favorites)

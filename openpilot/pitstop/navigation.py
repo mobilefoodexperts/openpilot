@@ -23,6 +23,7 @@ from openpilot.selfdrive.navigation.helpers import latest_position
 
 from .base import PitStopBase
 from .constants import PITSTOP_DATA_DIR
+from .nav_loops import NavLoopsMixin
 
 logger = logging.getLogger("pitstop")
 
@@ -88,7 +89,7 @@ def downsample(points: list, n: int) -> list:
   return [points[round(i * step)] for i in range(n)]
 
 
-class NavigationMixin(PitStopBase):
+class NavigationMixin(NavLoopsMixin, PitStopBase):
   _nav_position: dict | None = None
   _nav_instruction = None
   _nav_route: list = []
@@ -118,6 +119,11 @@ class NavigationMixin(PitStopBase):
 
         fresh = sm.valid['navInstruction'] and now - sm.recv_time['navInstruction'] < FRESH_SECONDS
         self._nav_instruction = sm['navInstruction'].to_dict() if fresh else None
+        try:
+          self.loop_step(self._nav_position, self._nav_instruction["distanceRemaining"] if self._nav_instruction else None)
+        except Exception:
+          logger.exception("[NAV] loop failed")
+          self._loop = None
         time.sleep(1.)
     except Exception:
       logger.exception("navigation monitor failed")
@@ -214,6 +220,7 @@ class NavigationMixin(PitStopBase):
       "speed_limit": self._nav_speed_limit(),
       "offline_route": getattr(self, "_offline_route", None),
       "turns_missing": self._nav_turns_missing(),
+      "loops": self.loop_status(),
       "places": {k: places[k] for k in ("home", "work", "favorites", "recents")},
     })
 
@@ -221,6 +228,7 @@ class NavigationMixin(PitStopBase):
 
   def _nav_apply_destination(self, place: dict, source: str = "pitstop") -> dict:
     """Navigate to place, the way athena does, and remember its name and who set it (pitstop or tesla)."""
+    self._loop = None
     place = {**place, "source": source}
     if source != "tesla":
       self.params.remove("NavRouteOverride")  # the car's route is for the car's destination only
@@ -243,6 +251,7 @@ class NavigationMixin(PitStopBase):
     return named if same_place(named, destination) else {**clean_place(destination), "source": "other"}
 
   def _nav_clear_destination(self, reason: str = "") -> None:
+    self._loop = None
     self.params.remove("NavDestination")
     self.params.remove("NavRouteOverride")
     logger.info("[NAV] destination cleared" + (f" ({reason})" if reason else ""))

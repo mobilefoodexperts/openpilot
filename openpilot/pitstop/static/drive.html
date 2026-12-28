@@ -280,6 +280,13 @@ async function openGo() {
       try { await api('PUT', '/api/nav/places/' + slot, { name: title, latitude: here.latitude, longitude: here.longitude }); } catch (e) { note('Could not save it'); } openGo(); };
     main.append(b);
   }
+  const loops = s.loops || { names: [] };
+  loops.names.forEach((name, i) => {
+    const on = loops.active === name, b = el('button', '', on ? 'stop' : 'main');
+    b.append(el('b', on ? 'Stop ' + name : name)); b.append(el('span', !on ? 'Starts where you drive onto it' : loops.lap ? 'Lap ' + loops.lap : 'Waiting until you drive onto it', 'small'));
+    b.onclick = async () => { try { await (on ? api('DELETE', '/api/nav/destination') : api('POST', '/api/nav/loops/' + i)); note(on ? 'Loop stopped' : name + ': drive onto it, it starts by itself'); } catch (e) { note('The comma did not take that'); } closeGo(); };
+    main.append(b);
+  });
   if (tesla) {
     const ok = tesla.linked && tesla.vehicle, b = el('button', '', ok ? 'main' : '');
     b.append(el('b', ok ? "From the Tesla's map" : "Use the Tesla's navigation"));

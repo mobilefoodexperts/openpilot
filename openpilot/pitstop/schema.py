@@ -580,6 +580,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("post", "/api/nav/favorites", "navigation", "Add a favorite place"),
     ("delete", "/api/nav/favorites", "navigation", "Remove a favorite place"),
     ("delete", "/api/nav/recents", "navigation", "Clear recent destinations"),
+    ("post", "/api/nav/loops/{number}", "navigation", "Start a saved loop, by its place in the list"),
     ("post", "/api/nav/token", "navigation", "Save the Mapbox token"),
     ("post", "/api/nav/routing", "navigation", "Choose who routes: auto, mapbox, comma, osm or offline"),
     ("post", "/api/nav/token/test", "navigation", "Test a Mapbox token"),
