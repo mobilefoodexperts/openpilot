@@ -160,8 +160,8 @@ class TestSelfdrived(OpenpilotTestCase):
 
 class TestEvents(OpenpilotTestCase):
   @parameterized.expand([
-    ('navTurnAcross', 35, "Turning Across Traffic", "Brake for oncoming traffic", AudibleAlertSP.prompt),
-    ('navTurnSignal', 36, "Signal for Route Turn", "It won't turn by itself here", AudibleAlertSP.promptSingleLow),
+    ('navTurnAcross', 36, "Turning Across Traffic", "Brake for oncoming traffic", AudibleAlertSP.prompt),
+    ('navTurnSignal', 37, "Signal for Route Turn", "It won't turn by itself here", AudibleAlertSP.promptSingleLow),
   ])
   def test_alert(self, name, number, text_1, text_2, sound):
     event = getattr(EventNameSP, name)

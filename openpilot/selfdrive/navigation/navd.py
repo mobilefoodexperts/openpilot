@@ -31,6 +31,7 @@ OVERRIDE_CHECK_PERIOD = 5  # updates (seconds) between looks for a new one
 # For the Tesla's own route (off it: a detour, a car park) the car reroutes by itself and PitStop fetches its new one;
 # with the "offline" routing choice PitStop routes on the offline maps. Online routing only after this many tries.
 DEVICE_ROUTE_TRIES = 3
+ONLINE_RETRY = 300.  # s after a failed online request that routes come from the offline maps first
 DEVICE_ROUTE_WAIT = 15  # updates (seconds) to wait for each answer
 # NavRouting picks who routes: auto (a saved Mapbox token, else comma, else OpenStreetMap), mapbox, comma, osm, or
 # offline (PitStop, from the offline maps, with OpenStreetMap online when it finds nothing)
@@ -217,6 +218,7 @@ class RouteEngine:
 
     self.override_version = None
     self.device_route_tries = 0
+    self.offline_until = 0.  # no internet: the time until which to ask the offline maps first
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
     self.api = Api(self.params.get("DongleId"))
@@ -292,7 +294,8 @@ class RouteEngine:
       return
 
     self.recompute_hold -= 1
-    if self.sm.frame % OVERRIDE_CHECK_PERIOD == 0 and self.override_changed():
+    waiting = self.step_idx is None and self.device_route_tries > 0  # the car drives on, so take the answer at once
+    if (waiting or self.sm.frame % OVERRIDE_CHECK_PERIOD == 0) and self.override_changed():
       self.recompute_hold = 0
       self.step_idx = None
     # Once the car arrived, navigation ends as it leaves, whichever way, never with a route back
@@ -305,6 +308,7 @@ class RouteEngine:
     new = new_destination not in (self.nav_destination, self.requested_destination)
     if new:
       self.device_route_tries = 0
+      self.offline_until = 0.
     if new or (self.should_recompute() and self.recompute_hold <= 0):
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
@@ -345,7 +349,12 @@ class RouteEngine:
       if routing == "osm":
         resp = requests.get(f"{OSRM_HOST}/route/v1/driving/{coords_str}", params=osrm_params(self.moving_bearing), timeout=10)
       else:
-        token = self.mapbox_token if routing == "mapbox" else self.api.get_token()
+        try:
+          token = self.mapbox_token if routing == "mapbox" else self.api.get_token()
+        except Exception:  # a comma that was never registered has no key to sign in with
+          cloudlog.exception("no comma token, routing with OpenStreetMap")
+          self.comma_refused = True
+          return self.calculate_route(destination)
         host = "https://api.mapbox.com" if routing == "mapbox" else API_HOST.rstrip('/') + '/v1/nav'
 
         params = {
@@ -379,6 +388,7 @@ class RouteEngine:
         self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
         self.step_idx = 0
         self.reset_progress()
+        self.offline_until = 0.
       else:
         cloudlog.warning("Got empty route response")
         self.clear_route()
@@ -387,12 +397,22 @@ class RouteEngine:
       # requests exceptions contain the URL, and with it the access token; keep it out of logs
       cloudlog.error(f"failed to get route: {type(e).__name__}")
       self.clear_route()
+      self.route_offline(destination)
     except (KeyError, IndexError, TypeError, ValueError) as e:
       # A reply without a route in it, as for a place Mapbox can't route to: the destination is already the new one, so the
       # old route's turns would go on toward it. No route instead, and navd asks again after its hold. Only the error's
       # type is logged, never the reply.
       cloudlog.error(f"failed to read route: {type(e).__name__}")
       self.clear_route()
+
+  def route_offline(self, destination) -> None:
+    """The online request failed: most cars have no internet on the road, so a route on the offline maps instead."""
+    if self.routing() == "offline":
+      return
+    self.nav_destination = destination
+    self.offline_until = time.monotonic() + ONLINE_RETRY
+    self.device_route_tries = 0
+    self.wait_for_device_route(destination)
 
   def override_changed(self) -> bool:
     override = self.params.get("NavRouteOverride")
@@ -425,7 +445,7 @@ class RouteEngine:
 
   def wait_for_device_route(self, destination) -> bool:
     """Ask PitStop for a route made on the device and wait for it: the car's new route when the destination came
-    with one and the car is off it, or a route on the offline maps with that routing choice."""
+    with one and the car is off it, or a route on the offline maps: with that routing choice, or without internet."""
     if self.device_route_tries >= DEVICE_ROUTE_TRIES:
       return False
     override = self.params.get("NavRouteOverride")
@@ -437,7 +457,7 @@ class RouteEngine:
           kind = "car"
       except (KeyError, TypeError):
         pass
-    if kind is None and self.routing() == "offline":
+    if kind is None and (self.routing() == "offline" or time.monotonic() < self.offline_until):
       kind = "offline"
     if kind is None:
       return False

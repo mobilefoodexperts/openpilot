@@ -44,6 +44,13 @@
   .clip { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #2a313a; font-size: 18px; flex-wrap: wrap; }
   .clip span { flex: 1 1 100%; }
   .clip button, .clip a { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 8px; padding: 10px 14px; text-decoration: none; }
+  #go { position: fixed; top: 0; left: 0; bottom: 64px; width: 100%; background: #0b0d10; overflow: auto; padding: 16px; box-sizing: border-box; font-size: 20px; }
+  #go .row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  #go button { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 12px; padding: 14px 20px; min-height: 64px; text-align: left; max-width: 100%; }
+  #go button b { display: block; font-size: 24px; } #go button.main { background: #1f6fd0; } #go button.stop { background: #b3121d; }
+  #go button:disabled { opacity: .45; }
+  #go input { font: inherit; font-size: 24px; flex: 1; min-width: 200px; color: #fff; background: #161b21; border: 1px solid #39424d; border-radius: 12px; padding: 14px 16px;
+    -webkit-user-select: text; user-select: text; }
   #rec.on { background: #b3121d !important; }
   #bar { overflow-x: auto; } #bar button, #bar a { flex: none; }
   @media (max-width: 640px) { #bar { gap: 6px; padding: 0 6px; font-size: 16px; } #bar button, #bar a { padding: 0 10px; } #state { font-size: 18px; max-width: 46%; } .half #state { max-width: 46%; bottom: calc(50% + 14px); }
@@ -74,8 +81,9 @@
   <div><span class="small">DRIVER ATTENTION</span><b></b><canvas></canvas><span class="small"></span></div>
 </div>
 <div id="clips" hidden></div>
+<div id="go" hidden></div>
 <div id="state" class="box" role="status">Connecting</div>
-<div id="bar"><button id="rec">Record</button><button id="gal">Clips</button><button id="more">Details</button><button id="pip" hidden>Float</button><button id="cam">Wide</button><a href="/" onclick="localStorage.setItem('pitstop_last_page', 'navigate')">Map</a><a href="/features">Features</a><a href="/">PitStop</a></div>
+<div id="bar"><button id="to">Go to</button><button id="rec">Record</button><button id="gal">Clips</button><button id="more">Details</button><button id="pip" hidden>Float</button><button id="cam">Wide</button><a href="/" onclick="localStorage.setItem('pitstop_last_page', 'navigate')">Map</a><a href="/features">Features</a><a href="/">PitStop</a></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -118,6 +126,8 @@ function paint() {
   }
 }
 
+const turnSign = m => !m ? '' : m === 'uturn' ? '\u21b6 ' : m.includes('left') ? (m.includes('slight') ? '\u2196 ' : '\u2190 ') : m.includes('right') ? (m.includes('slight') ? '\u2197 ' : '\u2192 ') : '\u2191 ';
+
 function show() {
   const d = data, k = d.metric ? 3.6 : 2.236936, unit = d.metric ? 'km/h' : 'mph', n = v => Math.round(v * k);
   $('speed').children[0].textContent = d.live && d.v !== null ? Math.max(0, n(d.v)) : '--';
@@ -129,7 +139,7 @@ function show() {
   const far = m => d.metric ? (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : ft(m)) : (m >= 300 ? (m / 1609.344).toFixed(1) + ' mi' : ft(m));
   const rel = d.lead ? n(d.lead[1] || 0) : 0;
   put('lead', d.live && d.lead && !d.alert, d.lead ? ft(d.lead[0]) : '', rel === 0 ? 'same speed' : Math.abs(rel) + ' ' + unit + (rel < 0 ? ' slower' : ' faster'));
-  put('nav', d.live && d.nav && d.nav[1] !== null, d.nav ? far(d.nav[1]) : '', d.nav ? d.nav[0] : '');
+  put('nav', d.live && d.nav && d.nav[1] !== null, d.nav ? turnSign(d.nav[2]) + far(d.nav[1]) : '', d.nav ? d.nav[0] : '');
   const on = Math.floor(Date.now() / 400) % 2;
   ['bl', 'br'].forEach((id, i) => { $(id).hidden = !d.live || !((d.blink[i] && on) || d.bsm[i]); $(id).className = d.bsm[i] ? 'blink car' : 'blink'; });
   const al = $('alert'); al.hidden = !(d.live && d.alert);
@@ -223,6 +233,63 @@ async function gallery() {
   }
 }
 
+// Go to: saved places are one tap, typing waits until the car stands
+const api = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const moving = () => !!(data && data.live && data.v > 1);
+let goTimer = null;
+function closeGo() { $('go').hidden = true; $('to').textContent = 'Go to'; }
+async function goTo(p) {
+  try { await api('POST', '/api/nav/destination', p); } catch (e) { note('The comma did not take that destination'); closeGo(); return; }
+  closeGo(); note('Going to ' + p.name + ', looking for the way');
+  clearTimeout(goTimer);
+  goTimer = setTimeout(async () => { try { const s = await api('GET', '/api/nav/status'); if (s.onroad && s.destination && !s.instruction) note('No route yet. The comma needs its position, and maps or internet'); } catch (e) { } }, 15000);
+}
+async function openGo() {
+  const box = $('go'); box.hidden = false; $('to').textContent = 'Close'; box.textContent = 'Loading';
+  let s;
+  try { s = await api('GET', '/api/nav/status'); } catch (e) { box.textContent = 'No connection to the comma'; return; }
+  if (box.hidden) return;
+  box.textContent = '';
+  const row = () => { const r = el('div', '', 'row'); box.append(r); return r; };
+  const place = (r, p, title, cls) => { const b = el('button', '', cls); b.append(el('b', title || p.name)); if (title || p.address) b.append(el('span', title ? p.name : p.address, 'small')); b.onclick = () => goTo(p); r.append(b); };
+  if (!s.enabled) {
+    const r = row(), b = el('button', 'Navigation is off. Tap to turn it on', 'main');
+    b.onclick = async () => { try { await api('PUT', '/api/params/NavigationEnabled/bool', { value: true }); openGo(); } catch (e) { note('Could not turn it on'); closeGo(); } };
+    r.append(b); return;
+  }
+  if (s.destination) {
+    const r = row(), b = el('button', '', 'stop'); b.append(el('b', 'Stop the route')); b.append(el('span', s.destination.name, 'small'));
+    b.onclick = async () => { try { await api('DELETE', '/api/nav/destination'); note('Route stopped'); } catch (e) { note('Could not stop the route'); } closeGo(); };
+    r.append(b);
+  }
+  const main = row(), here = s.position;
+  for (const [slot, title] of [['home', 'Home'], ['work', 'Work']]) {
+    if (s.places[slot]) { place(main, s.places[slot], title, 'main'); continue; }
+    const b = el('button', ''); b.append(el('b', 'Set ' + title)); b.append(el('span', here ? 'Uses where the car is now' : 'Waiting for the position', 'small')); b.disabled = !here || moving();
+    b.onclick = async () => { if (!b.sure) { b.sure = true; b.firstChild.textContent = 'Is the car at ' + title.toLowerCase() + ' now?'; return; }
+      try { await api('PUT', '/api/nav/places/' + slot, { name: title, latitude: here.latitude, longitude: here.longitude }); } catch (e) { note('Could not save it'); } openGo(); };
+    main.append(b);
+  }
+  const f = el('form', '', 'row'), q = el('input'), find = el('button', 'Search', 'main'), out = el('div', '', 'row'), stop = moving();
+  q.placeholder = stop ? 'Stop the car to type a place' : 'Street or place'; q.disabled = find.disabled = stop; q.autocomplete = 'off';
+  f.append(q, find); box.append(f, out);
+  f.onsubmit = async e => {
+    e.preventDefault(); const text = q.value.trim(); if (!text) return;
+    out.textContent = 'Searching';
+    let found = [];
+    for (const more of ['', '&online=1']) {  // the maps on the comma first, then the internet when it has some
+      try { found = (await api('GET', '/api/nav/search?q=' + encodeURIComponent(text) + more)).results || []; } catch (err) { }
+      if (found.length) break;
+    }
+    out.textContent = found.length ? '' : 'Nothing found. Without internet only streets on the downloaded maps can be found';
+    found.slice(0, 6).forEach(p => place(out, p));
+  };
+  const seen = new Set(), rest = s.places.favorites.concat(s.places.recents).filter(p => { const k = p.latitude.toFixed(4) + p.longitude.toFixed(4); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+  if (rest.length) { const r = row(); rest.forEach(p => place(r, p)); }
+}
+
 function lost(text) { if (data) { data.live = false; data.draw = null; show(); data = null; } img = null; draw(); $('state').hidden = false; $('state').textContent = text; }
 
 function connect() {
@@ -249,8 +316,9 @@ setInterval(() => { if (ws && Date.now() - lastMsg > (data ? 2500 : 15000)) { co
 
 $('cam').onclick = () => { cam = cam === 'road' ? 'wide' : 'road'; $('cam').textContent = cam === 'road' ? 'Wide' : 'Normal'; };
 $('more').onclick = () => { const on = $('details').hidden; $('details').hidden = !on; document.body.classList.toggle('half', on); resize(); };
-$('gal').onclick = () => { $('clips').hidden = !$('clips').hidden; $('gal').textContent = $('clips').hidden ? 'Clips' : 'Close'; gallery(); };
+$('gal').onclick = () => { closeGo(); $('clips').hidden = !$('clips').hidden; $('gal').textContent = $('clips').hidden ? 'Clips' : 'Close'; gallery(); };
 $('rec').onclick = record;
+$('to').onclick = () => { if ($('go').hidden) openGo(); else closeGo(); };
 // a small floating window over other apps, where the browser has one (phones and computers, not the Tesla)
 if (document.pictureInPictureEnabled && cv.captureStream) {
   const v = document.createElement('video'); v.muted = v.playsInline = true;

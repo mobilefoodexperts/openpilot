@@ -279,7 +279,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Slowing for Left Turn",
       "Watch for traffic",
       AlertStatus.normal, AlertSize.mid,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
   },
 
   EventNameSP.routeTurnRight: {
@@ -287,7 +287,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Slowing for Right Turn",
       "Watch for traffic",
       AlertStatus.normal, AlertSize.mid,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
   },
 
   EventNameSP.routeTurnAheadLeft: {
@@ -295,7 +295,7 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Left Turn Ahead",
       "Signal to turn",
       AlertStatus.normal, AlertSize.mid,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
   },
 
   EventNameSP.routeTurnAheadRight: {
@@ -303,7 +303,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "Right Turn Ahead",
       "Signal to turn",
       AlertStatus.normal, AlertSize.mid,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, .2),
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.laneChangeHeld: {
+    ET.WARNING: Alert(
+      "No Lane Change Here",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
   },
 
   EventNameSP.speedLimitActive: {
