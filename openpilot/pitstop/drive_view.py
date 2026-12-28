@@ -1,10 +1,11 @@
-"""Drive view: the road camera with the planned path, lane lines and lead car drawn over it, as one full-screen page (/drive).
+"""Tesla view: the road camera with the planned path, lane lines and lead car drawn over it, as one full-screen page (/tesla).
 
 Made for the car's own browser. A Tesla's browser won't open 192.168.x.x addresses and may not play video while driving, so
-this is a page of small pictures drawn on a canvas, reached on the comma's hotspot (http://100.100.0.1/drive).
+this is a page of small pictures drawn on a canvas, reached on the comma's hotspot (http://100.100.0.1/tesla).
 
-One picture at a time: the next is only made once the page says it has drawn the last one, so a slow browser or weak Wi-Fi
-lowers the picture rate instead of falling behind. Nothing runs while no page is open. Read-only: the page can only pick a camera.
+At most two pictures are on their way: the next is only made once the page says it has drawn one, so a slow browser or weak
+Wi-Fi lowers the picture rate instead of falling behind. Making pictures may take a quarter of one processor core at most:
+when the comma is busy they take longer to make, and the rate drops by itself. Nothing runs while no page is open. Read-only: the page can only pick a camera.
 """
 import asyncio
 import io
@@ -26,9 +27,12 @@ from .constants import STATIC_DIR
 
 logger = logging.getLogger("pitstop")
 
-SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "radarState", "extrinsicsCalibration", "deviceState",
+SERVICES = ["modelV2", "carState", "carControl", "selfdriveState", "selfdriveStateSP", "radarState", "extrinsicsCalibration", "deviceState",
             "narrowRoadCameraState", "longitudinalPlanSP", "onroadEvents", "navInstruction", "driverMonitoringState"]
-PERIOD = 0.1  # s between pictures at best
+PERIOD = 0.05  # s between pictures at best, the camera's own rate
+MAX_PERIOD = 0.5
+MAX_SHARE = 0.25  # of one core
+IN_FLIGHT = 2  # pictures sent and not yet drawn
 STEP = 2  # every 2nd pixel
 MAX_VIEWERS = 3
 PATH_HALF_WIDTH = 0.9  # m
@@ -129,18 +133,35 @@ def details(sm) -> dict[str, Any]:
   }
 
 
-def blocked(sm) -> str | None:
-  """The reason it can't be turned on right now, None when nothing is in the way or it is already on."""
-  if not sm.alive["onroadEvents"] or sm["selfdriveState"].enabled or sm["carControl"].latActive:
-    return None
+def driving_state(sm) -> tuple[str, str]:
+  """(mode, what to tell the driver). mode: both, cruise, steering, or off. Never says it is driving on old information."""
+  if not sm.alive["carState"]:
+    return "off", "Waiting for the car" if sm.alive["deviceState"] and sm["deviceState"].started else "The car is off"
+  if not sm.alive["selfdriveState"] or not sm.alive["onroadEvents"]:
+    return "off", "Starting up"
+  ss, mads = sm["selfdriveState"], sm["selfdriveStateSP"].mads
+  separate = sm.alive["selfdriveStateSP"] and mads.available  # steering can be on without cruise and the other way round
+  wanted = mads.enabled if separate else ss.active
+  # also off for a moment while the power steering refuses, or with the blinker when that is set
+  steering = (mads.active if separate else ss.active) and sm.alive["carControl"] and sm["carControl"].latActive
+  paused = wanted and not steering
+  if ss.enabled:
+    return ("both", "Cruise and steering on") if steering else ("cruise", "Steering paused: you steer" if paused else "Cruise only: you steer")
+  if steering:
+    return "steering", "Steering only: you control the speed"
+  if paused:
+    return "off", "Steering paused: you steer"
   names = [str(e.name) for e in sm["onroadEvents"] if e.noEntry]
-  return next((text for name, text in BLOCKED.items() if name in names), f"The comma is not ready ({names[0]})" if names else None)
+  if names:
+    return "off", "Can't start: " + next((text for name, text in BLOCKED.items() if name in names), f"the comma is not ready ({names[0]})")
+  return "off", "Ready"
 
 
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
   nav = sm["navInstruction"] if sm.alive["navInstruction"] and sm.valid["navInstruction"] else None
+  mode, state = driving_state(sm)
   unset = cs.vCruiseCluster in (0, V_CRUISE_UNSET) or not cs.cruiseState.enabled
   return {
     "live": bool(sm.alive["carState"]),
@@ -152,10 +173,9 @@ def readouts(sm) -> dict[str, Any]:
     "blink": [bool(cs.leftBlinker), bool(cs.rightBlinker)],
     "bsm": [bool(cs.leftBlindspot), bool(cs.rightBlindspot)],
     "gas": bool(cs.gasPressed), "brake": bool(cs.brakePressed),
-    "on": bool(ss.enabled), "state": str(ss.state), "steering": bool(sm["carControl"].latActive),
-    "blocked": blocked(sm),
-    "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 else None,
-    "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present else None,
+    "mode": mode, "state": state,
+    "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 and sm.alive["selfdriveState"] else None,
+    "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present and sm.alive["radarState"] else None,
     "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
   }
 
@@ -171,6 +191,7 @@ class DriveFeed:
     self.metric_at = float("-inf")
     self.rest_until = float("-inf")
     self.last: dict[str, tuple[float, str, bytes]] = {}
+    self.cost = 0.  # s of processor time a picture takes, smoothed
 
   @staticmethod
   def lower_priority() -> None:
@@ -184,12 +205,17 @@ class DriveFeed:
       self.rest_until = now + REST_S
     return now < self.rest_until
 
+  @property
+  def period(self) -> float:
+    cameras = sum(time.monotonic() - taken < 2. for taken, *_ in self.last.values())  # both share the quarter
+    return min(max(PERIOD, max(cameras, 1) * self.cost / MAX_SHARE), MAX_PERIOD)
+
   def take(self, name: str) -> tuple[str, bytes]:
     """(JSON readouts and overlay, JPEG) for one camera; the JPEG is empty when there is no picture."""
     from openpilot.common.transformations.camera import DEVICE_CAMERAS
     now = time.monotonic()
     hit = self.last.get(name)
-    if hit is not None and now - hit[0] < PERIOD * .8:
+    if hit is not None and now - hit[0] < self.period * .8:
       return hit[1], hit[2]
     if self.sm is None:
       from openpilot.cereal import messaging
@@ -197,6 +223,7 @@ class DriveFeed:
     if now - self.metric_at > 5.:
       self.metric, self.metric_at = self.params.get_bool("IsMetric"), now
 
+    cpu = time.thread_time()
     rest, jpg = self.resting(now), b""
     if not rest:
       jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=frame_to_jpeg, max_age=0.)).jpeg(STEP) or b""
@@ -213,6 +240,8 @@ class DriveFeed:
         height = float(calib.height[0]) if len(calib.height) else 1.22
         data["draw"] = overlay(m, model, height, float(lead.dRel) if lead.present else None, -float(lead.yRel))
     text = json.dumps(data)
+    if jpg:
+      self.cost += (time.thread_time() - cpu - self.cost) * .1
     self.last[name] = (time.monotonic(), text, jpg)
     return text, jpg
 
@@ -232,13 +261,20 @@ class DriveViewMixin(PitStopBase):
   async def handle_features_page(self, request):
     return web.FileResponse(os.path.join(STATIC_DIR, "features.html"), headers={"Cache-Control": "no-cache"})
 
+  async def handle_report_page(self, request):
+    return web.FileResponse(os.path.join(STATIC_DIR, "report.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_drives(self, request):
+    drives = await asyncio.get_running_loop().run_in_executor(None, self._drive_report.load)
+    return web.json_response({"metric": self.params.get_bool("IsMetric"), "drives": drives})
+
   async def handle_drive_ws(self, request):
     """Sends the readouts (text) then the picture (binary, may be empty), and waits for {"ok": 1} or {"cam": "road"|"wide"}."""
     origin = request.headers.get("Origin")
     if origin and origin.split("://", 1)[-1] != request.host:
       raise web.HTTPForbidden(text="only PitStop's own page may open this")
     if self._drive_viewers >= MAX_VIEWERS:
-      raise web.HTTPServiceUnavailable(text="too many drive views are open")
+      raise web.HTTPServiceUnavailable(text="the Tesla view is open too many times")
     ws = web.WebSocketResponse(heartbeat=5, max_msg_size=1024)
     self._drive_viewers += 1
     try:
@@ -246,21 +282,28 @@ class DriveViewMixin(PitStopBase):
       if self._drive_feed is None:
         self._drive_feed = make_feed(self.params)
         self._drive_pool = ThreadPoolExecutor(1, "drive_view", initializer=DriveFeed.lower_priority)
-      loop, cam = asyncio.get_running_loop(), "road"
+      loop, cam, waiting = asyncio.get_running_loop(), "road", 0
       while not ws.closed:
         start = time.monotonic()
         text, jpg = await loop.run_in_executor(self._drive_pool, self._drive_feed.take, cam)
         await ws.send_str(text)
         await ws.send_bytes(jpg)
-        msg = await ws.receive()
-        if msg.type != WSMsgType.TEXT:
-          break
-        try:
-          want = json.loads(msg.data).get("cam")
-        except (ValueError, AttributeError):
-          break
-        cam = want if want in ("road", "wide") else cam
-        await asyncio.sleep(max(0., (PERIOD if jpg else .5) - (time.monotonic() - start)))
+        waiting += 1
+        left = (self._drive_feed.period if jpg else .5) - (time.monotonic() - start)
+        while waiting:  # answers that are already here, and, with enough pictures on their way, the next one
+          try:
+            msg = await ws.receive(timeout=None if waiting >= IN_FLIGHT else 1e-3)
+          except TimeoutError:
+            break
+          if msg.type != WSMsgType.TEXT:
+            return ws
+          try:
+            want = json.loads(msg.data).get("cam")
+          except (ValueError, AttributeError):
+            return ws
+          cam = want if want in ("road", "wide") else cam
+          waiting -= 1
+        await asyncio.sleep(max(0., min(left, (self._drive_feed.period if jpg else .5) - (time.monotonic() - start))))
     except ConnectionError:
       pass  # the page was closed
     finally:

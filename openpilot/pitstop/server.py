@@ -8,10 +8,12 @@ from aiohttp import web
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
+from openpilot.sunnypilot.common.tesla_version import get_tesla_version
 
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
 from .drive_recorder import DriveRecorder
+from .drive_report import DriveReport
 from .car_body import CarBodyCache
 from .models import ModelMixin
 from .osm import OsmMixin
@@ -27,6 +29,7 @@ from .live import LiveMixin
 from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
 from .onroad_warning import onroad_warning_middleware
+from .web_guard import web_guard_middleware
 from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
 from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR, LEAFLET_DIR
 
@@ -84,6 +87,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._cockpit_live = None
     self._drive_snapshot = None
     self._drive_recorder = DriveRecorder()
+    self._drive_report = DriveReport(os.path.join(PITSTOP_DATA_DIR, "drives"), get_tesla_version() or "", lambda: self.params.get("CurrentRoute"))
     self._car_body = CarBodyCache(os.path.join(PITSTOP_DATA_DIR, "car_body.json"))
     self._cameras = {}
     self._is_engaged = False
@@ -113,11 +117,18 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._map_prebuild_loop,
       self._map_route_loop,
     ):
-      threading.Thread(target=target, daemon=True).start()
+      threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
+
+  def _keep_running(self, target):
+    """A loop that ends after an error would freeze what it last saw, so start it again."""
+    while self._running:
+      target()
+      time.sleep(5)
 
   def build_app(self):
     app = web.Application()
     app.middlewares.append(access_log_middleware)
+    app.middlewares.append(web_guard_middleware)
     login = Login(self.params)
     app.middlewares.append(login_middleware(login))
     app.router.add_get("/login", login.page)
@@ -148,10 +159,13 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/cockpit/live", self.handle_cockpit_live)
     app.router.add_get("/api/cockpit/camera/{name}", self.handle_cockpit_camera)
 
-    # Drive view, the full-screen page for the car's browser
-    app.router.add_get("/drive", self.handle_drive_page)
+    # Tesla view, the full-screen page for the car's browser
+    app.router.add_get("/tesla", self.handle_drive_page)
+    app.router.add_get("/drive", self.handle_drive_page)  # its first address
     app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
+    app.router.add_get("/report", self.handle_report_page)
+    app.router.add_get("/api/drives", self.handle_drives)
 
     # Params
     app.router.add_get("/api/params", self.handle_params_list)
@@ -217,6 +231,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/osm/states", self.handle_osm_states)
     app.router.add_post("/api/osm/select", self.handle_osm_select)
     app.router.add_post("/api/osm/download", self.handle_osm_download)
+    app.router.add_post("/api/osm/around", self.handle_osm_around)
     app.router.add_post("/api/osm/delete", self.handle_osm_delete)
 
     # Navigation (point to point, what comma connect's navigation does)

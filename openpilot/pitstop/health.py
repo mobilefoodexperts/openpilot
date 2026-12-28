@@ -19,8 +19,9 @@ SMALL_MODEL_FILES = tuple(f"{MODELS_DIR}/{f}.pkl" for f in (
   "driving_warp_1344x760_tinygrad", "driving_warp_1928x1208_tinygrad",
   "dm_warp_1344x760_tinygrad", "dm_warp_1928x1208_tinygrad",
 ))
+# not big_driving_tinygrad: .lfsconfig leaves it out on purpose, nothing loads it
 BIG_MODEL_FILES = tuple(f"{MODELS_DIR}/{f}.pkl" for f in (
-  "big_driving_tinygrad", "big_driving_warp_1344x760_tinygrad", "big_driving_warp_1928x1208_tinygrad",
+  "big_driving_warp_1344x760_tinygrad", "big_driving_warp_1928x1208_tinygrad",
 ))
 
 ALTERNATIVE_EXPERIENCE_FLAGS = {

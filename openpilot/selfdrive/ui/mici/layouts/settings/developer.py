@@ -5,6 +5,7 @@ import raylib_nb as rl
 
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
+from openpilot.selfdrive.ui.mici.layouts.settings.drive_view import DriveViewPageMici
 from openpilot.selfdrive.ui.mici.layouts.settings.riview import RiViewPageMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
@@ -80,6 +81,8 @@ class DeveloperLayoutMici(NavScroller):
                                           description="Stream to Cabana or PlotJuggler on a computer with openpilot/system/webrtc/bridge.py.")
     self._pitstop_toggle = BigToggle("PitStop (local web UI :80)", initial_state=ui_state.params.get_bool("PitStopEnabled"),
                                      toggle_callback=self._on_enable_pitstop, description="Local web UI for settings and diagnostics.")
+    self._drive_view_btn = BigButton("tesla view on\nyour phone", "qr code")
+    self._drive_view_btn.set_click_callback(lambda: gui_app.push_widget(DriveViewPageMici()))
     self._pitstop_lock_toggle = BigParamControl("lock pitstop", "PitStopLock",
                                                 description="Ask each browser once for a 6-digit code before it can open PitStop.")
     self._pitstop_code_read = float("-inf")
@@ -87,10 +90,11 @@ class DeveloperLayoutMici(NavScroller):
                                                                     "every browser then has to sign in again.")
     self._pitstop_code_btn.set_visible(lambda: ui_state.params.get_bool("PitStopLock"))
     self._pitstop_code_btn.set_click_callback(self._on_new_pitstop_code)
-    self._riview_toggle = BigParamControl("riview\n(live view)", "OpviewEnabled",
-                                          description="Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
-                                                      "Anyone on that Wi-Fi can watch.")
-    self._riview_btn = BigButton("riview on\nyour phone", "setup")
+    self._riview_toggle = BigParamControl("phone app\n(riview)", "OpviewEnabled",
+                                          description="Only for the RiView app. The Tesla view works without it. " +
+                                                      "Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
+                                                      "Anyone on that Wi-Fi can watch, see where you are, and set the navigation destination.")
+    self._riview_btn = BigButton("phone app\nsetup", "riview")
     self._riview_btn.set_click_callback(lambda: gui_app.push_widget(RiViewPageMici()))
     self._joystick_toggle = BigToggle("joystick debug\nmode", initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode, description="Control the car with a joystick for debugging.")
@@ -116,6 +120,7 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_keys_btn,
       self._bridge_toggle,
       self._pitstop_toggle,
+      self._drive_view_btn,
       self._pitstop_lock_toggle,
       self._pitstop_code_btn,
       self._riview_toggle,

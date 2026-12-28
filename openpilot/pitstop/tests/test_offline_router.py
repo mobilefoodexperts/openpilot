@@ -67,10 +67,35 @@ class TestRoute(RouterCase):
     assert found is not None
     self.assertAlmostEqual(990 + 290, found["meters"], delta=15)
 
+  def test_rather_around_the_block_than_a_uturn(self):
+    east = ("Main Street", "", SEC, True, 13.9, line((0, -400), (0, 0), (0, 300), (0, 900)))
+    west = ("Main Street", "", SEC, True, 13.9, line((14, 900), (14, 300), (14, 0), (14, -400)))
+    median = ("Side Road", "", RES, False, 8.3, line((0, 0), (14, 0)))
+    block = ("Block Road", "", RES, False, 8.3, line((14, 0), (200, 0), (200, 300), (14, 300)))
+    found = self.router([east, west, median]).route(at(0, -300), at(14, -300), 90.)
+    assert found is not None  # nothing else to do
+    self.assertAlmostEqual(614, found["meters"], delta=15)
+    self.assertLess(found["seconds"], 60)  # the time to drive, not the dislike
+    found = self.router([east, west, median, block]).route(at(0, -300), at(14, -300), 90.)
+    assert found is not None
+    self.assertGreater(found["meters"], 1200)
+
   def test_same_road(self):
     found = self.router([SLOW]).route(at(0, 100), at(0, 600))
     assert found is not None
     self.assertAlmostEqual(500, found["meters"], delta=5)
+
+  def test_goes_on_the_way_the_car_drives(self):
+    # the end is behind: around the block, not a turn back in the middle of the road
+    block = ("Block", "", RES, False, 8.3, line((0, 1200), (100, 1200), (100, 800), (0, 800)))
+    router = self.router([SLOW, block])
+    found = router.route(at(0, 1000), at(0, 100), bearing=90)
+    assert found is not None
+    self.assertGreater(found["meters"], 1400)
+    self.assertLess(meters(at(0, 1200), min(found["points"], key=lambda p: meters(p, at(0, 1200)))), 5)
+    found = router.route(at(0, 1000), at(0, 100), bearing=270)
+    assert found is not None
+    self.assertLess(found["meters"], 950)
 
   def test_nothing_near(self):
     self.assertIsNone(self.router([SLOW]).route(at(0, 10), at(5000, 5000)))
@@ -89,7 +114,7 @@ class TestRouteRequests(RouterCase):
     server = Server(self.tiles, self.cache.name, params)
     self.assertFalse(server.map_route_step())  # nothing asked
     a, b = at(0, 10), at(0, 1990)
-    params["NavRouteRequest"] = {"time": 1.0, "kind": "offline", "from": {"latitude": a[0], "longitude": a[1], "bearing": 90},
+    params["NavRouteRequest"] = {"time": 1.0, "kind": "offline", "from": {"latitude": a[0], "longitude": a[1], "bearing": 270},
                                         "to": {"latitude": b[0], "longitude": b[1]}}
     self.assertTrue(server.map_route_step())
     override = params["NavRouteOverride"]

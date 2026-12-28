@@ -548,7 +548,7 @@ def main(demo=False):
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       turn_active = DH.turn_frames > 0
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, modelv2_send.modelV2)
       # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
       turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
       if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:

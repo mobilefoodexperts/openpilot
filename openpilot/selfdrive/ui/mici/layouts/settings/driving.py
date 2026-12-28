@@ -29,9 +29,16 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
+    always_set_speed = BigParamControl("always show set speed", "AlwaysShowSetSpeed", description="Keep your set speed on the driving screen.")
     self._lane_guard = BigParamControl("lane guard (alpha)", "LaneGuardEnabled",
                                        description="Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. " +
                                                    "Off while Blendful is on.")
+    wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
+                                 description="Takes tight turns a few inches wider, because the back wheels cut inside.")
+    route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
+                                  description="Before a corner the blinker makes the turn instead of changing lanes. " +
+                                              "With a route set, the car also slows down for it by itself.")
+    eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
@@ -42,7 +49,11 @@ class DrivingLayoutMici(NavScroller):
       self._initial_cruise_speed,
       always_on_dm_toggle,
       ldw_toggle,
+      always_set_speed,
+      eyes,
       self._lane_guard,
+      wide_turns,
+      route_turns,
       self._set_speed_assist,
       self._follow_buffer,
       enable_openpilot,
@@ -51,7 +62,11 @@ class DrivingLayoutMici(NavScroller):
     # Toggle lists
     self._refresh_toggles = (
       ("IsLdwEnabled", ldw_toggle),
+      ("AlwaysShowSetSpeed", always_set_speed),
       ("LaneGuardEnabled", self._lane_guard),
+      ("WideTurns", wide_turns),
+      ("RouteTurns", route_turns),
+      ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
       ("AlwaysOnDM", always_on_dm_toggle),

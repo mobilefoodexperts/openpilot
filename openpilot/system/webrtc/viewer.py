@@ -1,4 +1,5 @@
-"""What the RiView app may ask webrtcd for from the local network: watch the road, never send anything into openpilot."""
+"""What the RiView app may ask webrtcd for from the local network: watch the road and the car's position, and set the navigation
+destination. Nothing else goes into openpilot."""
 from openpilot.system.webrtc.helpers import StreamRequestBody
 from openpilot.system.webrtc.opview_slim import OPVIEW_FIELDS
 

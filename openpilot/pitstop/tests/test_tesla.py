@@ -303,6 +303,14 @@ class TestEndpoints(TempDirCase):
     self.client.active_route.return_value = {"points": route, "marks": []}
     return self.call(self.server.handle_tesla_import, "POST", "/api/tesla/import", {})
 
+  def test_asks_for_the_route_at_once(self):
+    # Params writes in the background: right after the car's destination is taken, reading it back still gives the old one
+    self.server.params = mock.Mock(get=lambda key: None, get_bool=lambda key: False)
+    outcome = self.server.tesla_follow_step(drive_state())
+    self.assertEqual("adopted", outcome)
+    self.assertTrue(self.server.tesla_route_due(self.server._tesla_trip, outcome))
+    self.assertFalse(self.server.tesla_route_due(None, "empty"))
+
   def test_import_takes_the_end_of_the_cars_route(self):
     status, body = self.import_parked((46.51, 6.65), [[46.51, 6.65], [46.8, 6.7], [47.5, 6.8]])
     self.assertEqual(200, status)

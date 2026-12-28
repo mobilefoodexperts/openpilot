@@ -19,7 +19,8 @@ from openpilot.system.webrtc.device.messaging import CerealIncomingMessageProxy,
 from openpilot.system.webrtc.helpers import StreamRequestBody
 from openpilot.system.webrtc.opview_nav import set_nav_destination
 from openpilot.system.webrtc.schema import generate_field
-from openpilot.system.webrtc.viewer import VIEWER_CAMERAS, VIEWER_HEADER, check_viewer_request
+from openpilot.system.webrtc.viewer import MAX_BODY, VIEWER_CAMERAS, VIEWER_HEADER, check_viewer_request
+from openpilot.common.local_network import own_host
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal import messaging, log
@@ -261,7 +262,7 @@ async def handle_get_stream(state: ServerState, raw_body: bytes, content_type: s
     viewer = remote and not (bridge and body.raw)
     if viewer:
       check_viewer_request(body)
-    elif not remote and not bridge and not body.bridge_services_in and params.get_bool("IsOnroad"):
+    elif not remote and not bridge and not body.bridge_services_in and not params.get_bool("IsOffroad"):
       # webrtcd only runs while driving for RiView: comma connect's stream stays offroad only
       return _json_response({"error": "onroad", "message": "turn car ignition off to use livestreaming."})
 
@@ -349,6 +350,7 @@ async def on_shutdown(state: ServerState):
 
 class WebrtcdHandler(BaseHTTPRequestHandler):
   protocol_version = "HTTP/1.1"
+  timeout = 30  # s, so a silent client does not keep a thread forever
 
   # path -> allowed methods (aiohttp registered POST /stream, POST /notify, GET /schema + its auto HEAD)
   _routes = {
@@ -367,6 +369,9 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
 
   def _read_body(self) -> bytes:
     length = int(self.headers.get("Content-Length", 0))
+    if not 0 <= length <= MAX_BODY:
+      raise ValueError("request body too large")
+    self._body_read = True
     return self.rfile.read(length) if length else b""
 
   def _run(self, coro) -> tuple[int, bytes, str]:
@@ -381,9 +386,12 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
     parsed = urlparse(self.path)
     allowed = self._routes.get(parsed.path)
     remote = self._is_remote()
+    self._body_read = self.headers.get("Content-Length", "0") == "0" and "Transfer-Encoding" not in self.headers
 
     try:
-      if allowed is None:
+      if remote and not own_host(self.headers.get("Host", "")):
+        result = _json_response({"error": "forbidden"}, status=403)  # a website that points its own name at this address
+      elif allowed is None:
         result = _json_response({"error": "not found"}, status=404)
       elif self.command not in allowed:
         result = _json_response({"error": "method not allowed"}, status=405)
@@ -405,6 +413,8 @@ class WebrtcdHandler(BaseHTTPRequestHandler):
       logging.getLogger("webrtcd").exception("Unhandled error handling %s", self.path)
       result = _json_response({"error": "exception", "message": f"{type(e).__name__}: {e}"}, status=500)
 
+    if not self._body_read:
+      self.close_connection = True  # what is left of the body must not be read as the next request
     self._send(*result)
 
   def do_GET(self) -> None:

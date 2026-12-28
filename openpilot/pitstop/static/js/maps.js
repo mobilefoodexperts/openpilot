@@ -53,6 +53,31 @@ function renderMapsUI() {
   updateMapProgress();
 }
 
+const AROUND_MILES = [50, 100, 200, 300, 500];
+
+function renderAround() {
+  const box = document.getElementById('map-around');
+  if (!box || !mapsData) return;
+  const waiting = mapsData.around_km > 0;
+  document.getElementById('map-delete').style.display = mapsData.size_bytes > 0 && !mapsData.downloading ? '' : 'none';
+  box.innerHTML = waiting
+    ? '<button class="btn btn-sm" onclick="downloadAround(0)">Stop</button>'
+    : AROUND_MILES.map(mi => `<button class="btn btn-sm btn-primary" onclick="downloadAround(${Math.round(mi * 1.609344)})">${mi} miles</button>`).join('');
+  document.getElementById('map-around-note').textContent = mapsData.waiting_for_parked ? 'Starts when the car is off.'
+    : waiting && mapsData.low_space ? 'The comma is almost full. The download goes on when there is room.'
+    : waiting && mapsData.waiting_for_wifi ? 'Waiting for Wi-Fi.'
+    : waiting ? 'Downloading. The old maps stay until the new ones are complete.'
+    : 'Only the roads within this distance of where the car last was. Replaces the maps on the comma.';
+}
+
+async function downloadAround(km) {
+  try {
+    await api('/api/osm/around', { method: 'POST', body: JSON.stringify({ km }) });
+    toast(km ? 'Map download requested' : 'Stopped', 'success');
+  } catch (e) { /* api() already said why */ }
+  loadMaps();
+}
+
 function countryFlag(code) {
   if (!code || code.length !== 2) return '';
   const OFFSET = 0x1F1E6 - 65;
@@ -249,12 +274,13 @@ function pollMapProgress() {
       const status = await api('/api/osm/status');
       mapsData = status;
       updateMapProgress();
-      if (!mapsData?.downloading) stopMapProgressPoll();
+      if (!mapsData?.downloading) { stopMapProgressPoll(); renderMapsUI(); }
     } catch {}
   }, 2000);
 }
 
 function updateMapProgress() {
+  renderAround();
   const progressSection = document.getElementById('map-progress');
   const progressFill = document.getElementById('map-progress-fill');
   const progressText = document.getElementById('map-progress-text');
@@ -271,7 +297,9 @@ function updateMapProgress() {
     if (total > 0) pct = Math.round((done / total) * 100);
 
     progressFill.style.width = pct + '%';
-    if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
+    if (mapsData.waiting_for_parked) progressText.textContent = 'Starts when the car is off';
+    else if (mapsData.low_space) progressText.textContent = 'Waiting: the comma is almost full';
+    else if (mapsData.waiting_for_wifi) progressText.textContent = 'Waiting for Wi-Fi (maps are large, not downloaded on a metered network)';
     else if (!total) progressText.textContent = 'Starting download...';
     else progressText.textContent = `${pct}% (${done}/${total} files)`;
 

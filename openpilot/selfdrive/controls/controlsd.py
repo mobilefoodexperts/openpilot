@@ -15,6 +15,7 @@ from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.lane_guard import STOCK, TUNES, LaneGuard
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
+from openpilot.selfdrive.controls.lib.wide_turns import wide_turn_curvature
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
@@ -56,7 +57,6 @@ class Controls(ControlsExt):
     self.desired_curvature = 0.0
 
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
-    self.lane_guard_enabled = self.left_hand_traffic = False
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -74,11 +74,6 @@ class Controls(ControlsExt):
       self.LaC = LatControlTorque(self.CP, self.CP_SP, self.CI, DT_CTRL)
 
     self.LaC = ControlsExt.initialize_lateral_control(self, self.LaC, self.CI, DT_CTRL)
-
-  def update_lane_guard_params(self):
-    # Blendful also steers on top of the model: never both, two corrections would stack
-    self.lane_guard_enabled = self.params.get_bool("LaneGuardEnabled") and not self.params.get_bool("Blendful")
-    self.left_hand_traffic = self.params.get_bool("IsRhdDetected")
 
   def update(self):
     self.sm.update(15)
@@ -148,8 +143,6 @@ class Controls(ControlsExt):
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
 
     # Lane Guard: a small steering nudge on top of the model, 0 unless turned on
-    if self.sm.frame % int(1. / DT_CTRL) == 0:
-      self.update_lane_guard_params()
     lane_guard_curvature = self.lane_guard.update(CS.vEgo, model_v2, self.lane_guard_enabled and CC.latActive, CS.leftBlinker or CS.rightBlinker,
                                                   self.left_hand_traffic, driver_steering=CS.steeringPressed)
 
@@ -158,7 +151,10 @@ class Controls(ControlsExt):
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      new_desired_curvature = model_v2.action.desiredCurvature + lane_guard_curvature if CC.latActive else self.curvature
+      model_curvature = model_v2.action.desiredCurvature
+      if self.wide_turns:
+        model_curvature = wide_turn_curvature(model_curvature, self.CP.wheelbase)
+      new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 

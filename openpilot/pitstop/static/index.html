@@ -164,6 +164,12 @@
           <span class="label">Mapd Version</span>
           <span class="value" id="map-version">Loading...</span>
         </div>
+        <div class="map-section">
+          <h3>Around me</h3>
+          <div id="map-around" style="display:flex;flex-wrap:wrap;gap:0.5rem"></div>
+          <p id="map-around-note" class="page-desc" style="margin:0.5rem 0 1rem">Only the roads within this distance of where the car last was. Replaces the maps on the comma.</p>
+          <button class="btn btn-sm btn-danger" id="map-delete" style="display:none" onclick="deleteMapCountry()">Delete all maps</button>
+        </div>
         <div class="map-section" id="map-download-section">
           <h3>Offline Maps</h3>
           <div class="map-size-row" style="margin-bottom:0.75rem">
@@ -229,7 +235,7 @@
 
     <div id="page-cockpit" class="page">
       <h1 class="ck-title">Cockpit</h1>
-      <p><a class="btn" href="/drive">Open the Drive view</a> <a class="btn" href="/features">New features and controls</a></p>
+      <p><a class="btn" href="/tesla">Open the Tesla view</a> <a class="btn" href="/features">New features and controls</a></p>
 
       <section class="ck-bezel">
         <i class="ck-screw tl"></i><i class="ck-screw tr"></i><i class="ck-screw bl"></i><i class="ck-screw br"></i>
@@ -418,6 +424,7 @@
   <div id="modal-container"></div>
 
   <!-- order matters: core first, main last -->
+  <footer style="padding:1.5rem 1rem 2rem;text-align:center;font-size:.8rem;color:var(--text-dim)">PitStop was made by <a href="https://github.com/P6g9YHK6" style="color:inherit">P6g9YHK6</a>. <a href="/features#credits" style="color:inherit">All credits</a></footer>
   <script src="js/core.js"></script>
   <script src="js/live.js"></script>
   <script src="js/dashboard.js"></script>

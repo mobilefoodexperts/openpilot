@@ -25,9 +25,7 @@ def run(offroad, method, path, headers=None):
       return web.json_response({"ok": True})
 
     app = web.Application(middlewares=[onroad_warning_middleware(FakeParams(offroad))])
-    app.router.add_post("/api/system/reboot", handler)
     app.router.add_post("/api/system/restart-pitstop", handler)
-    app.router.add_post("/api/backup/restore", handler)
     app.router.add_route("*", "/api/vehicle/select", handler)
     app.router.add_post("/api/osm/download", handler)
     app.router.add_post("/api/osm/delete", handler)
@@ -41,18 +39,18 @@ def run(offroad, method, path, headers=None):
 
 class TestOnroadWarning(unittest.TestCase):
   def test_parked_runs_without_asking(self):
-    status, _, ran = run(True, "POST", "/api/system/reboot")
-    self.assertEqual((200, ["/api/system/reboot"]), (status, ran))
+    status, _, ran = run(True, "POST", "/api/osm/download")
+    self.assertEqual((200, ["/api/osm/download"]), (status, ran))
 
   def test_car_on_asks_first(self):
-    status, body, ran = run(False, "POST", "/api/system/reboot")
+    status, body, ran = run(False, "POST", "/api/osm/download")
     self.assertEqual(428, status)
-    self.assertIn("steering", body["onroad_warning"])
+    self.assertIn("lag", body["onroad_warning"])
     self.assertEqual([], ran)
 
   def test_confirmed_runs(self):
-    status, _, ran = run(False, "POST", "/api/system/reboot", {CONFIRM_HEADER: "1"})
-    self.assertEqual((200, ["/api/system/reboot"]), (status, ran))
+    status, _, ran = run(False, "POST", "/api/osm/download", {CONFIRM_HEADER: "1"})
+    self.assertEqual((200, ["/api/osm/download"]), (status, ran))
 
   def test_every_warned_route_asks(self):
     for method, path in WARNINGS:

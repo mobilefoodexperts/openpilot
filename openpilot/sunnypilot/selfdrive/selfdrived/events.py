@@ -106,6 +106,22 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.disengage, 1.),
   },
 
+  EventNameSP.cruiseOnly: {
+    ET.WARNING: Alert(
+      "Cruise Only: You Steer",
+      "Pull the stalk again for steering",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.prompt, 4.),
+  },
+
+  EventNameSP.cruiseEndedByCar: {
+    ET.WARNING: Alert(
+      "Cruise Off: Steering Only",
+      "The car turned cruise off. You control the speed",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 4.),
+  },
+
   EventNameSP.manualLongitudinalRequired: {
     ET.WARNING: Alert(
       "Smart/Adaptive Cruise Control: OFF",
@@ -203,6 +219,46 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.),
+  },
+
+  EventNameSP.routeTurnLeft: {
+    ET.WARNING: Alert(
+      "Slowing for Left Turn",
+      "Watch for traffic",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.routeTurnRight: {
+    ET.WARNING: Alert(
+      "Slowing for Right Turn",
+      "Watch for traffic",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
+  },
+
+  EventNameSP.routeTurnAheadLeft: {
+    ET.WARNING: Alert(
+      "Left Turn Ahead",
+      "Signal to turn",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
+  },
+
+  EventNameSP.routeTurnAheadRight: {
+    ET.WARNING: Alert(
+      "Right Turn Ahead",
+      "Signal to turn",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOWER, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
+  },
+
+  EventNameSP.laneChangeHeld: {
+    ET.WARNING: Alert(
+      "No Lane Change Here",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2),
   },
 
   EventNameSP.speedLimitActive: {

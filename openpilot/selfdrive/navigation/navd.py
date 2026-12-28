@@ -12,11 +12,13 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_params, osrm_to_mapbox
-from openpilot.selfdrive.navigation.route import along_path, local_meters
+from openpilot.selfdrive.navigation.route import along_path, cumulative_distance, local_meters
 
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
+TURNED_BACK_NEAR = 60.  # m from the maneuver
+TURNED_BACK_LATERAL = 10.  # m from the road back
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
 # a route made on the device (NavRouteOverride: PitStop's turns for the Tesla's own route) is used while it ends at
@@ -28,6 +30,8 @@ OVERRIDE_CHECK_PERIOD = 5  # updates (seconds) between looks for a new one
 # For the Tesla's own route (off it: a detour, a car park) the car reroutes by itself and PitStop fetches its new one;
 # with the "offline" routing choice PitStop routes on the offline maps. Online routing only after this many tries.
 DEVICE_ROUTE_TRIES = 3
+ONLINE_RETRY = 300.  # s after a failed online request that routes come from the offline maps first
+NOTHING_HOLD = 120  # updates (seconds) after neither online nor offline gave a route
 DEVICE_ROUTE_WAIT = 15  # updates (seconds) to wait for each answer
 # NavRouting picks who routes: auto (a saved Mapbox token, else comma, else OpenStreetMap), mapbox, comma, osm, or
 # offline (PitStop, from the offline maps, with OpenStreetMap online when it finds nothing)
@@ -48,6 +52,18 @@ def set_banner(instruction, banners, distance_to_maneuver):
     instruction.maneuverSecondaryText = banner['secondary']['text']
 
 
+def heading_along(path, start: float, end: float) -> float:
+  """Degrees from north, between two distances along a (longitude, latitude) path."""
+  distance = cumulative_distance(path)
+  a, b = (np.array([np.interp(d, distance, path[:, axis]) for axis in (0, 1)]) for d in (start, end))
+  east, north = local_meters(b, a)
+  return float(np.degrees(np.arctan2(east, north)))
+
+
+def angle_between(a: float, b: float) -> float:
+  return (b - a + 180.) % 360. - 180.
+
+
 class RouteEngine:
   def __init__(self, sm, pm, params=None):
     self.sm = sm
@@ -66,6 +82,8 @@ class RouteEngine:
     self.reroute_counter = 0
     self.override_version = None
     self.device_route_tries = 0
+    self.asked_destination = None  # the last one a route was asked for
+    self.offline_until = 0.  # no internet: the time until which to ask the offline maps first
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
     self.api = Api(self.params.get("DongleId"))
@@ -104,11 +122,15 @@ class RouteEngine:
       return
 
     self.recompute_hold -= 1
-    if self.sm.frame % OVERRIDE_CHECK_PERIOD == 0 and self.override_changed():
+    waiting = self.step_idx is None and self.device_route_tries > 0  # the car drives on, so take the answer at once
+    if (waiting or self.sm.frame % OVERRIDE_CHECK_PERIOD == 0) and self.override_changed():
       self.recompute_hold = 0
       self.step_idx = None
+    if new_destination != self.asked_destination:
+      self.recompute_hold = 0  # a new place does not wait for the old one
     if new_destination != self.nav_destination:
       self.device_route_tries = 0
+      self.offline_until = 0.
     if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
@@ -128,7 +150,7 @@ class RouteEngine:
   def calculate_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
-    self.nav_destination = destination
+    self.nav_destination = self.asked_destination = destination
     if self.use_override(destination):
       self.device_route_tries = 0
       return
@@ -147,7 +169,12 @@ class RouteEngine:
       if routing == "osm":
         resp = requests.get(f"{OSRM_HOST}/route/v1/driving/{coords_str}", params=osrm_params(self.last_bearing), timeout=10)
       else:
-        token = self.mapbox_token if routing == "mapbox" else self.api.get_token()
+        try:
+          token = self.mapbox_token if routing == "mapbox" else self.api.get_token()
+        except Exception:  # a comma that was never registered has no key to sign in with
+          cloudlog.exception("no comma token, routing with OpenStreetMap")
+          self.comma_refused = True
+          return self.calculate_route(destination)
         host = "https://api.mapbox.com" if routing == "mapbox" else API_HOST.rstrip('/') + '/v1/nav'
 
         params = {
@@ -178,13 +205,27 @@ class RouteEngine:
         self.route = r['routes'][0]['legs'][0]['steps']
         self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
         self.step_idx = 0
+        self.offline_until = 0.
       else:
         cloudlog.warning("Got empty route response")
         self.clear_route()
 
     except requests.exceptions.RequestException:
       cloudlog.exception("failed to get route")
+      nothing_offline = time.monotonic() < self.offline_until and self.device_route_tries >= DEVICE_ROUTE_TRIES
       self.clear_route()
+      if self.routing() == "offline":
+        return
+      if nothing_offline:  # neither way works here: don't keep the comma busy with it
+        self.nav_destination = destination
+        self.device_route_tries = 0
+        self.recompute_hold = NOTHING_HOLD
+        return
+      # most cars have no internet on the road: a route on the offline maps instead
+      self.nav_destination = destination
+      self.offline_until = time.monotonic() + ONLINE_RETRY
+      self.device_route_tries = 0
+      self.wait_for_device_route(destination)
 
   def override_changed(self) -> bool:
     override = self.params.get("NavRouteOverride")
@@ -216,12 +257,12 @@ class RouteEngine:
 
   def wait_for_device_route(self, destination) -> bool:
     """Ask PitStop for a route made on the device and wait for it: the car's new route when the destination came
-    with one and the car is off it, or a route on the offline maps with that routing choice."""
+    with one and the car is off it, or a route on the offline maps: with that routing choice, or without internet."""
     if self.device_route_tries >= DEVICE_ROUTE_TRIES:
       return False
     override = self.params.get("NavRouteOverride")
-    kind = None
-    if isinstance(override, dict) and override.get("source") == "tesla":
+    kind = "offline" if time.monotonic() < self.offline_until else None  # no internet: the car can't be asked either
+    if kind is None and isinstance(override, dict) and override.get("source") == "tesla":
       try:
         end = override["destination"]
         if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) <= OVERRIDE_END_DISTANCE:
@@ -274,7 +315,7 @@ class RouteEngine:
     self.pm.send('navInstruction', msg)
 
     # Transition to next route segment
-    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD:
+    if distance_to_maneuver_along_geometry < -MANEUVER_TRANSITION_THRESHOLD or self.turned_back(distance_to_maneuver_along_geometry):
       if self.step_idx + 1 < len(self.route):
         self.step_idx += 1
         self.recompute_hold = 0
@@ -285,6 +326,20 @@ class RouteEngine:
         if np.linalg.norm(local_meters(self.last_position, self.nav_destination)) > REROUTE_DISTANCE:
           self.params.remove("NavDestination")
           self.clear_route()
+
+  def turned_back(self, distance: float) -> bool:
+    """After a U-turn: the car comes back beside the road it was on, so the distance along that road never gets below zero."""
+    if self.step_idx + 2 >= len(self.route) or self.last_bearing is None or distance > TURNED_BACK_NEAR:
+      return False
+    before, after = self.route_geometry[self.step_idx], self.route_geometry[self.step_idx + 1]
+    if min(cumulative_distance(before)[-1], cumulative_distance(after)[-1]) < 30.:
+      return False
+    # headings past the median, and of the car
+    back = heading_along(after, 20., 50.)
+    if abs(angle_between(heading_along(before[::-1], 20., 50.) + 180., back)) < 150. or abs(angle_between(self.last_bearing, back)) > 30.:
+      return False
+    along, lateral = along_path(after, self.last_position)
+    return along > MANEUVER_TRANSITION_THRESHOLD and lateral < TURNED_BACK_LATERAL
 
   def send_route(self):
     coords = np.concatenate(self.route_geometry) if self.route_geometry is not None else np.empty((0, 2))

@@ -92,12 +92,13 @@ def bearing(a, b) -> float:
 
 
 class Road:
-  __slots__ = ("box", "cls", "name", "oneway", "points", "ref", "speed", "speed_back", "speed_fwd")
+  __slots__ = ("box", "cls", "lanes", "name", "oneway", "points", "ref", "speed", "speed_back", "speed_fwd")
 
-  def __init__(self, name, ref, cls, oneway, speed, speed_fwd, speed_back, points):
+  def __init__(self, name, ref, cls, oneway, speed, speed_fwd, speed_back, points, lanes=0):
     self.name, self.ref, self.cls, self.oneway = name, ref, cls, oneway
     self.speed, self.speed_fwd, self.speed_back = speed, speed_fwd, speed_back
     self.points = points
+    self.lanes = lanes  # both ways together, 0 unknown
     lats = [p[0] for p in points]
     lons = [p[1] for p in points]
     self.box = (min(lats), min(lons), max(lats), max(lons))
@@ -119,7 +120,7 @@ def decode_tile(data: bytes) -> list[Road]:
     points = [(n.latitude, n.longitude) for n in w.nodes]
     if len(points) < 2:
       continue
-    roads.append(Road(w.name, w.ref, w.highwayClass.raw, w.oneWay, w.maxSpeed, w.maxSpeedForward, w.maxSpeedBackward, points))
+    roads.append(Road(w.name, w.ref, w.highwayClass.raw, w.oneWay, w.maxSpeed, w.maxSpeedForward, w.maxSpeedBackward, points, w.lanes))
   return roads
 
 

@@ -350,6 +350,30 @@ class TestRouteEngine(unittest.TestCase):
     self.assertIsNone(self.engine.route)
     self.assertNotIn('NavDestination', self.values)
 
+  def test_after_a_uturn(self):
+    m = METER
+    east, north, west, stop = (0.004, 0), (0.004, 14 * m), (0., 14 * m), (0., 200 * m)
+    banner = [{'distanceAlongGeometry': 400, 'primary': {'text': 'Main Street', 'type': 'turn', 'modifier': 'uturn'}}]
+    steps = [{'geometry': {'coordinates': c}, 'distance': d, 'duration': 10, 'bannerInstructions': banner}
+             for c, d in (([(0., 0.), east], 445.), ([east, north, west], 459.), ([west, stop], 186.))]
+    self.response = mapbox_response([*steps, {'geometry': {'coordinates': [stop, stop]}, 'distance': 0, 'duration': 0, 'bannerInstructions': []}])
+    self.load_route()
+
+    def step_at(meters, y, bearing):
+      self.engine.last_position, self.engine.last_bearing = (meters * m, y * m), bearing
+      self.engine.send_instruction()
+      return self.engine.step_idx
+    # before it, waiting in the median, and going the other way on the road back
+    self.assertEqual([0, 0, 0], [step_at(300, 0, 90), step_at(430, 0, 90), step_at(443, 7, 0)])
+    self.assertEqual(1, step_at(425, 14, 270))
+    self.assertEqual(1, step_at(300, 14, 270))
+
+  def test_a_turn_is_not_a_uturn(self):
+    self.load_route()
+    self.engine.last_position, self.engine.last_bearing = (0.0008, 0), 270
+    self.engine.send_instruction()
+    self.assertEqual(0, self.engine.step_idx)
+
   def test_osrm_without_comma_prime(self):
     forbidden = MagicMock(status_code=403)
     osrm = MagicMock(status_code=200)
@@ -452,6 +476,76 @@ class TestRouteEngine(unittest.TestCase):
       get.return_value = empty
       self.engine.calculate_route((0.003, 0))
     self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
+
+  def test_no_comma_token(self):
+    self.engine.api.get_token.side_effect = AssertionError
+    empty = MagicMock(status_code=200)
+    empty.json.return_value = {'code': 'Ok', 'routes': []}
+    with patch('requests.get', return_value=empty) as get:
+      self.engine.calculate_route((0.002, 0))
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
+
+  def test_without_internet_the_offline_maps_route(self):
+    self.sm.frame = 1
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertGreater(get.call_count, 0)
+      request = self.values['NavRouteRequest']
+      assert isinstance(request, dict)
+      self.assertEqual(request['kind'], 'offline')
+      self.assertIsNone(self.engine.route)
+      # PitStop's answer is taken at the next update, and online is not asked again for a while
+      self.values['NavRouteOverride'] = {**self.override(), 'source': 'offline'}
+      self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+      get.reset_mock()
+      self.sm.frame = 2
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(self.engine.route[1]['name'], 'B St')
+      self.engine.last_position = (0, 0.002)  # off it
+      self.engine.calculate_route((0.002, 0))
+      get.assert_not_called()
+      self.assertEqual(self.engine.device_route_tries, 1)
+      # another destination tries online first again
+      self.values['NavDestination'] = {'longitude': 0.003, 'latitude': 0}
+      self.engine.recompute_hold = 0
+      self.engine.recompute_route(gps_ok=True)
+      self.assertGreater(get.call_count, 0)
+
+  def test_no_internet_after_the_cars_own_route(self):
+    self.values['NavRouteOverride'] = self.override()  # the Tesla's, for this destination
+    self.engine.last_position = (0, 0.002)  # off it
+    kinds = []
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(12):
+        self.engine.calculate_route((0.002, 0))
+        request = self.values['NavRouteRequest']
+        assert isinstance(request, dict)
+        kinds.append(request['kind'])
+      # the car is asked first, then the offline maps, and with neither it rests for a while
+      self.assertEqual(kinds[:6], ['car'] * 3 + ['offline'] * 3)
+      get.assert_called()
+
+  def test_neither_online_nor_offline(self):
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+      self.assertGreater(self.engine.recompute_hold, 60)
+      self.assertEqual(get.call_count, 2)  # at first, and once more after the tries
+
+  def test_new_destination_does_not_wait(self):
+    self.sm.frame = 1
+    self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+      self.engine.recompute_route(gps_ok=True)
+      calls = get.call_count
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(get.call_count, calls)  # resting
+      self.values['NavDestination'] = {'longitude': 0.003, 'latitude': 0}
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(self.engine.nav_destination, (0.003, 0))
+      self.assertGreater(get.call_count, calls)
 
   def test_routing_choice(self):
     self.assertEqual(self.engine.routing(), 'comma')

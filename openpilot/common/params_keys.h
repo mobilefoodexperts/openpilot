@@ -279,6 +279,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"FollowBufferReduced", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneGuardEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"WideTurns", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RouteTurns", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
@@ -289,6 +291,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT, "0.0"}},
     {"NextMapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_OSMUpdateRequired", {CLEAR_ON_MANAGER_START, JSON}},
+    {"OsmAroundKm", {PERSISTENT, INT}},  // maps within this distance of the last position are asked for and not in yet
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},  // mapd database update happens with device ON, reset on boot
     {"OSMDownloadBounds", {PERSISTENT, STRING}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},
@@ -303,6 +306,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
     {"RoadName", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    {"AlwaysShowSetSpeed", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"OnroadEyes", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RoadNameToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     // Speed Limit

@@ -16,6 +16,11 @@ function fmtSpeed(v, digits = 1) {
   return (v * (_speedMetric ? 3.6 : 2.236936)).toFixed(digits) + (_speedMetric ? ' km/h' : ' mph');
 }
 
+function fmtDist(v) {
+  if (v === null || v === undefined) return '—';
+  return _speedMetric ? `${v.toFixed(0)} m` : `${(v * 3.28084).toFixed(0)} ft`;
+}
+
 /* ---------- Navigation ---------- */
 let currentPage = 'dashboard';
 let _webVersion = null;

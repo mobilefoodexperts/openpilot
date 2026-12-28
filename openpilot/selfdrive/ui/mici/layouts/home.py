@@ -11,7 +11,7 @@ from openpilot.system.ui.widgets.layouts import HBoxLayout
 from openpilot.system.ui.widgets.icon_widget import IconWidget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, TextAlignment, TextAlignmentVertical
-from openpilot.sunnypilot.common.tesla_version import with_tesla_version
+from openpilot.sunnypilot.common.tesla_version import get_tesla_version
 from openpilot.selfdrive.ui.ui_state import ui_state, ChestnutState
 from openpilot.common.version import RELEASE_BRANCHES
 
@@ -213,7 +213,8 @@ class MiciHomeLayout(Widget):
     except (ValueError, IndexError, TypeError, AttributeError):
       date_str = ""
 
-    return with_tesla_version(version), branch, commit[:7], date_str
+    tesla = get_tesla_version()  # sunnypilot's own version is under Settings > Software, both don't fit here
+    return f"Tesla {tesla}" if tesla else version, branch, commit[:7], date_str
 
   def _render(self, _):
     # start once home is actually on screen, e.g. after swiping past boot alerts

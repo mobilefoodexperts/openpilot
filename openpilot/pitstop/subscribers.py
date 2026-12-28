@@ -7,6 +7,7 @@ from openpilot.cereal import messaging
 from .base import PitStopBase
 from .car_body import sample_from_messages
 from .drive_recorder import flag_bits
+from .drive_report import sample as report_sample
 
 NAN = math.nan
 
@@ -20,6 +21,11 @@ def warn_once(what: str, exc: Exception) -> None:
   if key not in _warned:
     _warned.add(key)
     logger.warning(what, exc_info=exc)
+
+
+def target(v: float) -> float | None:
+  """A planner's speed in m/s, None for 255: it has nothing to say."""
+  return v if v < 255 else None
 
 
 def car_speeds(cs) -> dict[str, Any]:
@@ -114,6 +120,15 @@ class SubscriberMixin(PitStopBase):
           self._drive_recorder.new_drive()
           drive_t0 = now
         try:
+          if onroad and not onroad_prev:
+            self._drive_report.start(now)
+          elif onroad_prev and not onroad:
+            self._drive_report.stop(now)
+          if onroad and sm.alive['carState']:
+            self._drive_report.add(now, **report_sample(sm))
+        except Exception as e:
+          warn_once("drive report error", e)
+        try:
           if sm.updated['carStateSP']:
             self._car_body.update(sample_from_messages(sm['carStateSP'], sm['carState'] if sm.seen['carState'] else None))
           self._car_body.save(force=onroad_prev and not onroad)
@@ -143,8 +158,8 @@ class SubscriberMixin(PitStopBase):
           'status': str(sd.alertStatus).split('.')[-1], 'type': str(sd.alertType),
         } if sm.seen['selfdriveState'] else None
         # same as the device UI: MADS lateral-only counts as engaged
-        self._is_engaged = ((sm.seen['selfdriveState'] and bool(sd.enabled)) or
-                            (sm.seen['selfdriveStateSP'] and bool(sm['selfdriveStateSP'].mads.enabled)))
+        self._is_engaged = ((sm.alive['selfdriveState'] and bool(sd.enabled)) or
+                            (sm.alive['selfdriveStateSP'] and bool(sm['selfdriveStateSP'].mads.enabled)))
         processes = []
         if sm.seen['managerState']:
           for p in sm['managerState'].processes:
@@ -258,18 +273,18 @@ class SubscriberMixin(PitStopBase):
 
           plan_sp = None
           if lpsp is not None:
-            plan_sp = {"vTarget": lpsp.vTarget}
+            plan_sp = {"vTarget": target(lpsp.vTarget)}
             if lpsp.smartCruiseControl is not None:
-              plan_sp["sccVisionVTarget"] = lpsp.smartCruiseControl.vision.vTarget
-              plan_sp["sccMapVTarget"] = lpsp.smartCruiseControl.map.vTarget
+              plan_sp["sccVisionVTarget"] = target(lpsp.smartCruiseControl.vision.vTarget)
+              plan_sp["sccMapVTarget"] = target(lpsp.smartCruiseControl.map.vTarget)
             if lpsp.speedLimit is not None:
-              plan_sp["speedLimitAssistVTarget"] = lpsp.speedLimit.assist.vTarget
+              plan_sp["speedLimitAssistVTarget"] = target(lpsp.speedLimit.assist.vTarget)
 
           slr = lpsp.speedLimit.resolver if lpsp is not None and lpsp.speedLimit is not None else None
 
           icbm_vtarget = None
           if sdsps is not None and sdsps.intelligentCruiseButtonManagement is not None:
-            icbm_vtarget = sdsps.intelligentCruiseButtonManagement.vTarget
+            icbm_vtarget = target(sdsps.intelligentCruiseButtonManagement.vTarget)
 
           self._speed_data = {
             **car_speeds(car_now),
