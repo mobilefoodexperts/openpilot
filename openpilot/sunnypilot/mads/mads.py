@@ -50,8 +50,9 @@ class ModularAssistiveDrivingSystem:
     if self.CP.brand == "tesla":
       self.allow_always = True
 
-    # Tesla HW1 cruise stalk: a pull with cruise off is cruise only, a pull with cruise on or the side button turns
-    # steering on (never off), pushing away turns everything off and a firm wheel turn only ends steering
+    # Tesla HW1 cruise stalk: one pull starts cruise and steering (cruise only with Unified Engagement Mode off). A pull
+    # with cruise on or the side button turns steering on (never off), pushing away turns everything off and a firm wheel
+    # turn only ends steering
     self.stalk_switching = self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.MADS_STALK)
 
     if self.CP.brand in MADS_NO_ACC_MAIN_BUTTON:
@@ -86,10 +87,6 @@ class ModularAssistiveDrivingSystem:
   def block_unified_engagement_mode(self) -> bool:
     # UEM disabled
     if not self.unified_engagement_mode:
-      return True
-
-    # engaging cruise never brings steering with it, the stalk asks for steering on its own
-    if self.stalk_switching:
       return True
 
     if self.enabled:
@@ -245,7 +242,9 @@ class ModularAssistiveDrivingSystem:
       # HW1 stalk scheme: steering joins while cruise is already engaged, so the usual engage sound (played only
       # when openpilot isn't engaged yet) never comes. Play it for steering joining.
       if self.stalk_switching and self.enabled and not enabled_prev and self.selfdrive.enabled:
-        self.selfdrive.state_machine.current_alert_types.append(ET.ENABLE)
+        alert_types = self.selfdrive.state_machine.current_alert_types
+        if ET.ENABLE not in alert_types:  # one pull started both: the sound is already on its way
+          alert_types.append(ET.ENABLE)
 
     # Copy of previous SelfdriveD states for MADS events handling
     self.selfdrive.enabled_prev = self.selfdrive.enabled
