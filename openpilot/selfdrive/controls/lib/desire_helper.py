@@ -74,7 +74,9 @@ class DesireHelper:
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, nav=None, model=None):
+    if model is not None:
+      self.route_turn.sides.update(model)
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     self.nav_desire.update_params()

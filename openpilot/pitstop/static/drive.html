@@ -52,6 +52,8 @@
   #go button { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 12px; padding: 14px 20px; min-height: 64px; text-align: left; max-width: 100%; }
   #go button b { display: block; font-size: 24px; } #go button.main { background: #1f6fd0; } #go button.stop { background: #b3121d; }
   #go button:disabled { opacity: .45; }
+  #go .ready { background: #3a2a10; border-radius: 12px; padding: 14px 18px; line-height: 1.5; } #go .ready.ok { background: #14351f; } #go .ready b { display: block; }
+  #go .ready button { min-height: 0; padding: 8px 16px; margin-left: 12px; }
   #go input { font: inherit; font-size: 24px; flex: 1; min-width: 200px; color: #fff; background: #161b21; border: 1px solid #39424d; border-radius: 12px; padding: 14px 16px;
     -webkit-user-select: text; user-select: text; }
   #rec.on { background: #b3121d !important; }
@@ -282,6 +284,13 @@ async function openGo() {
     r.append(b);
   }
   const main = row(), here = s.position;
+  const ready = el('div', '', 'ready' + (s.turns_missing.length ? '' : ' ok'));
+  ready.append(el('b', s.turns_missing.length ? 'Before the car can make turns well' : 'Ready for turns: signal about 300 ft before the corner'));
+  for (const m of s.turns_missing) {
+    const line = el('div', m.text);
+    if (m.fix) { const b = el('button', 'Turn on'); b.disabled = moving(); b.onclick = async () => { try { await api('PUT', '/api/params/' + m.fix + '/bool', { value: true }); } catch (e) { note('Could not turn it on'); } openGo(); }; line.append(b); }
+    ready.append(line);
+  }
   for (const [slot, title] of [['home', 'Home'], ['work', 'Work']]) {
     if (s.places[slot]) { place(main, s.places[slot], title, 'main'); continue; }
     const b = el('button', ''); b.append(el('b', 'Set ' + title)); b.append(el('span', here ? 'Uses where the car is now' : 'Waiting for the position', 'small')); b.disabled = !here || moving();
@@ -305,6 +314,7 @@ async function openGo() {
   };
   const seen = new Set(), rest = s.places.favorites.concat(s.places.recents).filter(p => { const k = p.latitude.toFixed(4) + p.longitude.toFixed(4); return !seen.has(k) && seen.add(k); }).slice(0, 8);
   if (rest.length) { const r = row(); rest.forEach(p => place(r, p)); }
+  box.append(ready);
 }
 
 function lost(text) { if (data) { data.live = false; data.draw = null; show(); data = null; } img = null; draw(); $('state').hidden = false; $('state').textContent = text; }

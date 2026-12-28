@@ -141,6 +141,7 @@ class LongitudinalPlannerSP:
     self.events_sp.clear()
     self.e2e_alerts_helper.update(sm, self.events_sp)
     CS = sm['carState']
+    self.route_turn.sides.update(sm['modelV2'])
     self.route_turn.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), CS.gasPressed)
 
     # full buffer while the lead brakes hard at speed or the last solve predicted a collision

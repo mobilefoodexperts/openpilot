@@ -552,7 +552,7 @@ def main(demo=False):
       nav = nav_inputs(sm, modelv2_send.modelV2, CP.openpilotLongitudinalControl, CP.longitudinalActuatorDelay)
       turn_active = DH.turn_frames > 0
       DH.blind_spot_unavailable = sm['carStateSP'].blindSpotUnavailable
-      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav)
+      DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge, nav, model=modelv2_send.modelV2)
       # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn.
       # A turn desire held again meanwhile keeps its pulse: a route turn's, which holds turn_frames at 0, as a new lane turn's.
       turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0 and DH.turn_desire == log.Desire.none
