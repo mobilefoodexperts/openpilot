@@ -159,8 +159,9 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/cockpit/live", self.handle_cockpit_live)
     app.router.add_get("/api/cockpit/camera/{name}", self.handle_cockpit_camera)
 
-    # Drive view, the full-screen page for the car's browser
-    app.router.add_get("/drive", self.handle_drive_page)
+    # Tesla view, the full-screen page for the car's browser
+    app.router.add_get("/tesla", self.handle_drive_page)
+    app.router.add_get("/drive", self.handle_drive_page)  # its first address
     app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
     app.router.add_get("/report", self.handle_report_page)
