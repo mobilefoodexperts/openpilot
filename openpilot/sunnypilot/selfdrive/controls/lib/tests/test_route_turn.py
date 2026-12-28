@@ -121,6 +121,9 @@ def road(lanes, left=(), right=()):
   return SimpleNamespace(lanes=lanes, left=list(left), right=list(right), noLaneLeft=lanes <= 1, noLaneRight=lanes == 1, oneWay=False)
 
 
+RIGHT_LANE, LEFT_LANE = (2.2, 0., 0.), (5.6, .9, .1)
+
+
 class Car:
   """Steps a RouteTurn at 20 Hz with the map shifting under the car."""
   def __init__(self, lanes=2, left=(), right=(), v=12., route=None, see=(None, 0., 0.)):
@@ -146,11 +149,11 @@ class Car:
 
 
 class TestMap(OpenpilotTestCase):
-  # the first 18 m are driven before the blinker
+  # the first 18 m are driven before the blinker; on more lanes a left turn is made from the left lane
   def test_street_close_is_a_turn(self):
     for lanes in (0, 1, 2):
       for side in ("left", "right"):
-        turn = Car(lanes, **{side: [80.]}).run(.1, **{side: True})
+        turn = Car(lanes, see=LEFT_LANE if side == "left" else RIGHT_LANE, **{side: [80.]}).run(.1, **{side: True})
         assert turn.hold and turn.active, (lanes, side)
     assert not Car(2, right=[80.]).run(.1, left=True).hold  # the other side
     assert not Car(2, left=[250.]).run(.1, left=True).hold
@@ -213,19 +216,16 @@ class TestMap(OpenpilotTestCase):
     assert car.run(.5, left=True).active
 
   def test_slow_until_through_and_not_the_next_street(self):
-    car = Car(2, left=[60., 120.], v=6.)
+    car = Car(2, left=[60., 120.], v=6., see=LEFT_LANE)
     assert car.run(7., left=True).active  # just past the middle
     assert car.run(.2).active  # the blinker goes off while the car still turns
     assert not car.run(6.).active
-    car = Car(2, left=[60., 120.], v=6.)
+    car = Car(2, left=[60., 120.], v=6., see=LEFT_LANE)
     car.run(13., left=True)
     assert not car.run(.5, left=True).active
 
   def test_no_slowing_before_the_blinker(self):
     assert Car(1, left=[80.], right=[80.]).turn.speed(12.) == math.inf
-
-
-RIGHT_LANE, LEFT_LANE = (2.2, 0., 0.), (5.6, .9, .1)
 
 
 class TestWhichLane(OpenpilotTestCase):
@@ -256,18 +256,34 @@ class TestWhichLane(OpenpilotTestCase):
     assert Car(1, left=[170.]).run(.1, left=True).hold
     assert not Car(2, see=RIGHT_LANE).run(.1, left=True).hold
 
-  def test_first_into_the_lane_for_the_turn(self):
-    for route, left in (((130., "turn", "left"), ()), (None, [110.])):
-      car = Car(2, see=RIGHT_LANE, left=left, route=route)
-      assert not car.run(.1, left=True).hold
-    car = Car(2, see=RIGHT_LANE, route=(130., "turn", "left"))
-    car.run(1., left=True)
+  def test_slows_for_left_only_from_the_left_lane(self):
+    unsure, painted_edge = (4.4, .1, 0.), (2.5, .9, 0.)
+    for route, left in (((110., "turn", "left"), ()), (None, [110.]), ((70., "turn", "left"), ()), (None, [70.])):
+      for see in (RIGHT_LANE, unsure, painted_edge):
+        turn = Car(2, see=see, left=left, route=route).run(.5, left=True)
+        assert turn.hold and not turn.active, (route, left, see)
+      turn = Car(2, see=LEFT_LANE, left=left, route=route).run(.5, left=True)
+      assert turn.hold and turn.active, (route, left)
+
+  def test_snow_over_the_right_lane_starts_no_lane_change(self):
+    for route, left in (((120., "turn", "left"), ()), (None, [110.])):
+      assert Car(2, see=(2.5, .1, 0.), left=left, route=route).run(.1, left=True).hold
+
+  def test_right_edge_that_opens_at_the_crossing(self):
+    for route, left in (((90., "turn", "left"), ()), (None, [90.])):
+      car = Car(2, see=RIGHT_LANE, left=left, route=route, v=8.)
+      car.run(4., left=True)
+      car.see(*LEFT_LANE)  # the side street
+      for _ in range(20):
+        assert not car.run(.2, left=True).active
+
+  def test_moved_over_in_time(self):
+    car = Car(2, see=RIGHT_LANE, route=(150., "turn", "left"))
+    car.run(1.5, left=True)
     car.see(*LEFT_LANE)
-    turn = car.run(.1, left=True)
-    assert turn.hold and turn.active
-    turn = Car(2, see=RIGHT_LANE, route=(70., "turn", "left")).run(.5, left=True)  # too late for that
-    assert turn.hold and not turn.active
-    # from the left lane there is no turn to the right, and no proof of a lane to go to
+    assert car.run(.1, left=True).active
+
+  def test_right_turn_from_the_left_lane(self):
     turn = Car(2, see=LEFT_LANE, route=(130., "turn", "right")).run(.1, right=True)
     assert turn.hold and not turn.active
 
@@ -317,7 +333,7 @@ class TestRoute(OpenpilotTestCase):
     assert turn.hold and not turn.active
 
   def test_navd_silent_or_repeating_itself(self):
-    car = Car(2, route=(120., "turn", "left"))
+    car = Car(2, route=(120., "turn", "left"), see=LEFT_LANE)
     car.run(.5, left=True)
     car.route = None
     turn = car.run(3., left=True)
@@ -345,6 +361,8 @@ class TestDrive(OpenpilotTestCase):
     params.put("AutoLaneChangeTimer", AutoLaneChangeMode.NUDGELESS, block=True)
     params.put_bool("RouteTurns", route, block=True)
     helper = DesireHelper()
+    if lanes is not None:
+      helper.route_turn.sides.edge, helper.route_turn.sides.line = LEFT_LANE[:2]
     source = FakeNav(start, lag) if lanes is None else FakeMap(start, lag, lanes)
     helper.route_turn.sm = source
     clock = [0.]
