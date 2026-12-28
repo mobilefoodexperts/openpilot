@@ -92,7 +92,7 @@ class DeveloperLayoutMici(NavScroller):
     self._pitstop_code_btn.set_click_callback(self._on_new_pitstop_code)
     self._riview_toggle = BigParamControl("riview\n(live view)", "OpviewEnabled",
                                           description="Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
-                                                      "Anyone on that Wi-Fi can watch.")
+                                                      "Anyone on that Wi-Fi can watch, see where you are, and set the navigation destination.")
     self._riview_btn = BigButton("riview on\nyour phone", "setup")
     self._riview_btn.set_click_callback(lambda: gui_app.push_widget(RiViewPageMici()))
     self._joystick_toggle = BigToggle("joystick debug\nmode", initial_state=ui_state.params.get_bool("JoystickDebugMode"),
