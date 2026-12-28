@@ -221,6 +221,59 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.),
   },
 
+  EventNameSP.navTurnSlowing: {
+    ET.WARNING: Alert(
+      "Slowing for Route Turn",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 4.),
+  },
+
+  # an automatic route turn across oncoming traffic: with no blinker, the driver's only notice before the car crosses. Its
+  # sound is its own: soundd plays a sound again only when it changes, and Slowing for Route Turn may still show as it
+  # starts. Low priority: newer than the slowdown's alert, it shows over that, but never over driver monitoring's Driver
+  # Distracted and Driver Unresponsive warnings.
+  EventNameSP.navTurnAcross: {
+    ET.WARNING: Alert(
+      "Turning Across Traffic",
+      "Brake for oncoming traffic",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.prompt, 1.),
+  },
+
+  # a route turn across oncoming traffic that will not start, or go on, by itself: it waits for the blinker. Low priority, as
+  # Turning Across Traffic
+  EventNameSP.navTurnSignal: {
+    ET.WARNING: Alert(
+      "Signal for Route Turn",
+      "It won't turn by itself here",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleLow, 1.),
+  },
+
+  # the route's own lane change into a turn lane: with no blinker, the driver's only notice that the car moves over. It shows
+  # in place of Changing Lanes, while the lane change lasts. Its sound, the soft Pay Attention tone, is none of the other
+  # route alerts' sounds, so it plays also right after one of them (soundd plays a sound again only when it changes); it is
+  # the sound of driver monitoring's first warning, though, so the move never starts while driver monitoring warns, nor
+  # for a few seconds after, while that warning may still show. Low priority, as the other route alerts: driver
+  # monitoring's later warnings show over it, and its first one, of the same priority, shows over it when it comes during
+  # the move, as the newer alert, but makes no sound then: soundd is already on that sound.
+  EventNameSP.navExit: {
+    ET.WARNING: Alert(
+      "Taking Exit",
+      "Steer to stay on this road",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, log.SelfdriveState.AudibleAlert.preAlert, .1),
+  },
+
+  EventNameSP.navTurnLane: {
+    ET.WARNING: Alert(
+      "Moving to Turn Lane",
+      "Steer to stay in your lane",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, log.SelfdriveState.AudibleAlert.preAlert, .1),
+  },
+
   EventNameSP.routeTurnLeft: {
     ET.WARNING: Alert(
       "Slowing for Left Turn",

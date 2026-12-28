@@ -10,12 +10,13 @@ EventNameSP = custom.OnroadEventSP.EventName
 
 
 class TestRouteTurnPlanner(OpenpilotTestCase):
-  def run_targets(self, enabled=True, longitudinal=True, override=False, active=True, v_ego=12., hold=True, changing=False):
+  def run_targets(self, enabled=True, longitudinal=True, override=False, active=True, nav_turn=False, v_ego=12., hold=True, changing=False):
     """update_targets with every other source out of the way."""
     idle = SimpleNamespace(update=lambda *a: None, output_v_target=99., output_a_target=0.)
     planner = SimpleNamespace(
       openpilot_longitudinal=longitudinal, turn_a_min=0., events_sp=SimpleNamespace(names=[]),
       scc=SimpleNamespace(update=lambda *a: None, vision=idle, map=idle), sla=idle,
+      nav_turn=SimpleNamespace(update=lambda *a: None, v_target=99., active=nav_turn),
       resolver=SimpleNamespace(update=lambda *a: None, speed_limit_valid=False, speed_limit_last_valid=False, speed_limit=0.,
                                speed_limit_final_last=0., distance=0.),
       route_turn=SimpleNamespace(speed=lambda v: 7., decel_max=lambda: 2., active=active, hold=hold, in_window=True, turn_speed=6.7,
@@ -43,3 +44,7 @@ class TestRouteTurnPlanner(OpenpilotTestCase):
     assert self.run_targets(enabled=False) == (13., 0., [])
     assert self.run_targets(longitudinal=False) == (13., 0., [])
     assert self.run_targets(override=True)[2] == []
+
+  def test_no_lane_change_message_while_slowing_for_a_route_turn(self):
+    assert EventNameSP.laneChangeHeld in self.run_targets(active=False, v_ego=14.)[2]
+    assert EventNameSP.laneChangeHeld not in self.run_targets(active=False, nav_turn=True, v_ego=14.)[2]

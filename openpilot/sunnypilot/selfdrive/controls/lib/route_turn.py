@@ -53,6 +53,7 @@ BEFORE_TURN = 28.  # m, be slow this long before the middle of the crossing: the
 IN_CROSSING = 25.  # m, from here on the slow speed stays until AFTER_TURN, whatever the blinker and the route do
 AFTER_TURN = 15.  # m past the middle
 
+NAV_QUIET = 2.  # s without a word from navd, which publishes every second
 NAV_TIMEOUT = 12.  # s, navd is silent while it asks for a new route. The distance goes on with the car
 MAP_TIMEOUT = 2.5  # s
 MAP_STEADY = 1.  # s, the same kind of road this long, and
@@ -93,11 +94,13 @@ class RouteTurn:
     self.sm = sm
     self.frame = 0
     self.turn_speed = TURN_SPEED
+    self.route_elsewhere = False  # nav_desire.py has the turns on the route
     self.sides = RoadSides()
     self.reset()
 
   def reset(self) -> None:
     self.enabled = False
+    self.elsewhere = False  # on a route whose turns nav_desire.py makes
     self.last_t: float | None = None
     # the route
     self.nav_t = -math.inf
@@ -129,6 +132,7 @@ class RouteTurn:
 
   def read_params(self) -> None:
     self.enabled = self.params.get_bool("RouteTurns")
+    self.route_elsewhere = self.params.get_bool("NavTurnDesire")
     value = float(self.params.get("LaneTurnValue", return_default=True)) * CV.MPH_TO_MS
     self.turn_speed = max(min(TURN_SPEED, value - TURN_SPEED_MARGIN), 5 * CV.MPH_TO_MS)
 
@@ -180,6 +184,9 @@ class RouteTurn:
     if nav is not None:
       self.set_nav(nav, nav_valid, v_ego, t)
     on_route = t - self.nav_t < NAV_TIMEOUT
+    # never both: with NavTurnDesire on, nav_desire.py makes the route's turns and slows for them. Without a route the map still counts,
+    # and on one it still says where there is no lane to change to
+    self.elsewhere = self.route_elsewhere and on_route
     if not on_route:
       self.nav_direction, self.nav_uturn = NONE, False
 
@@ -191,6 +198,14 @@ class RouteTurn:
       self.blinker = blinker
       self.hold = self.map_turn = False
       self.may_slow = blinker != NONE
+
+    if self.elsewhere:
+      # a slowdown for a street on the map that is already under way finishes: a route that comes up in the middle of a turn must not
+      # let the car speed up into the corner
+      self.may_slow = False
+      self.passing = -math.inf
+      if not self.from_map:
+        self._stop_slowing()
 
     # a tap to get going in the corner is not a no, going faster on the way out of it is
     if gas and v_ego > self.turn_speed + 1.5 and not 0. < self.distance < IN_CROSSING:
@@ -222,7 +237,9 @@ class RouteTurn:
         self.hold = True
       if no_lane or nothing_right:
         self.hold = self.map_turn = True
-      if nav_turn or (self.nav_uturn and blinker == LEFT and self.nav_distance < WINDOW):
+      # nav_desire.py holds the lane change for its turns, but forgets the route sooner than this when navd goes silent
+      quiet = t - self.nav_t > NAV_QUIET
+      if (not self.elsewhere or quiet) and (nav_turn or (self.nav_uturn and blinker == LEFT and self.nav_distance < WINDOW)):
         self.hold = True
 
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
@@ -236,7 +253,7 @@ class RouteTurn:
           self.direction, self.distance, self.from_map, self.street_t = blinker, street, True, t
 
     # through the crossing without a blinker, or with the route already at the next maneuver
-    if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed:
+    if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed and not self.elsewhere:
       self.passing, self.passed = self.nav_distance, True
 
   def _update_slowing(self, blinker, v_ego: float, t: float, road_ok: bool, on_route: bool) -> None:
@@ -273,13 +290,13 @@ class RouteTurn:
   @property
   def in_window(self) -> bool:
     """Time to say that a turn comes. Not in the crossing any more: just after the turn navd can still be a few meters before it."""
-    return self.nav_direction != NONE and IN_CROSSING < self.nav_distance < WINDOW and not self.passed
+    return not self.elsewhere and self.nav_direction != NONE and IN_CROSSING < self.nav_distance < WINDOW and not self.passed
 
   def approach_speed(self) -> float:
     """The speed before the blinker is on, inf when there is no turn ahead."""
     if self.passing > -AFTER_TURN:
       return APPROACH_SPEED
-    if self.nav_direction == NONE or self.declined or self.nav_distance < 0.:
+    if self.elsewhere or self.nav_direction == NONE or self.declined or self.nav_distance < 0.:
       return math.inf
     return math.sqrt(APPROACH_SPEED ** 2 + 2 * APPROACH_DECEL * max(self.nav_distance - BEFORE_TURN, 0.))
 

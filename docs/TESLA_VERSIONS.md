@@ -13,6 +13,7 @@ is the same as `tesla`.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.31 | Dec 28, 2026 | `tesla-route-turns` | 0.1.39 plus route turns: the car slows for and makes the turns on your route, each one confirmed with the blinker, off by default. See [Route turns](TESLA_ROUTE_TURNS.md) | No |
 | 0.1.39 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | **Install this one first.** 0.1.38, and routes from the offline maps go without a U-turn when that takes at most 3 minutes longer | No |
 | 0.1.38 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.37, and U-turns on a divided street are now called that. They were called a left turn, so with the blinker on the car was asked to turn left, and after the U-turn it was asked again. The driver makes U-turns; the comma only holds a lane change back there. Also driven on a PC: a wrong turn without internet, new route 3 seconds after leaving the old one | No |
 | 0.1.37 | Dec 28, 2026 | `tesla-screen`, `tesla-maps` | 0.1.36, and with a linked Tesla the comma now asks for the Tesla's own route as soon as an address is set there. Before, it often took only the address and made its own route. Driven on a PC with a pretend Tesla: address set, changed on the way, internet lost | No |
