@@ -1,8 +1,4 @@
 /* ============ COCKPIT ============ */
-function _ckmph(v) {
-  if (v === null || v === undefined) return '—';
-  return (v * 3.6).toFixed(1) + ' km/h';
-}
 function _cms2(v) {
   if (v === null || v === undefined) return '—';
   return v.toFixed(2) + ' m/s²';
@@ -13,7 +9,7 @@ function _crad(v) {
 }
 function _cpct(v) {
   if (v === null || v === undefined) return '—';
-  return (v * 100).toFixed(0) + '%';
+  return v.toFixed(0) + '%';  // the server sends 0 to 100
 }
 function _cyesno(v) {
   return v === true ? 'Yes' : v === false ? 'No' : '—';
@@ -37,6 +33,7 @@ function loadCockpitSystems() {
 function renderCockpitSystems() {
   try {
     const { speeds, cockpit } = CKSYS;
+    if (speeds) setSpeedUnits(speeds.isMetric);
 
     // Speeds card (reuses existing renderers from dashboard, but targets cockpit IDs)
     const sEl = document.getElementById('card-cockpit-speeds');
@@ -44,7 +41,7 @@ function renderCockpitSystems() {
       if (!speeds) {
         sEl.querySelector('.card-body').textContent = 'No data';
       } else {
-        const kmh = v => v != null ? (v * 3.6).toFixed(2) : '—';
+        const kmh = v => fmtSpeed(v);
         const ms2 = v => v != null ? v.toFixed(2) : '—';
         const m = v => v != null ? v.toFixed(1) : '—';
         const grid = (fl, fr, rl, rr) => `
@@ -54,7 +51,7 @@ function renderCockpitSystems() {
           </div>`;
         sEl.querySelector('.card-body').innerHTML = `
           <div style="font-size:0.75rem;font-weight:600;margin-bottom:3px">Wheel Speeds</div>
-          ${speeds.wheels ? grid(speeds.wheels.fl, speeds.wheels.fr, speeds.wheels.rl, speeds.wheels.rr) : '<span style="font-size:0.7rem;color:var(--text-dim)">No data</span>'}
+          ${speeds.wheels ? grid(speeds.wheels.fl, speeds.wheels.fr, speeds.wheels.rl, speeds.wheels.rr) : '<span style="font-size:0.7rem;color:var(--text-dim)">Not reported by this car</span>'}
           <hr style="margin:4px 0;border-color:var(--border)">
           <div style="font-size:0.75rem;font-weight:600;margin-bottom:3px">Ego / Cruise</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:0.75rem">
@@ -64,9 +61,7 @@ function renderCockpitSystems() {
           <hr style="margin:4px 0;border-color:var(--border)">
           <div style="font-size:0.75rem;font-weight:600;margin-bottom:3px">Plan</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:0.75rem">
-            <span>vTarget: ${kmh(speeds.plan?.vTarget)}</span><span style="text-align:right">vCruise: ${kmh(speeds.plan?.vCruise)}</span>
-            <span>vMax: ${kmh(speeds.plan?.vMax)}</span><span style="text-align:right">vCurvature: ${kmh(speeds.plan?.vCurvature)}</span>
-            <span>aTarget: ${ms2(speeds.plan?.aTarget)}</span><span></span>
+            <span>vTarget: ${kmh(speeds.plan?.vTarget)}</span><span style="text-align:right">aTarget: ${ms2(speeds.plan?.aTarget)} m/s²</span>
           </div>
           <hr style="margin:4px 0;border-color:var(--border)">
           <div style="font-size:0.75rem;font-weight:600;margin-bottom:3px">Lead</div>
@@ -84,7 +79,7 @@ function renderCockpitSystems() {
       if (!speeds) {
         slEl.querySelector('.card-body').textContent = 'No data';
       } else {
-        const kmh = v => v != null ? (v * 3.6).toFixed(1) + ' km/h' : '—';
+        const kmh = v => fmtSpeed(v);
         const m = v => v != null ? v.toFixed(0) + ' m' : '—';
         const yesno = v => v != null ? (v ? 'Yes' : 'No') : '—';
         slEl.querySelector('.card-body').innerHTML = `
@@ -127,7 +122,6 @@ function renderCockpitSystems() {
           '<span>Stiffness</span><span style="text-align:right">' + _cval(lp.stiffnessFactor) + '</span>',
           '<span>Steer Ratio</span><span style="text-align:right">' + _cval(lp.steerRatio) + '</span>',
           '<span>Sensors Valid</span><span style="text-align:right">' + _cyesno(lp.sensorValid) + '</span>',
-          '<span>Posenet Speed</span><span style="text-align:right">' + _ckmph(lp.posenetSpeed) + '</span>',
           '<hr style="margin:4px 0;border-color:var(--border);grid-column:1/-1">',
           '<span>Lat Accel Factor</span><span style="text-align:right">' + _cval(ltp.latAccelFactorFiltered) + '</span>',
           '<span>Friction Coeff</span><span style="text-align:right">' + _cval(ltp.frictionCoefficientFiltered) + '</span>',

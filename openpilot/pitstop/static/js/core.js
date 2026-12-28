@@ -8,6 +8,14 @@ function fmtSize(bytes) {
   return bytes + ' B';
 }
 
+/* ---------- Speeds, in the units chosen on the comma ---------- */
+let _speedMetric = true;
+function setSpeedUnits(metric) { if (typeof metric === 'boolean') _speedMetric = metric; }
+function fmtSpeed(v, digits = 1) {
+  if (v === null || v === undefined) return '—';
+  return (v * (_speedMetric ? 3.6 : 2.236936)).toFixed(digits) + (_speedMetric ? ' km/h' : ' mph');
+}
+
 /* ---------- Navigation ---------- */
 let currentPage = 'dashboard';
 let _webVersion = null;
