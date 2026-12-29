@@ -18,7 +18,7 @@
 |---|---|---|---|
 | **129** | **595** | **21.4** | **198** |
 
-All versions together, Nov 25 to Dec 29, 2026, one 2016 Model X with Autopilot 1, counted from the comma's own logs. 11 drives and 29 miles were on our own versions, one of them on 0.1.81: 12 of 22 corners by itself, the best one so far. The others were on the original project's software, which ours is made from. This is not a safety test.
+All versions together, Nov 25 to Dec 29, 2026, one 2016 Model X with Autopilot 1, counted from the comma's own logs. 11 drives and 29 miles were on our own versions, one of them on 0.1.81: 12 of 23 corners by itself, the best one so far. The others were on the original project's software, which ours is made from. This is not a safety test.
 
 ## Key features
 
@@ -84,7 +84,7 @@ It is made on and for our own 2016 Model X with Autopilot 1, and nobody has driv
 | 0.1.69 | 24, on three neighborhood drives | 12, and 2 more with help |
 | 0.1.75 | one night drive of 4.7 miles | 1, and 1 more with help. The driver made the others. It came to three full stops by itself |
 | 0.1.77 | 8, on one drive of 3.4 miles | 1. The driver made the other 7. It came to one full stop by itself |
-| 0.1.81 | 22, on one night drive of 4.6 miles (Dec 29) | 12, and 1 more with help. The driver made the other 9. It came to five full stops by itself |
+| 0.1.81 | 23, on one night drive of 4.6 miles (Dec 29) | 12, and 1 more with help. The driver made the other 10. It came to five full stops by itself |
 
 These are few corners and not all the same ones, so this does not prove one version better than another.
 
@@ -94,7 +94,7 @@ Not fixed yet.
 
 Seen on the drive with 0.1.81, at night on dark streets:
 - **It can turn too wide.** In three turns the car did not steer enough and went toward the far curb, or toward a driveway straight across. The driver had to steer.
-- **It can turn too early.** One left turn from a 30 mph road began too soon, toward the near corner.
+- **It can turn too early.** On one left turn from a 30 mph road the car slowed down by itself, but then turned in too soon, toward the near corner. The driver took over.
 - **It may not go again by itself.** At a yield sign it stood until the driver pressed the gas.
 - **No highway drive yet** with this version.
 
