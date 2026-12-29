@@ -5,8 +5,8 @@ build. The comma shows it as "Tesla 0.1.4" on its home screen and under Settings
 When a build changes, raise the number in `openpilot/sunnypilot/common/TESLA_VERSION`, add a row here and tag it.
 
 Install `mobilefoodexperts/tesla`: that name never changes and only moves when a version is released, so owners get each release by themselves.
-Since Dec 29, 2026 `sunnypilot-dec-2026` gives 0.1.81, which has been driven once on our own car. `tesla` still gives 0.1.3 and
-`tesla-test` 0.1.79. `mobilefoodexperts/tesla-old` is 0.1.3 and stays there, for anyone who wants to go back.
+Since Dec 29, 2026 `tesla`, `tesla-test` and `sunnypilot-dec-2026` give 0.1.81, which has been driven once on our own car, 4.6 miles at night.
+`mobilefoodexperts/tesla-old` is 0.1.3 and stays there, for anyone who wants to go back.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
