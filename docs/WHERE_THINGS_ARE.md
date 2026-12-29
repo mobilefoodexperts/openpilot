@@ -12,6 +12,7 @@ search for the name if a line does not fit. Speeds in the code are in meters per
 | How hard it slows down for it | 1.2, at most 2.0 m/s² | [route_turn.py:57](../openpilot/sunnypilot/selfdrive/controls/lib/route_turn.py#L57) |
 | How long before the corner the model is told | 2.4 s, 19 m | [route_turn.py:68](../openpilot/sunnypilot/selfdrive/controls/lib/route_turn.py#L68) |
 | Stronger turns: how much more it may steer | at most 30% | [lane_turn_gain.py](../openpilot/sunnypilot/selfdrive/controls/lib/lane_turn_gain.py) |
+| After a corner: no second turn where the map has none | on | [corner_guard.py](../openpilot/sunnypilot/selfdrive/controls/lib/corner_guard.py) |
 | When a blinker means a turn and when a lane change | 20 mph | [lane_turn_desire.py](../openpilot/sunnypilot/selfdrive/controls/lib/lane_turn_desire.py), setting `LaneTurnValue` |
 | "Left Turn Ahead": how long before | 9 s, between 100 and 350 m | [turn_ahead.py:10](../openpilot/sunnypilot/selfdrive/controls/lib/turn_ahead.py#L10) |
 | Wider turns, lane guard | off | [wide_turns.py](../openpilot/selfdrive/controls/lib/wide_turns.py), [lane_guard.py](../openpilot/selfdrive/controls/lib/lane_guard.py) |
@@ -63,6 +64,7 @@ To take a switch out, remove the button and the feature stays as its first setti
 |---|---|---|
 | Smarter turns | `RouteTurns` | on |
 | Stronger turns | `TurnPlanFollow` | off |
+| Check corners on the map | `CornerGuard` | on |
 | Wider turns | `WideTurns` | off |
 | Lane guard | `LaneGuardEnabled` | off |
 | Set speed assist | `SetSpeedAssist` | off |

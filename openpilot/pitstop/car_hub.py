@@ -98,10 +98,23 @@ class CarHub:
       from .navigation import clean_place
       self.server._nav_apply_destination(clean_place(order), source="hub")
 
+  def here(self) -> list | None:
+    """Where the car is, for the map without a route. Only for an owner's own mailbox: one that takes the drive logs, or asks for it with "here"."""
+    position = self.server._nav_position
+    try:
+      data = json.loads(self._read(HUB_FILE))
+      wanted = data.get("here", data.get("logs", True)) is not False
+    except (ValueError, AttributeError):
+      return None
+    if not wanted or not position:
+      return None
+    return [round(position["latitude"], 5), round(position["longitude"], 5), round(position.get("bearing") or 0.)]
+
   def status(self) -> dict:
     loop, destination = self.server.loop_status(), self.server._nav_current_destination()
     return {"order": self.seen, "going": loop["active"] or (destination or {}).get("name"), "message": self.message, "lap": loop["lap"],
             "loops": loop["names"], "driving": not self.server.params.get_bool("IsOffroad"), "route": self.server._nav_instruction is not None,
+            "here": self.here(),
             "address": wifi_address(),  # for the live view, from a phone on the same Wi-Fi or hotspot
             "map": now_on(self.server._nav_route, self.server._nav_position, self.server._nav_instruction)}
 

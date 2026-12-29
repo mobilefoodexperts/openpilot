@@ -26,6 +26,7 @@ from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.corner_guard import CornerGuard
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import TURN_PLAN_FAR_LEAD, LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
@@ -59,6 +60,7 @@ class Controls(ControlsExt):
 
     self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
     self.lane_turn_gain = LaneTurnGain()
+    self.corner_guard = CornerGuard()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -164,6 +166,11 @@ class Controls(ControlsExt):
       # Wider turns: last, so the rear wheels clear whatever path was chosen
       if self.wide_turns:
         model_curvature = wide_turn_curvature(model_curvature, self.CP.wheelbase)
+      # after a corner: no second one to the same side where the map has none. Runs always, it has to have seen the corner
+      if self.sm.updated['roadAheadSP'] and self.sm.valid['roadAheadSP']:
+        self.corner_guard.road_ahead(self.sm['roadAheadSP'], self.sm.frame * DT_CTRL)
+      model_curvature = self.corner_guard.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker, self.sm.frame * DT_CTRL,
+                                                 DT_CTRL, CC.latActive and self.corner_guard_enabled)
       new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     if not (CC.latActive and self.turn_plan_follow) or self.sm.valid['lateralManeuverPlan']:
       self.lane_turn_gain.reset()

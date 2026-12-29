@@ -95,3 +95,29 @@ class TestRoadAhead:
     finder = RoadAheadFinder(Tiles(way((0, -100), (0, 60), name="First", cls=7, lanes=4), way((0, 60), (8, 160), name="Second")))
     assert finder.look(*at(0, 50), 0.).name == "First"
     assert finder.look(*at(1, 64), 3.).name == "Second"
+
+
+def shape(*roads, x=0., y=0., heading=0.):
+  return RoadAheadFinder(Tiles(*roads)).shape(*at(x, y), heading)
+
+
+class TestShape:
+  def test_straight_and_seen_from_a_turned_car(self):
+    off, points = shape(MAIN, x=2., heading=10.)
+    assert abs(off - 2.) < .1 and all(abs(p + 10.) < 1. for p in points)
+
+  def test_a_bend_ahead_also_in_the_next_piece(self):
+    for roads in ([way((0, -50), (0, 15), (30, 45))], [way((0, -50), (0, 15), name="A"), way((0, 15), (30, 45), name="A")]):
+      _, points = shape(*roads)
+      assert abs(points[0]) < 1. and abs(points[1]) < 1. and abs(points[2] - 45.) < 1.
+
+  def test_against_the_way_it_is_drawn(self):
+    _, points = shape(way((30, 45), (0, 15), (0, -50)))
+    assert abs(points[2] - 45.) < 1.
+
+  def test_not_where_it_ends_or_only_goes_on_around_a_corner(self):
+    assert shape(way((0, -50), (0, 15))) is None
+    assert shape(way((0, -50), (0, 15)), way((-50, 15), (0, 15), (50, 15))) is None
+
+  def test_not_off_the_street(self):
+    assert shape(MAIN, x=30.) is None and shape(MAIN, heading=90.) is None

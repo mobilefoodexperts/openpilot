@@ -545,6 +545,8 @@ struct RoadAheadSP @0xc2243c65e0340384 {
   noLaneLeft @3 :Bool;  # nothing on that side going our way
   noLaneRight @4 :Bool;
   oneWay @5 :Bool;
+  streetOff @6 :Float32;  # m from the car to the middle of the street it is on, -1 unknown
+  streetPoints @7 :List(Float32);  # deg from the car's direction to the street's: here, 12 m on and 25 m on. Right is positive
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

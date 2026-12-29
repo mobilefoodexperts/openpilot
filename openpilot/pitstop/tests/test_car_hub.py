@@ -125,6 +125,17 @@ def test_the_map_of_a_route(hub):
   assert hub.ask.routes[-1] == {} and hub.ask.status["map"] is None  # and gone with the route
 
 
+def test_where_the_car_is_only_for_its_own_page(hub, tmp_path):
+  assert hub.here() is None  # no position yet
+  hub.server._nav_position = {"latitude": 45.123456, "longitude": -100.1, "bearing": 89.6, "speed": 3.}
+  hub.step(0.)
+  assert hub.ask.status["here"] == [45.12346, -100.1, 90]
+  link = json.loads((tmp_path / "car_hub.json").read_text())
+  for more, want in (({"logs": False}, None), ({"logs": False, "here": True}, [45.12346, -100.1, 90]), ({"here": False}, None)):
+    (tmp_path / "car_hub.json").write_text(json.dumps(link | more))
+    assert hub.here() == want
+
+
 def test_a_big_route_stays_small(hub):
   line = [[45. + i * .002, -100.] for i in range(400)]
   roads = [SimpleNamespace(points=[[45. + i * .0005, -100.001 + j * .0001 * (j % 2)] for j in range(30)], cls=5, label="Street") for i in range(1600)]
