@@ -62,7 +62,8 @@ class TestTurnReminder(OpenpilotTestCase):
     assert self.told(lambda t: 12.) == [0.]
     assert self.told(lambda t: 12., lambda t: .005) == normal  # hardly turned yet
     assert self.told(lambda t: 0.) == normal  # standing
-    assert self.told(lambda t: 2.5 * t) == normal  # starting off
+    assert self.told(lambda t: 2.5 * t) == [0.]  # starting off: 20 deg into the corner by then
+    assert self.told(lambda t: 2.5 * t, lambda t: .005) == normal
     assert self.told(lambda t: 4., blinker=False) == []
 
   def test_a_blip_late_in_the_turn_is_not_one_more_turn(self):

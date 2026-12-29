@@ -32,6 +32,9 @@ WAY_OUT = math.radians(60.)  # turned since the turn began
 # From here on the usual 5 s repeat stops too. The model reads a late one as another turn: on Dec 28, 2026 it came 109 deg into a left turn, and
 # 5 s later, blinker off, the car steered 100 deg of wheel to the left again until the driver pulled it back
 WELL_IN = math.radians(30.)
+# And not while the car is turning in. In three right turns on Dec 28, 2026 the repeat came 18 to 20 deg into the corner, and the model still had
+# it 2 s after the corner: it steered on toward the right curb. Played over the same video without that repeat, it does not. Counted over the last
+# few meters (IN_CORNER), so that creeping along a bend to the light does not use it up, and a car that stopped in the corner is told again
 
 
 class LaneTurnController:
@@ -74,7 +77,7 @@ class LaneTurnController:
   @property
   def well_in_the_turn(self) -> bool:
     """Also without Stronger turns: this one is a fault, not a matter of taste."""
-    return self.turned > WELL_IN
+    return self.turned > WELL_IN or self.lately > IN_CORNER
 
   def remind(self, v_ego: float, frames: int, curvature: float | None) -> bool:
     """Whether to tell the model about the turn again, `frames` after the last time. Call it every frame.
@@ -87,7 +90,7 @@ class LaneTurnController:
       self.told = False
     if v_ego < STOPPED:
       self.lately = 0.  # it waits: it has to turn again first
-    self.comes_back = self.told and side != TurnDirection.none and self.turned > WELL_IN
+    self.comes_back = self.told and side != TurnDirection.none and self.well_in_the_turn
     self.told |= side != TurnDirection.none
     if self.side == TurnDirection.none or curvature is None:
       return False
