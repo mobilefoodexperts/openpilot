@@ -13,6 +13,7 @@ search for the name if a line does not fit. Speeds in the code are in meters per
 | How long before the corner the model is told | 2.4 s, 19 m | [route_turn.py:68](../openpilot/sunnypilot/selfdrive/controls/lib/route_turn.py#L68) |
 | Stronger turns: how much more it may steer | at most 30% | [lane_turn_gain.py](../openpilot/sunnypilot/selfdrive/controls/lib/lane_turn_gain.py) |
 | After a corner: no second turn where the map has none | on | [corner_guard.py](../openpilot/sunnypilot/selfdrive/controls/lib/corner_guard.py) |
+| A turn that starts too late gets more steering | off | `TIGHT`, `MOST`, `MORE` in [late_turn.py](../openpilot/sunnypilot/selfdrive/controls/lib/late_turn.py) |
 | In a corner: no braking for what stands beside the way | on | `BESIDE_THE_WAY`, `ALWAYS_NEAR` in [radard.py](../openpilot/selfdrive/controls/radard.py) |
 | Blinker from 20 to 35 mph: a turn when there is no lane to change into | on, with Smarter turns | `only_a_turn`, `SURE_SPEED`, `SURE_DECEL` in [route_turn.py](../openpilot/sunnypilot/selfdrive/controls/lib/route_turn.py) |
 | The list of real stop signs, for Finish the stop | no list | [known_signs.py](../openpilot/pitstop/known_signs.py), `SIGN_BEFORE`, `SIGN_AFTER` in [finish_stop.py](../openpilot/sunnypilot/selfdrive/controls/lib/finish_stop.py) |
