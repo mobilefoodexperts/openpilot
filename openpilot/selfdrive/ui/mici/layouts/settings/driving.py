@@ -42,9 +42,6 @@ class DrivingLayoutMici(NavScroller):
                                      description="Steers more into a turn you signaled for when the car turns too wide or gives up halfway. " +
                                                  "Below 18 mph. Not driven on a Tesla yet.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
-    self._finish_stop = BigParamControl("finish the stop (alpha)", "FinishStop",
-                                        description="When the car brakes for a stop and lets go too early, it brakes on until it stands. " +
-                                                    "It does not find stop signs by itself. Always be ready to brake.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
@@ -61,7 +58,6 @@ class DrivingLayoutMici(NavScroller):
       wide_turns,
       route_turns,
       stronger_turns,
-      self._finish_stop,
       self._set_speed_assist,
       self._follow_buffer,
       enable_openpilot,
@@ -76,7 +72,6 @@ class DrivingLayoutMici(NavScroller):
       ("RouteTurns", route_turns),
       ("TurnPlanFollow", stronger_turns),
       ("OnroadEyes", eyes),
-      ("FinishStop", self._finish_stop),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),
       ("AlwaysOnDM", always_on_dm_toggle),

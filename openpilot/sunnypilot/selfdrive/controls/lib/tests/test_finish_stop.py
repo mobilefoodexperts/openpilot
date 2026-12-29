@@ -77,11 +77,13 @@ def test_off_by_default_and_reset(monkeypatch):
   Params().put_bool("FinishStop", False, block=True)
   f = FinishStop()
   f.braked, f.fast_t = True, 0.
-  assert f.update(sm, 1., False) == (1., False)
+  assert f.update(sm, 1., False, True) == (1., False)
   Params().put_bool("FinishStop", True, block=True)
   f = FinishStop()
-  f.update(sm, 1., False)
+  f.update(sm, 1., False, True)
   f.braked, f.fast_t = True, 0.
-  assert f.update(sm, 1., False)[0] == ACCEL
-  assert f.update(sm, 1., True) == (1., False) and f.fast_t == -math.inf
+  assert f.update(sm, 1., False, True)[0] == ACCEL
+  assert f.update(sm, 1., False) == (1., False)  # a light that turned green, or anything else that is no known sign
+  f.braked, f.fast_t = True, 0.
+  assert f.update(sm, 1., True, True) == (1., False) and f.fast_t == -math.inf
   assert finish_stop.SPEED < 2.5

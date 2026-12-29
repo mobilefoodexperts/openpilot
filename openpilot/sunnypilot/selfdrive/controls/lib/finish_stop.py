@@ -1,7 +1,11 @@
 """
 Finishes a stop the driving model began. At some stop signs the model brakes from speed as for a stop, lets go at 1 to 5 mph and drives on. When it braked
 clearly, on a straight road, with nobody ahead and no blinker, the car keeps braking softly until it stands, for a second. Then the model decides again.
-It never starts a stop by itself, does nothing above 5.5 mph, and only ever asks for less speed than the model. Off by default.
+It never starts a stop by itself, does nothing above 5.5 mph, and only ever asks for less speed than the model.
+
+Only where a stop sign is known. Dec 28, 2026: at a red light the model braked from 26 to 3 mph, the light turned green and it rightly drove on. From
+speed and braking alone that looks the same as rolling through a sign, and this would have stopped the car at a green light. Nothing knows the signs
+yet, so for now it never acts, whatever the switch says.
 """
 import math
 
@@ -32,13 +36,14 @@ class FinishStop:
     self.braked = self.done = False
     self.start_t = self.stand_t = 0.
 
-  def update(self, sm, accel: float, off: bool) -> tuple[float, bool]:
-    """Once per plan. accel: what the model's plan asks for. Returns it, or less, and whether to stand."""
+  def update(self, sm, accel: float, off: bool, sign: bool = False) -> tuple[float, bool]:
+    """Once per plan. accel: what the model's plan asks for. Returns it, or less, and whether to stand. sign: a stop sign
+    is known right here, and no traffic light."""
     if self.frame % int(1. / DT_MDL) == 0:
       self.enabled = self.params.get_bool("FinishStop")
     self.frame += 1
     cs, lead = sm['carState'], sm['radarState'].leadOne
-    if off or not self.enabled:
+    if off or not self.enabled or not sign:
       self.reset()
       return accel, False
     return self.step(self.frame * DT_MDL, cs.vEgo, sm['modelV2'].action.desiredAcceleration, accel, cs.steeringAngleDeg, cs.leftBlinker or cs.rightBlinker,
