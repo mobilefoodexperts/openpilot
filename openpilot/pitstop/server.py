@@ -179,6 +179,9 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
     app.router.add_get("/report", self.handle_report_page)
+    app.router.add_get("/link", self.handle_link_page)
+    app.router.add_get("/api/hub/link", self.handle_hub_link)
+    app.router.add_post("/api/hub/link", self.handle_hub_propose)
     app.router.add_get("/api/drives", self.handle_drives)
 
     # Params

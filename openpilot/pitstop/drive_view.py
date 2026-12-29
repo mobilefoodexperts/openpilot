@@ -22,6 +22,8 @@ from typing import Any
 import numpy as np
 from aiohttp import WSMsgType, web
 
+from openpilot.sunnypilot.common import hub_link
+
 from .base import PitStopBase
 from .cameras import CAMERAS, CameraGrabber
 from .constants import STATIC_DIR
@@ -272,6 +274,27 @@ class DriveViewMixin(PitStopBase):
 
   async def handle_report_page(self, request):
     return web.FileResponse(os.path.join(STATIC_DIR, "report.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_link_page(self, request):
+    return web.FileResponse(os.path.join(STATIC_DIR, "link.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_hub_link(self, request):
+    """The page's name only, never the key."""
+    waiting = hub_link.pending()
+    data = {"linked": hub_link.linked(), "pending": hub_link.host_of(waiting["url"]) if waiting else ""}
+    return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+  async def handle_hub_propose(self, request):
+    if not self.params.get_bool("IsOffroad"):
+      return web.json_response({"error": "Turn the car off first"}, status=409)
+    try:
+      line = (await request.json())["line"]
+    except (ValueError, KeyError, TypeError):
+      line = ""
+    host = hub_link.propose(line)
+    if host is None:
+      return web.json_response({"error": "That is not a line from the installer. Copy all of it and paste it again."}, status=400)
+    return web.json_response({"pending": host})
 
   async def handle_drives(self, request):
     drives = await asyncio.get_running_loop().run_in_executor(None, self._drive_report.load)

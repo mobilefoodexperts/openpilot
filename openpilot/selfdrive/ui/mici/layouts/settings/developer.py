@@ -8,11 +8,12 @@ from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.layouts.settings.drive_view import DriveViewPageMici
 from openpilot.selfdrive.ui.mici.layouts.settings.riview import RiViewPageMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
-from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton, BigConfirmationDialog
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
+from openpilot.sunnypilot.common import hub_link
 
 
 class AlphaLongConfirmPage(NavScroller):
@@ -81,6 +82,11 @@ class DeveloperLayoutMici(NavScroller):
                                           description="Stream to Cabana or PlotJuggler on a computer with openpilot/system/webrtc/bridge.py.")
     self._pitstop_toggle = BigToggle("PitStop (local web UI :80)", initial_state=ui_state.params.get_bool("PitStopEnabled"),
                                      toggle_callback=self._on_enable_pitstop, description="Local web UI for settings and diagnostics.")
+    # the owner's page on the internet: proposed on PitStop's /link, linked and unlinked only here
+    self._hub_btn = BigButton("browser app", "not linked")
+    self._hub_btn.set_click_callback(self._on_hub)
+    self._hub_btn.set_enabled(lambda: ui_state.is_offroad())
+    self._hub_read = float("-inf")
     self._drive_view_btn = BigButton("tesla view on\nyour phone", "qr code")
     self._drive_view_btn.set_click_callback(lambda: gui_app.push_widget(DriveViewPageMici()))
     self._pitstop_lock_toggle = BigParamControl("lock pitstop", "PitStopLock",
@@ -124,6 +130,7 @@ class DeveloperLayoutMici(NavScroller):
       self._bridge_toggle,
       self._pitstop_toggle,
       self._drive_view_btn,
+      self._hub_btn,
       self._pitstop_lock_toggle,
       self._pitstop_code_btn,
       self._parked_toggle,
@@ -176,8 +183,22 @@ class DeveloperLayoutMici(NavScroller):
 
     ui_state.add_offroad_transition_callback(self._update_toggles)
 
+  def _on_hub(self):
+    waiting, now = hub_link.pending(), hub_link.linked()
+    icon = gui_app.texture("icons_mici/setup/green_info.png", 64, 64)
+    if waiting is not None:
+      gui_app.push_widget(BigConfirmationDialog(f"slide to link\n{hub_link.host_of(waiting['url'])}", icon, lambda: hub_link.confirm(waiting), red=True))
+    elif now:
+      gui_app.push_widget(BigConfirmationDialog(f"slide to unlink\n{now}", icon, hub_link.unlink, red=True))
+    else:
+      gui_app.push_widget(BigDialog("not linked", "on your phone open the comma's address with /link at the end, and paste the line there"))
+
   def _update_state(self):
     super()._update_state()
+    if rl.get_time() - self._hub_read > 2.0:
+      self._hub_read = rl.get_time()
+      waiting = hub_link.pending()
+      self._hub_btn.set_value(f"tap to link {hub_link.host_of(waiting['url'])}" if waiting else hub_link.linked() or "not linked")
     self._ssh_fetcher.update()
     if rl.get_time() - self._pitstop_code_read > 1.:
       self._pitstop_code_read = rl.get_time()

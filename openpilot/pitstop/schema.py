@@ -553,6 +553,8 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/ws", "system", "WebSocket for live pages: send {watch: {id, path, ms}} for any JSON GET, get {id, status, data} on each change"),
     ("get", "/api/cockpit/camera/{name}", "system", "Newest road, wide or driver camera frame as a JPEG (?size=small|full; 503 while the cameras are off)"),
     ("post", "/api/osm/around", "system", "Download the maps within {km} of the last position when parked on Wi-Fi; 0 stops waiting"),
+    ("get", "/api/hub/link", "system", "The internet page this comma is linked to, and one waiting for a yes on the comma's screen. Names only, never the key"),
+    ("post", "/api/hub/link", "system", "Propose a page: {line}, base64 of {url, key, logs}. Linked only after the yes on the comma's screen; car off"),
     ("get", "/api/drives", "system", "How each drive went, newest first: time per mode, what ended it and why it would not start"),
     ("get", "/api/drive/ws", "system", "WebSocket behind /drive: readouts (text), then a road picture (binary); answer {ok: 1, cam: road|wide} for the next"),
     ("get", "/api/update", "system", "Update status: branch, versions, last check"),
