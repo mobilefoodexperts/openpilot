@@ -7,7 +7,7 @@
 </p>
 
 > [!WARNING]
-> **Alpha, for development and testing only.** There are two versions to install: the newest, 0.1.79, which has not been driven on the road yet, and 0.1.3, which passed the Tesla safety tests. Our road miles are on the original project's version they are based on, and on test builds up to 0.1.75.
+> **Alpha, for development and testing only.** There are two versions to install: the newest, 0.1.79, which nobody has run on a comma or driven yet, and 0.1.3, which passed the Tesla safety tests. Our road miles are on the original project's version they are based on, and on test builds up to 0.1.75.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
@@ -36,7 +36,7 @@ On the comma: **Settings → Software → Uninstall**, then on the setup screen 
 
 | Enter | Version | For whom |
 |---|---|---|
-| `mobilefoodexperts/tesla-test` | **0.1.79**, the newest, with everything above | You want the newest and are ready to help test it. It has **not been driven on the road yet**. Read the known problems below first. |
+| `mobilefoodexperts/tesla-test` | **0.1.79**, the newest, with everything above | You want the newest and are ready to help test it. **Nobody has run it on a comma or driven it yet**, not even we: it is tested on a PC and on recorded drives. If it does not start, install the other one. Read the known problems below first. |
 | `mobilefoodexperts/tesla` | **0.1.3** (Dec 27, 2026) | You want the older version without the new features. It has trouble with turns too. |
 
 Each name keeps getting its own updates. `mobilefoodexperts/sunnypilot-dec-2026` is the older name for `mobilefoodexperts/tesla`.
@@ -51,7 +51,7 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
 
 ## What is new in 0.1.79 (Dec 28, 2026)
 
-Install it as `mobilefoodexperts/tesla-test`. It is made on and for our own 2016 Model X with Autopilot 1; nobody has driven it on another car, and we have not driven it yet either. The newest one we have driven is 0.1.75. The first build that drives well becomes 0.2.
+Install it as `mobilefoodexperts/tesla-test`. It is made on and for our own 2016 Model X with Autopilot 1; nobody has run it on a comma in any car yet, ours included. The newest one we have driven is 0.1.75. The first build that drives well becomes 0.2.
 
 **First drive:** quiet streets, daylight, both hands on the wheel, and a foot near the brake in every corner.
 
