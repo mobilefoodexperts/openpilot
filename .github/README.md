@@ -7,7 +7,7 @@
 </p>
 
 > [!WARNING]
-> **Alpha, for development and testing only.** The newest version, 0.1.81 (Dec 29, 2026), has been driven once, for 4.6 miles at night on our own 2016 Model X: 12 of 22 corners by itself. That is one drive, not a safety test.
+> **Alpha, for development and testing only.** The newest version, 0.1.81 (Dec 29, 2026), has been driven once, for 4.6 miles at night on our own 2016 Model X: 12 of 22 corners by itself. That is one drive, not a safety test. Read the [known problems](#known-problems) before you install it.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
@@ -80,7 +80,17 @@ It is made on and for our own 2016 Model X with Autopilot 1, and nobody has driv
 
 These are few corners and not all the same ones, so this does not prove one version better than another.
 
-**Known problems, not fixed yet**
+### Known problems
+
+Not fixed yet.
+
+Seen on the drive with 0.1.81, at night on dark streets:
+- **It can turn too wide.** In three turns the car did not steer enough and went toward the far curb, or toward a driveway straight across. The driver had to steer.
+- **It can turn too early.** One left turn from a 30 mph road began too soon, toward the near corner.
+- **It may not go again by itself.** At a yield sign it stood until the driver pressed the gas.
+- **No highway drive yet** with this version.
+
+Seen before:
 - After some right turns, at night on streets without lines, the model steers on toward the right curb and the driver has to pull left. On the one drive with 0.1.81 it did not happen after any right corner.
 - It sometimes brakes in a turn for something the radar reports and the camera does not see. 0.1.80 is made to stop that, not proven on the road yet.
 - It does not stop at every stop sign. On 0.1.59 it rolled through one at 3 mph. **Always be ready to brake.** (We first also listed a missed stop on 0.1.71. On the video that was a red light that turned green, and the car was right.)
