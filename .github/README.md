@@ -35,16 +35,12 @@ The live picture comes in two ways. The **Tesla view** comes with the software, 
 On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter:
 
 ```
-mobilefoodexperts/sunnypilot-dec-2026
+mobilefoodexperts/tesla
 ```
 
-That gives you **0.1.81**, with everything above. Your comma then gets newer versions by itself.
+That gives you **0.1.81**, with everything above. `mobilefoodexperts/tesla-test` and the older name `mobilefoodexperts/sunnypilot-dec-2026` give you the same version. **Already on one of these names?** Your comma gets 0.1.81 by itself.
 
-| Other names | Today |
-|---|---|
-| `mobilefoodexperts/tesla` | 0.1.3 (Dec 27, 2026), without the new features. It moves to the newest version soon, and commas on it then update by themselves |
-| `mobilefoodexperts/tesla-test` | 0.1.79 |
-| `mobilefoodexperts/tesla-old` | 0.1.3, and it stays there. Use it to go back |
+**Want to go back?** The version before, 0.1.3 (Dec 27, 2026), stays at `mobilefoodexperts/tesla-old`, without the new features.
 
 Keep the comma on car power while it builds the first time. After that it updates itself from this branch: it downloads new versions while the car is off and starts them at the next restart. **Disable Updates** in the Software settings turns that off.
 
