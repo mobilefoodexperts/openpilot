@@ -10,9 +10,14 @@ the two worst turns ended within 0.2 m of where the driver had put the car by ha
 Reading the path 1.3 s ahead comes from StarPilot's Turn Assist (https://github.com/StarPilotHQ/StarPilot, MIT, firestar5683 and contributors). It helps
 in every turn. Our good turns would have started too early with that, so here the map decides when.
 
+In a right turn the near curb is close. The nearer the camera sees the right edge of the road, the less help, down to CURB_LEAST. This idea and its
+distances come from nixpilot (https://github.com/Princemachiavelli/nixpilot, MIT).
+
 Curvature: 1/m, positive to the right, as in controlsd.
 """
 import math
+
+import numpy as np
 
 TIGHT, FULL = 0.10, 0.13  # 1/m: from here on it is late, and from here on the help is full
 MIDDLE = math.radians(45.)  # what is left of the turn is counted to its middle...
@@ -27,6 +32,7 @@ KNOWN, KNOWN_IN_TURN = 1.5, 6.  # s without the map, the longer one once the car
 JUMP, JUMPS = 4., 3  # m, and this many of them in a row: we are somewhere else
 TWO_STREETS = 40.  # m, a second one this close: nobody knows which one is meant
 STANDS = 0.3  # m/s
+CURB, CURB_LEAST = (3.2, 4.5), 0.15  # m from the middle of the car to the right edge of the road: least help and full help
 
 
 def circle(x, y, distance: float) -> float:
@@ -37,6 +43,23 @@ def circle(x, y, distance: float) -> float:
       k = 2 * b / r
       return k if math.isfinite(k) else 0.
   return 0.
+
+
+def right_edge(edges) -> tuple[float, float] | None:
+  """modelV2.roadEdges (left, right) -> m to the right one, 5 and 9 m ahead"""
+  if len(edges) < 2:
+    return None
+  x, y = np.array(edges[1].x), np.array(edges[1].y)
+  if not len(x) or len(x) != len(y) or not (x[0] <= 5. and x[-1] >= 9. and np.all(np.diff(x) > 0.)):
+    return None
+  near, far = np.interp((5., 9.), x, y)
+  return float(near), float(far)
+
+
+def curb_room(near: float, far: float) -> float:
+  """near, far: m to the right edge of the road, 5 and 9 m ahead. How much of the help is left in a right turn"""
+  edge = min(near, far)  # an opening farther on must not hide a curb right beside the car
+  return min(max((edge - CURB[0]) / (CURB[1] - CURB[0]), CURB_LEAST), 1.) if math.isfinite(near) and math.isfinite(far) else CURB_LEAST
 
 
 class LateTurn:
@@ -52,6 +75,7 @@ class LateTurn:
     self.two = False
     self.lift = 0.
     self.path = 0.
+    self.room = CURB_LEAST
     self.pushed = 0.
     self.let_go = False
 
@@ -69,8 +93,9 @@ class LateTurn:
     self.crossing, self.seen, self.jumps = near, t, 0
     self.two |= any(1. < abs(d - near) < TWO_STREETS for d in streets)
 
-  def model(self, x, y, v_ego: float) -> None:
-    """A new plan of the driving model."""
+  def model(self, x, y, v_ego: float, right_edge: tuple[float, float] | None) -> None:
+    """A new plan of the driving model, and where it sees the right edge of the road (5 and 9 m ahead). Not seen: the least help to the right"""
+    self.room = curb_room(*right_edge) if right_edge else CURB_LEAST
     d = min(max(AHEAD_TIME * v_ego, AHEAD_MIN), AHEAD_MAX)
     near, far = circle(x, y, d), circle(x, y, min(d + AHEAD_SECOND, AHEAD_MAX))
     self.path = PATH_SHARE * min(near, far, key=abs) if near * far > 0. else 0.
@@ -99,7 +124,7 @@ class LateTurn:
     if sure and SPEED[0] < v_ego < SPEED[1] and left > 0.05 and -3. < self.crossing < 22.:
       needed = left / max(self.crossing - MIDDLE_BEFORE, 1.)
       share = min(max((needed - TIGHT) / (FULL - TIGHT), 0.), 1.)
-      share *= min((SPEED[1] - v_ego) / FADES, 1.)
+      share *= min((SPEED[1] - v_ego) / FADES, 1.) * (self.room if side > 0 else 1.)
       want = share * max(min(side * self.path, MOST, side * asked + MORE) - side * asked, 0.)
     self.lift += min(max(want - self.lift, -DOWN * dt), UP * dt)
     # the limits hold at every step, not only for what it aims at. In doubt it is gone at once. At its normal end it lets go within 0.1 s, not in a jerk

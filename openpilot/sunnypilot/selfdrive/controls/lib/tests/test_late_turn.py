@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from openpilot.sunnypilot.selfdrive.controls.lib.late_turn import MORE, MOST, UP, LateTurn, circle
+from openpilot.sunnypilot.selfdrive.controls.lib.late_turn import CURB_LEAST, MORE, MOST, UP, LateTurn, circle, curb_room, right_edge
 
 DT = .01
 
@@ -15,7 +15,7 @@ def arc(k, length=20.):
   return ([math.sin(k * d) / k if k else d for d in s], [(1 - math.cos(k * d)) / k if k else 0. for d in s])
 
 
-def drive(side=1, asks=.03, path=.1, start=20., v=4., seconds=6., torque=0., active=True, road=True, steers=None):
+def drive(side=1, asks=.03, path=.1, start=20., v=4., seconds=6., torque=0., active=True, road=True, steers=None, edge=(6., 7.)):
   """Rolls up to a crossing. Returns [(m to the crossing, asked for on top)]"""
   h, out, t, d = LateTurn(), [], 100., start
   for i in range(int(seconds / DT)):
@@ -23,7 +23,7 @@ def drive(side=1, asks=.03, path=.1, start=20., v=4., seconds=6., torque=0., act
       streets = [d] if d > 1. else []
       h.road_ahead(NS(right=streets if side > 0 else [], left=streets if side < 0 else []), t)
     if i % 5 == 0:
-      h.model(*[[c * (side if n else 1) for c in q] for n, q in enumerate(arc(path))], v)
+      h.model(*[[c * (side if n else 1) for c in q] for n, q in enumerate(arc(path))], v, edge)
     a = asks(d) if callable(asks) else asks
     now = [f(d) if callable(f) else f for f in (a if steers is None else steers, torque)]
     o = h.update(side * a, side * now[0], v, side < 0, side > 0, t, DT, active, now[1])
@@ -81,7 +81,7 @@ def helped(prepare, then):
   h = LateTurn()
   h.update(.01, 0., 4., False, True, 0., DT, True)
   prepare(h)
-  h.model(*arc(.1), 4.)
+  h.model(*arc(.1), 4., (6., 7.))
   return max(h.update(.01, 0., 4., False, True, then + i * DT, DT, True) - .01 for i in range(100)) > 0.
 
 
@@ -114,7 +114,7 @@ def test_gone_in_the_same_step(side):
     step = lambda t, asked=.01, active=True: side * h.update(side * asked, 0., 1.6, side < 0, side > 0, t, DT, active) - asked  # noqa: E731
     step(0.)
     fix(0., 8.)
-    h.model(*[[c * (side if n else 1) for c in q] for n, q in enumerate(arc(.1))], 1.6)
+    h.model(*[[c * (side if n else 1) for c in q] for n, q in enumerate(arc(.1))], 1.6, (6., 7.))
     for i in range(40):
       x = step(i * DT)
     assert x > .03
@@ -138,7 +138,7 @@ def test_an_old_position_stays_old():
   h = LateTurn()
   h.update(.01, 0., 2., False, True, 0., DT, True)
   h.road_ahead(NS(right=[16.], left=[]), 0.)
-  h.model(*arc(.1), 2.)
+  h.model(*arc(.1), 2., (6., 7.))
   assert all(h.update(.01, 0., 2., False, True, i * DT, DT, True) == .01 for i in range(800))
 
 
@@ -152,3 +152,39 @@ def test_ends_in_the_turn_and_with_the_blinker():
 
 def test_short_or_broken_path():
   assert circle([], [], 5.) == 0. and circle([0., 1.], [0., 0.], 5.) == 0. and circle([0., 9.], [0., math.nan], 5.) == 0.
+
+
+def test_a_near_curb_leaves_less_help_to_the_right_only():
+  full = most(drive(asks=.01))
+  for edge in ((3., 3.2), None, (math.nan, 5.), (5., math.nan), (-2., -2.)):
+    assert 0. < most(drive(asks=.01, edge=edge)) <= CURB_LEAST * MORE + 1e-9
+  assert most(drive(asks=.01, edge=(3.85, 6.))) == pytest.approx(full / 2, rel=.1)
+  assert most(drive(-1, asks=.01, edge=(3., 3.2))) == pytest.approx(most(drive(-1, asks=.01)))
+
+
+def test_right_edge():
+  far = NS(x=[0., 10.], y=[3., 5.])
+  assert right_edge([NS(x=[0., 10.], y=[-3., -3.]), far]) == pytest.approx((4., 4.8))
+  assert right_edge([]) is None and right_edge([far]) is None and right_edge([far, NS(x=[], y=[])]) is None
+  # not seen far enough, not seen near enough, out of order, not a number
+  for x in ([0., 6.], [7., 10.], [10., 0.], [0., math.nan]):
+    assert right_edge([far, NS(x=x, y=[6., 6.])]) is None
+
+
+def test_help_goes_fast_when_a_curb_comes_close():
+  h, t, d, v = LateTurn(), 100., 8., 4.
+  lifts = []
+  for i in range(150):
+    if i % 20 == 0:
+      h.road_ahead(NS(right=[d], left=[]), t)
+    if i % 5 == 0:
+      h.model(*arc(.1), v, (6., 7.) if i < 80 else (3., 7.))
+    lifts.append(h.update(.01, .01, v, False, True, t, DT, True) - .01)
+    t, d = t + DT, d - v * DT
+  assert lifts[79] > .03 and max(lifts[95:]) <= CURB_LEAST * MORE + 1e-9
+
+
+def test_curb_room():
+  assert [curb_room(a, b) for a, b in ((1., 1.), (4.5, 4.5), (2.5, 5.), (5., 2.5), (99., 99.))] == [CURB_LEAST, 1., CURB_LEAST, CURB_LEAST, 1.]
+  rooms = [curb_room(d / 10, 9.) for d in range(20, 60)]
+  assert all(b >= a for a, b in pairwise(rooms))
