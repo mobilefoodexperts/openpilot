@@ -1,5 +1,5 @@
 """
-The Tesla view (drive_view.py) for the owner's page on the internet, for the car's own browser: small still pictures, about two a second, with the
+The Tesla view (drive_view.py) for the owner's page on the internet, for the car's own browser: small still pictures, about three a second, with the
 comma's path and readouts to draw on them. Only while that page is open and the car is on. The mailbox keeps one picture, the newest, and it is
 taken off afterwards. It is a second or two old when it is seen: to look at, not to drive by.
 """
@@ -10,14 +10,14 @@ import time
 from urllib.parse import urlsplit
 
 from .car_hub import SLOWEST, CarHub
-from .drive_view import DriveFeed
+from .drive_view import DriveFeed, frame_to_clean_jpeg
 
 logger = logging.getLogger("pitstop")
 
-EVERY = 0.5  # s
+EVERY = 0.33  # s
 SHARE = 0.1  # of one core at most, the rate drops when the comma is busy
-STEP = 4  # every 4th pixel: 672 x 380 on a comma 4
-QUALITY = 45
+STEP = 2  # half the size of the camera's picture: 672 x 380 on a comma 4, about 17 kB
+QUALITY = 50
 WATCHED = 10.  # s after the mailbox last said that the page is open
 IDLE = 0.5
 TIMEOUT = 5.
@@ -68,7 +68,7 @@ class HubView:
   def __init__(self, server, feed=None, line=None, folder: str | None = None):
     self.server = server
     self.hub = CarHub(server) if folder is None else CarHub(server, folder=folder)
-    self.feed = feed or DriveFeed(server.params, STEP, QUALITY)
+    self.feed = feed or DriveFeed(server.params, STEP, QUALITY, frame_to_clean_jpeg)
     self.line = line or Line()
     self.on = False
     self.failures = 0

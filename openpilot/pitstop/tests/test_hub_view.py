@@ -67,3 +67,27 @@ def test_pack():
   head, jpg = unpack(pack(TEXT, b"jpg"))
   assert jpg == b"jpg" and "more" not in head and head["sure"] == .6
   assert head["draw"]["path"][0] == [[.123, .5]] * 3 and [p for p, _ in head["draw"]["lanes"]] == [.9]
+
+
+def test_a_clean_picture_of_a_noisy_night():
+  import io
+
+  import numpy as np
+  from PIL import Image
+
+  from openpilot.pitstop.drive_view import frame_to_clean_jpeg, frame_to_jpeg
+  from openpilot.pitstop.tests.test_cameras import nv12
+  buf = nv12(1344, 760, 1408, 40, 120, 135)
+  data = np.array(buf.data, dtype=np.uint8)
+  noise = np.random.default_rng(0).normal(0, 12, buf.uv_offset)
+  data[:buf.uv_offset] = (data[:buf.uv_offset] + noise).clip(0, 255)
+  noisy = SimpleNamespace(width=buf.width, height=buf.height, stride=buf.stride, uv_offset=buf.uv_offset, data=data)
+
+  def spread(jpg):
+    img = Image.open(io.BytesIO(jpg))
+    assert img.size == (672, 380)
+    y, u, v = (np.asarray(p, dtype=float) for p in img.convert("YCbCr").split())
+    assert abs(y.mean() - 40) < 3 and abs(u.mean() - 120) < 3 and abs(v.mean() - 135) < 3
+    return y.std()
+  clean, skipped = frame_to_clean_jpeg(noisy, 2, 50), frame_to_jpeg(noisy, 2, 50)
+  assert spread(clean) < .7 * spread(skipped) and len(clean) < len(skipped)

@@ -80,6 +80,20 @@ def frame_to_jpeg(buf, step: int = STEP, quality: int = 60) -> bytes:
   return out.getvalue()
 
 
+def frame_to_clean_jpeg(buf, step: int = STEP, quality: int = 50) -> bytes:
+  """Like frame_to_jpeg, but every pixel is the average of the ones it stands for. Skipping them turns night noise and street lights into blocks,
+  and noise is also what a JPEG spends its bytes on."""
+  from PIL import Image
+  w, h, stride = buf.width, buf.height, buf.stride
+  data = np.asarray(buf.data, dtype=np.uint8)
+  y = data[:buf.uv_offset].reshape(-1, stride)[:h, :w]
+  uv = data[buf.uv_offset:buf.uv_offset + stride * (h // 2)].reshape(-1, stride)[:, :w]
+  planes = [Image.fromarray(np.ascontiguousarray(p)) for p in (y, uv[:, 0::2], uv[:, 1::2])]
+  out = io.BytesIO()
+  Image.merge("YCbCr", [planes[0].reduce(step)] + [p.reduce(step // 2) if step > 2 else p for p in planes[1:]]).save(out, "JPEG", quality=quality)
+  return out.getvalue()
+
+
 def rot(rpy) -> np.ndarray:
   (sr, sp, sy), (cr, cp, cy) = np.sin(rpy), np.cos(rpy)
   return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
@@ -194,8 +208,8 @@ def readouts(sm) -> dict[str, Any]:
 class DriveFeed:
   """Everything here runs on one low-priority thread, shared by all open pages."""
 
-  def __init__(self, params, step: int = STEP, quality: int = 60):
-    self.params, self.step, self.quality = params, step, quality
+  def __init__(self, params, step: int = STEP, quality: int = 60, encode=frame_to_jpeg):
+    self.params, self.step, self.encode = params, step, partial(encode, quality=quality)
     self.grabbers: dict[str, CameraGrabber] = {}
     self.sm: Any = None
     self.metric = False
@@ -237,7 +251,7 @@ class DriveFeed:
     cpu = time.thread_time()
     rest, jpg = self.resting(now), b""
     if not rest:
-      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=partial(frame_to_jpeg, quality=self.quality), max_age=0.)).jpeg(self.step) or b""
+      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=self.encode, max_age=0.)).jpeg(self.step) or b""
     self.sm.update(0)  # after the picture, so the overlay belongs to it
 
     data = readouts(self.sm) | {"metric": self.metric, "rest": rest, "cam": name, "more": details(self.sm)}
