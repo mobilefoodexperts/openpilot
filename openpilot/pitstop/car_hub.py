@@ -1,7 +1,10 @@
 """
 Go to from a page on the internet, for the Tesla's own browser: the car opens it over its LTE and joins no Wi-Fi. The page leaves the place in a
 mailbox, the comma fetches it over the phone's hotspot and answers what it does with it. Only this device has the key (car_hub.json, readable by
-its user only, never in Params: backups would hand it out). Without that file nothing runs. The answer has names, never a position.
+its user only, never in Params: backups would hand it out). Without that file nothing runs.
+
+With a route the answer also has the map for that page: the line, where the car is on it and the next turn (hub_map.py). Only while there is a
+route, only the last one, and it is taken off when the route ends.
 """
 import json
 import logging
@@ -11,6 +14,7 @@ import urllib.error
 import urllib.request
 
 from .constants import PITSTOP_DATA_DIR
+from .hub_map import now_on, picture, route_id
 
 logger = logging.getLogger("pitstop")
 
@@ -18,6 +22,7 @@ HUB_FILE = "car_hub.json"  # {"url": "https://...", "key": "..."}
 SEEN_FILE = "car_hub_seen"  # the last order done, so a restart does not do it again
 TIMEOUT = 8.
 EVERY = 3.  # s, driving
+EVERY_ROUTE = 1.5  # with a map to draw
 EVERY_PARKED = 10.
 SLOWEST = 60.  # after failures, like no internet
 TELL_AGAIN = 20.  # s, the page takes a comma it has not heard for 45 s as offline
@@ -39,6 +44,7 @@ class CarHub:
     self.told: dict | None = None
     self.told_at = -TELL_AGAIN
     self.failures = 0
+    self.drawn: str | None = None  # the route the page has, "" none. None: not known, after a start
     self.seen = self._read(SEEN_FILE).strip()
 
   def _read(self, name: str) -> str:
@@ -70,7 +76,8 @@ class CarHub:
   def status(self) -> dict:
     loop, destination = self.server.loop_status(), self.server._nav_current_destination()
     return {"order": self.seen, "going": loop["active"] or (destination or {}).get("name"), "message": self.message, "lap": loop["lap"],
-            "loops": loop["names"], "driving": not self.server.params.get_bool("IsOffroad"), "route": self.server._nav_instruction is not None}
+            "loops": loop["names"], "driving": not self.server.params.get_bool("IsOffroad"), "route": self.server._nav_instruction is not None,
+            "map": now_on(self.server._nav_route, self.server._nav_position, self.server._nav_instruction)}
 
   def step(self, now: float) -> float:
     """One look. Returns how long to wait for the next."""
@@ -94,6 +101,12 @@ class CarHub:
             logger.exception("[HUB] could not use an order")
             self.message = "The comma could not use that place"
       status = self.status()
+      drawn = status["map"]["id"] if status["map"] else ""
+      if drawn != self.drawn:
+        line = self.server._nav_route
+        if not drawn or route_id(line) == drawn:  # it can change in between, then the next look has it
+          self.ask(url + "/route", key, picture(line, getattr(self.server, "_tiles", None)) if drawn else {})
+          self.drawn = drawn
       if status != self.told or now - self.told_at >= TELL_AGAIN:
         self.ask(url + "/status", key, status)
         self.told, self.told_at = status, now
@@ -103,7 +116,7 @@ class CarHub:
       if self.failures == 1:
         logger.warning(f"[HUB] no answer: {type(e).__name__}")
       return min(EVERY * 2 ** self.failures, SLOWEST)
-    return EVERY if status["driving"] else EVERY_PARKED
+    return (EVERY_ROUTE if status["map"] else EVERY) if status["driving"] else EVERY_PARKED
 
   def run(self) -> None:
     while self.server._running:

@@ -1,4 +1,6 @@
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +14,7 @@ PLACE = {"id": "1", "at": 1000, "name": "Work", "address": "Main Street", "latit
 
 class Box:
   def __init__(self):
-    self.order, self.now, self.status, self.calls, self.broken = None, 2000, None, [], False
+    self.order, self.now, self.status, self.calls, self.broken, self.routes = None, 2000, None, [], False, []
 
   def __call__(self, url, key, body=None):
     self.calls.append((url, key))
@@ -20,6 +22,9 @@ class Box:
       raise OSError("no internet")
     if url.endswith("/order"):
       return {"order": self.order, "now": self.now}
+    if url.endswith("/route"):
+      self.routes.append(body)
+      return {"ok": True}
     self.status = body
     return {"ok": True}
 
@@ -46,7 +51,7 @@ def test_a_place_once(hub, tmp_path):
   params = hub.server.params
   assert params.values["NavDestination"] == {"latitude": 45., "longitude": -100.}
   assert hub.ask.status["order"] == "1" and hub.ask.status["going"] == "Work" and hub.ask.status["driving"]
-  assert "45" not in json.dumps(hub.ask.status) and "100" not in json.dumps(hub.ask.status)  # no position
+  assert hub.ask.status["map"] is None and hub.ask.routes == [{}]  # no position without a route
   params.remove("NavDestination")  # stopped on the comma
   hub.step(3.)
   CarHub(hub.server, hub.ask, str(tmp_path)).step(6.)  # and after a restart
@@ -83,9 +88,9 @@ def test_a_bad_place_is_tried_once(hub):
 def test_tells_only_what_is_new(hub):
   hub.step(0.)
   hub.step(3.)
-  assert len(hub.ask.calls) == 3
+  assert len(hub.ask.calls) == 4  # and once that there is no route
   hub.step(21.)
-  assert len(hub.ask.calls) == 5
+  assert len(hub.ask.calls) == 6
 
 
 def test_no_internet_waits_longer_and_comes_back(hub):
@@ -93,3 +98,44 @@ def test_no_internet_waits_longer_and_comes_back(hub):
   assert [hub.step(0.) for _ in range(6)] == [6., 12., 24., 48., 60., 60.]
   hub.ask.broken = False
   assert hub.step(0.) == 3.
+
+
+def drive(hub, line, lat, distance):
+  hub.server._nav_route = line
+  hub.server._nav_position = {"latitude": lat, "longitude": -100., "bearing": 1.2}
+  hub.server._nav_instruction = {"maneuverModifier": "left", "maneuverType": "turn", "maneuverPrimaryText": "Main Street", "maneuverDistance": distance,
+                                 "distanceRemaining": 900., "timeRemaining": 60.}
+
+
+def test_the_map_of_a_route(hub):
+  line = [[45., -100.], [45.005, -100.], [45.005, -100.01]]
+  roads = [SimpleNamespace(points=p, cls=5, label=n) for p, n in (([[45.005, -100.02], [45.005, -99.98]], "Main Street"), ([[45.1, -100.], [45.1, -100.1]], "Far"),
+                                                                  ([[45.005, -100.02], [45.005, -99.98]], "Main Street"), ([[45.0025, -99.999], [45.0025, -99.99]], ""))]
+  hub.server._tiles = SimpleNamespace(roads_near=lambda points: roads)
+  drive(hub, line, 45.001, 440.)
+  assert hub.step(0.) == 1.5
+  sent, m = hub.ask.routes[-1], hub.ask.status["map"]
+  assert sent["id"] == m["id"] and sent["line"] == line and [x[1] for x in sent["streets"]] == ["Main Street", ""]
+  assert (m["at"], m["distance"], m["side"], m["street"], m["left"]) == ([45.001, -100.], 440, "left", "Main Street", 900)
+  drive(hub, line, 45.002, 330.)
+  hub.step(1.5)
+  assert len(hub.ask.routes) == 1 and hub.ask.status["map"]["distance"] == 330  # the streets only once
+  hub.server._nav_instruction, hub.server._nav_route = None, []
+  hub.step(3.)
+  assert hub.ask.routes[-1] == {} and hub.ask.status["map"] is None  # and gone with the route
+
+
+def test_a_big_route_stays_small(hub):
+  line = [[45. + i * .002, -100.] for i in range(400)]
+  roads = [SimpleNamespace(points=[[45. + i * .0005, -100.001 + j * .0001 * (j % 2)] for j in range(30)], cls=5, label="Street") for i in range(1600)]
+  hub.server._tiles = SimpleNamespace(roads_near=lambda points: roads)
+  drive(hub, line, 45.001, 440.)
+  t = time.monotonic()
+  hub.step(0.)
+  assert time.monotonic() - t < 4. and len(json.dumps(hub.ask.routes[-1])) < 290000 and hub.ask.routes[-1]["streets"]
+
+
+def test_without_maps_the_line_is_enough(hub):
+  drive(hub, [[45., -100.], [45.005, -100.]], 45.001, 440.)
+  hub.step(0.)
+  assert hub.ask.routes[-1]["streets"] == [] and len(hub.ask.routes[-1]["line"]) == 2
