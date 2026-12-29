@@ -284,7 +284,8 @@ class TestMap(AnySpeed):
 class TestWhichLane(AnySpeed):
   def test_camera(self):
     def model(edge, line, outer):
-      return SimpleNamespace(roadEdges=[SimpleNamespace(y=[-7.]), SimpleNamespace(y=[edge])], laneLineProbs=[.2, .8, line, outer])
+      lines = [SimpleNamespace(y=[y]) for y in (-5.4, -1.8, 1.8, 5.4)]
+      return SimpleNamespace(roadEdges=[SimpleNamespace(y=[-7.]), SimpleNamespace(y=[edge])], laneLines=lines, laneLineProbs=[.2, .8, line, outer])
     for values, right, left in ((RIGHT_LANE, True, False), (LEFT_LANE, False, True), ((4.4, .1, 0.), False, False)):
       sides = RoadSides()
       for _ in range(3):
@@ -555,13 +556,15 @@ class TestDrive(AnySpeed):
 
 
 class TestTopSpeed(OpenpilotTestCase):
-  """Nothing at all from 20 mph on, whatever the map, the route and the camera say."""
+  """Nothing at all from 20 mph on, whatever the map, the route and the camera say. Up to 35 mph there is one exception, see TestOnlyATurn."""
   def test_nothing_over_20_mph(self):
     for v in (20 * MPH, 25 * MPH, 45 * MPH, 55 * MPH, 70 * MPH, 80 * MPH):
       for lanes in (0, 1, 2):
         for route in (None, (120., "turn", "left"), (120., "turn", "right"), (90., "turn", "uturn")):
           for side in ("left", "right"):
             for see in (LEFT_LANE, RIGHT_LANE):
+              if v < 35 * MPH and (lanes == 1 or (lanes == 2 and (see is LEFT_LANE) == (side == "left")) or (see is RIGHT_LANE and side == "right")):
+                continue
               car = Car(lanes, left=[100., 160.], right=[100., 160.], v=v, route=route, see=see)
               for _ in range(40):
                 turn = car.run(.1, **{side: True})
@@ -569,30 +572,110 @@ class TestTopSpeed(OpenpilotTestCase):
                 assert turn.speed(v) == math.inf, (v, lanes, route, side)
 
   def test_ends_when_the_car_gets_faster(self):
-    car = Car(1, left=[100.], v=8.)
+    car = Car(1, left=[100.], v=8., see=LEFT_LANE)
     assert car.run(.5, left=True).active and car.turn.hold
     turn = car.run(.1, left=True, v=9.5)
     assert not turn.active and not turn.hold and turn.speed(9.5) == math.inf
 
   def test_the_blinker_counts_as_new_below_it(self):
-    car = Car(1, left=[100.], v=12.)
-    assert not car.run(1., left=True).active
-    turn = car.run(.5, left=True, v=8.)
-    assert turn.active and turn.hold
+    car = Car(2, left=[100.], v=12., see=RIGHT_LANE, route=(100., "turn", "left"))
+    assert not car.run(1., left=True).hold
+    assert car.run(.5, left=True, v=8.).hold
 
   def test_does_not_come_and_go_around_20_mph(self):
-    car, seen = Car(1, left=[150.], v=8.5), []
+    car, seen = Car(2, left=[150.], v=8.5, see=RIGHT_LANE), []
     for i in range(60):
       turn = car.run(.1, left=True, v=(19.8 if i % 2 else 20.2) * MPH)
       seen.append((turn.hold, turn.active, turn.too_early, turn.speed(9.) < math.inf))
     assert set(seen) == {(False, False, False, False)}
-    car = Car(1, left=[100.], v=9.5)
+    car = Car(2, left=[100.], v=9.5, see=RIGHT_LANE, route=(100., "turn", "left"))
     assert not car.run(.2, left=True, v=19.5 * MPH).hold
     assert car.run(.2, left=True, v=18.5 * MPH).hold
 
   def test_lane_change_as_in_the_original(self):
     drive = TestDrive.drive
-    for mph in (22, 29, 45, 65):
-      for lanes in (1, 2):
-        with_it, without = (drive(self, mph, 200., lanes=lanes, route=on)[0] for on in (True, False))
-        assert log.Desire.laneChangeLeft in with_it and with_it == without, (mph, lanes)
+    for mph, lanes in ((22, 0), (29, 0), (45, 1), (45, 2), (65, 1), (65, 2)):
+      with_it, without = (drive(self, mph, 200., lanes=lanes, route=on)[0] for on in (True, False))
+      assert log.Desire.laneChangeLeft in with_it and with_it == without, (mph, lanes)
+
+
+class TestOnlyATurn(OpenpilotTestCase):
+  """From 20 to 35 mph: a blinker with no lane on that side to change into is for the street there. Everything else is a lane change."""
+  def sure(self, side, mph=28., street=120., lanes=2, see=RIGHT_LANE, **kwargs):
+    turn = Car(lanes, v=mph * MPH, see=see, **{side: [street]}).run(.1, **{side: True}, **kwargs)
+    assert turn.sure == turn.hold == turn.active
+    return turn.sure
+
+  def test_no_lane_there(self):
+    for mph in (21., 28., 34.):
+      assert self.sure("right", mph) and self.sure("left", mph, see=LEFT_LANE)
+      assert self.sure("left", mph, lanes=1) and self.sure("right", mph, lanes=1)
+
+  def test_a_lane_there_in_traffic(self):
+    for mph in (21., 28., 34.):
+      assert not self.sure("right", mph, see=LEFT_LANE) and not self.sure("left", mph, see=RIGHT_LANE)
+      assert not self.sure("right", mph, see=(6.8, .5, .1), lanes=1)  # the map says no, the camera maybe: Dec 2026, a real lane change
+      assert not self.sure("left", mph, lanes=3, see=LEFT_LANE)
+
+  def test_no_street_or_too_close_or_far(self):
+    assert not self.sure("right", street=400.) and not self.sure("right", street=30.) and not self.sure("right", street=139., mph=36.)
+
+  def test_no_camera(self):
+    for lanes in (1, 2):
+      for side in ("left", "right"):
+        assert not self.sure(side, lanes=lanes, see=(None, 0., 0.))
+
+  def test_a_shoulder_or_bike_lane_is_no_lane(self):
+    car = Car(2, left=[120.], v=12.5, see=(5.4, 1., 0.))
+    car.turn.sides.line_at = 3.2  # 2.2 m from the line to the edge
+    assert not car.run(.1, left=True).sure
+
+  def test_a_narrow_lane_the_camera_sees(self):
+    assert not self.sure("right", lanes=1, see=(5., .9, .9)) and self.sure("right", lanes=1, see=(3.5, .2, 0.))
+
+  def test_old_picture(self):
+    car = Car(2, right=[120.], v=12.5, see=RIGHT_LANE)
+    for _ in range(11):
+      car.turn.sides.update(SimpleNamespace(roadEdges=[], laneLines=[], laneLineProbs=[]))
+    assert not car.run(.1, right=True).sure
+
+  def test_slower_blinker_is_as_before(self):
+    car = Car(1, left=[150.], v=7., see=LEFT_LANE)
+    assert not car.run(.1, left=True).sure
+    turn = car.run(1., left=True, v=12.)
+    assert not turn.active and not turn.hold
+
+  def test_route_turn_out_of_reach(self):
+    car = Car(1, left=[130.], v=13., see=LEFT_LANE, route=(50., "turn", "left"))
+    turn = car.run(.1, left=True)
+    assert turn.sure and turn.distance > 90.
+
+  def test_a_lane_change_that_moves_ends_it(self):
+    car = Car(1, left=[120.], v=12.5, see=LEFT_LANE)
+    assert car.run(.1, left=True).active
+    car.turn.lane_change_moves()
+    turn = car.run(2., left=True)
+    assert not turn.sure and not turn.active and turn.speed(12.5) == math.inf
+
+  def test_no_map_no_camera_gas(self):
+    car = Car(2, right=[100.], v=12., see=RIGHT_LANE)
+    car.map_on = False
+    car.run(3.)
+    assert not car.run(.1, right=True).sure
+    assert not self.sure("right", see=(None, 0., 0.)) and not self.sure("right", gas=True)
+
+  def test_decided_as_the_blinker_comes_on(self):
+    car = Car(2, right=[100.], v=12., see=LEFT_LANE)
+    car.run(1., right=True)
+    car.see(*RIGHT_LANE)  # changed lanes
+    assert not car.run(1., right=True).sure and not car.turn.hold
+
+  def test_a_drive(self):
+    for mph in (24, 29, 33):
+      for blinker_at in (60., 80., 120.):
+        desires, at_turn, slowest = TestDrive.drive(self, mph, blinker_at, lanes=1)
+        if (mph, blinker_at) == (33, 60.):  # too late to slow down gently: as before
+          assert log.Desire.laneChangeLeft in desires
+          continue
+        assert log.Desire.laneChangeLeft not in desires and log.Desire.turnLeft in desires, (mph, blinker_at)
+        assert at_turn < 19.5 and slowest > -1.6, (mph, blinker_at, at_turn, slowest)

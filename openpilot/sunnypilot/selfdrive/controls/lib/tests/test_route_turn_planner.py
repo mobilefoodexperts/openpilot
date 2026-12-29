@@ -19,7 +19,7 @@ class TestRouteTurnPlanner(OpenpilotTestCase):
       resolver=SimpleNamespace(update=lambda *a: None, speed_limit_valid=False, speed_limit_last_valid=False, speed_limit=0.,
                                speed_limit_final_last=0., distance=0.),
       turn_ahead=SimpleNamespace(saying=saying),
-      route_turn=SimpleNamespace(speed=lambda v: speed, decel_max=lambda: 2., active=active, hold=hold, turn_speed=6.7,
+      route_turn=SimpleNamespace(speed=lambda v: speed, lane_change_moves=lambda: None, decel_max=lambda: 2., active=active, hold=hold, turn_speed=6.7,
                                  direction=TurnDirection.turnLeft))
     planner.events_sp.add = planner.events_sp.names.append
     sm = {"carState": SimpleNamespace(vCruiseCluster=50.),

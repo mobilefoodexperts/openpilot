@@ -102,6 +102,8 @@ class LongitudinalPlannerSP:
     # slow down for the turn on the route that the blinker is on for
     # modeld decides on lane changes by itself: never brake for a turn while the car changes lanes
     changing = sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
+    if changing:
+      self.route_turn.lane_change_moves()
     turn_speed = self.route_turn.speed(v_ego) if long_enabled and self.openpilot_longitudinal and not changing else math.inf
     self.turn_a_min = 0.
     if turn_speed < self.output_v_target:

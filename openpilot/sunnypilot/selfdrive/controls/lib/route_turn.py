@@ -34,8 +34,12 @@ TURN_TYPES = ("turn", "end of road", "continue", "new name")
 TURN_MODIFIERS = {"left": LEFT, "sharp left": LEFT, "right": RIGHT, "sharp right": RIGHT}
 
 # Boki, Dec 28, 2026: nothing may change over 20 mph, on the highway or in a lane change. From here on this does nothing at all: no slowing, no
-# held lane change, no message. A blinker that is still on when the car gets slower counts as new
+# held lane change, no message. A blinker that is still on when the car gets slower counts as new. One exception, Boki, Dec 29, 2026: a blinker
+# that can only be for a turn, because there is no lane on that side to change into (`only_a_turn`). When in doubt it is a lane change
 TOP_SPEED = 20 * CV.MPH_TO_MS
+SURE_SPEED = 35 * CV.MPH_TO_MS  # up to here for that one
+SURE_DECEL = 1.5  # m/s^2, never more. A street that can't be reached with it at 20 mph is let go: the driver brakes for it
+SURE_BEFORE = 15.  # m, the wheel turns in 10 to 18 m before the middle of the crossing
 TOP_SPEED_BACK = 1 * CV.MPH_TO_MS  # this much slower before it does something again, so it does not come and go around the limit
 
 WINDOW = 140.  # m to the crossing: a blinker this close is for the turn, a sooner one for the turn lane
@@ -47,6 +51,7 @@ LANE_CHANGE_ROOM = 60.  # m, enough to change lanes before the turn. Closer, the
 SIDES_SPEED_MAX = 45 * CV.MPH_TO_MS  # faster, a shoulder looks like a lane
 EDGE_NO_LANE = 4.3  # m from the middle of the car to the road edge, closer there is no lane between
 LANE_WIDTH = 3.6
+FULL_LANE = 2.8  # m from the line on our right to the road edge. Less is a shoulder or a bike lane
 MAP_DECEL = 2.5  # m/s^2, a street that needs more is not slowed down for
 
 # Not slower. The model judges from the video when to turn in: driven at 13 to 16 mph it starts 42 to 70 ft before the middle of the corner,
@@ -82,19 +87,38 @@ class RoadSides:
     self.edge = None  # m from the middle of the car to the right road edge
     self.line = 0.  # how sure the model is of the line to our right
     self.outer = 0.  # and of the one after it
+    self.line_at = LANE_WIDTH / 2  # m to that line
+    self.missed = 0  # frames without a picture of the road
 
   def update(self, model) -> None:
     if len(model.roadEdges) != 2 or not len(model.roadEdges[1].y) or len(model.laneLineProbs) != 4:
+      self.missed += 1
+      if self.missed > 10:  # half a second: not known any more
+        self.edge = None
       return
+    self.missed = 0
     edge = float(model.roadEdges[1].y[0])
     k = 1. if self.edge is None else 0.1
     self.edge = edge if self.edge is None else self.edge + k * (edge - self.edge)
+    if len(model.laneLines) == 4 and len(model.laneLines[2].y):
+      self.line_at += k * (float(model.laneLines[2].y[0]) - self.line_at)
     self.line += k * (float(model.laneLineProbs[2]) - self.line)
     self.outer += k * (float(model.laneLineProbs[3]) - self.outer)
 
   @property
   def nothing_right(self) -> bool:
     return self.edge is not None and self.edge < EDGE_NO_LANE and self.outer < 0.25
+
+  @property
+  def lane_right(self) -> bool:
+    """Maybe one more lane there: a doubt is enough."""
+    if self.edge is None or self.line <= 0.3:
+      return False
+    return self.edge > EDGE_NO_LANE + LANE_WIDTH / 4 or self.edge - self.line_at > FULL_LANE * .75
+
+  def surely_left_lane(self, lanes: int) -> bool:
+    """With all the other lanes, whole ones, between us and the edge: a shoulder does not count for one."""
+    return self.in_left_lane(lanes) and self.edge - self.line_at > FULL_LANE + LANE_WIDTH * (lanes - 2)
 
   def in_left_lane(self, lanes: int) -> bool:
     """Of a road with this many lanes our way."""
@@ -115,6 +139,8 @@ class RouteTurn:
     self.enabled = False
     self.last_t: float | None = None
     self.fast = False
+    self.signal = NONE  # the blinker, at any speed
+    self.sure = False  # and it can only be for a turn
     # the route
     self.nav_t = -math.inf
     self.nav_direction = NONE
@@ -203,7 +229,13 @@ class RouteTurn:
     if not on_route:
       self.nav_direction, self.nav_uturn = NONE, False
 
-    self.fast = v_ego >= TOP_SPEED - (TOP_SPEED_BACK if self.fast else 0.)
+    signal = NONE if left_blinker == right_blinker else LEFT if left_blinker else RIGHT
+    if signal != self.signal:  # decided once: after that a lane change may have begun
+      self.signal = signal
+      self.sure = not gas and v_ego >= TOP_SPEED and self.only_a_turn(signal, v_ego, t)
+    if v_ego > SURE_SPEED + 1.:
+      self.sure = False
+    self.fast = not self.sure and v_ego >= TOP_SPEED - (TOP_SPEED_BACK if self.fast else 0.)
     blinker = NONE
     if left_blinker != right_blinker and not self.fast:
       blinker = LEFT if left_blinker else RIGHT
@@ -255,11 +287,14 @@ class RouteTurn:
       self.turn_speed = min(TURN_SPEED, self.turn_speed_max)
     self._update_slowing(blinker, v_ego, t, road_ok, on_route)
     if self.direction == NONE and self.may_slow and self.lane_ok and blinker != NONE:
-      if nav_turn and not (self.for_next and self.nav_distance < IN_CROSSING):  # navd can still be at the turn before
+      reach = not (self.sure and v_ego > TOP_SPEED) or self.nav_distance > self.sure_room(v_ego)
+      if nav_turn and reach and not (self.for_next and self.nav_distance < IN_CROSSING):  # navd can still be at the turn before
         self.direction, self.distance, self.from_map, self.for_next = blinker, self.nav_distance, False, False
       elif self.map_turn and road_ok and v_ego < (SINGLE_SPEED_MAX if no_lane else MULTI_SPEED_MAX):
         # a late blinker still slows down as far as it gets, so only what makes it a turn at all has to be in reach
         needed = max(v_ego ** 2 - max(self.turn_speed, TURN_SPEED) ** 2, 0.) / (2 * MAP_DECEL)
+        if self.sure and v_ego > TOP_SPEED:
+          needed = self.sure_room(v_ego)
         street = next((d for d in self.streets[blinker] if d > needed), math.inf)
         if street < (WINDOW if no_lane else MULTI_WINDOW):
           self.direction, self.distance, self.from_map, self.street_t, self.for_next = blinker, street, True, t, False
@@ -272,6 +307,23 @@ class RouteTurn:
     # through the crossing without a blinker, or with the route already at the next maneuver
     if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed:
       self.passing, self.passed = self.nav_distance, True
+
+  def only_a_turn(self, side, v_ego: float, t: float) -> bool:
+    """No lane on that side to change into, and a street there that the car can slow down for gently. When in doubt, no."""
+    if side == NONE or v_ego >= SURE_SPEED or self.road is None or self.sides.edge is None:
+      return False
+    if t - self.road_t > MAP_TIMEOUT or t - self.road_since < MAP_STEADY or self.road_fixes < MAP_STEADY_FIXES:
+      return False
+    no_left, no_right, one_way = self.road
+    if side == LEFT:
+      no_lane = (no_left and self.lanes == 1) or (not one_way and self.sides.surely_left_lane(self.lanes))
+    else:
+      no_lane = (no_right or self.sides.nothing_right) and not self.sides.lane_right
+    return no_lane and any(self.sure_room(v_ego) < d < WINDOW for d in self.streets[side])
+
+  @staticmethod
+  def sure_room(v_ego: float) -> float:
+    return SURE_BEFORE + v_ego / 2 + max(v_ego ** 2 - TOP_SPEED ** 2, 0.) / (2 * SURE_DECEL)
 
   def _update_slowing(self, blinker, v_ego: float, t: float, road_ok: bool, on_route: bool) -> None:
     if self.direction == NONE:
@@ -297,6 +349,12 @@ class RouteTurn:
     if self.distance > IN_CROSSING and (blinker != self.direction or gone):
       if gone:
         self.turn_at, self.told = math.inf, False  # a wrong match: as without a map, and the next one counts anew
+      self._stop_slowing()
+
+  def lane_change_moves(self) -> None:
+    """The model process saw it differently: then this blinker is not for a turn."""
+    if self.sure:
+      self.sure = self.may_slow = self.hold = self.map_turn = False
       self._stop_slowing()
 
   def _stop_slowing(self) -> None:
@@ -327,7 +385,7 @@ class RouteTurn:
     return math.sqrt(APPROACH_SPEED ** 2 + 2 * APPROACH_DECEL * max(self.nav_distance - BEFORE_TURN, 0.))
 
   def decel_max(self) -> float:
-    return DECEL_MAX if self.active else APPROACH_DECEL_MAX
+    return SURE_DECEL if self.active and self.sure else DECEL_MAX if self.active else APPROACH_DECEL_MAX
 
   def speed(self, v_ego: float) -> float:
     """The speed to drive now to be slow enough at the turn, inf when there is none."""
