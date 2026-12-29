@@ -46,7 +46,7 @@ On the comma: **Settings → Software → Uninstall**, then on the setup screen 
 mobilefoodexperts/tesla
 ```
 
-That gives you **0.1.81**, with everything above. `mobilefoodexperts/tesla-test` and the older name `mobilefoodexperts/sunnypilot-dec-2026` give you the same version. **Already on one of these names?** Your comma gets 0.1.81 by itself.
+That gives you **0.1.81**, with everything above. `mobilefoodexperts/tesla-test` and the older name `mobilefoodexperts/sunnypilot-dec-2026` give you the same version. **Already on one of these names?** Your comma gets 0.1.81 by itself. **One thing is different when you drive:** one pull of the stalk now starts cruise *and* steering. In 0.1.3 the first pull was cruise only. To go back to two pulls, open PitStop, then Features.
 
 **Want to go back?** The version before, 0.1.3 (Dec 27, 2026), stays at `mobilefoodexperts/tesla-old`, without the new features.
 
