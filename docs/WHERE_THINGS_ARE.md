@@ -13,6 +13,7 @@ search for the name if a line does not fit. Speeds in the code are in meters per
 | How long before the corner the model is told | 2.4 s, 19 m | [route_turn.py:68](../openpilot/sunnypilot/selfdrive/controls/lib/route_turn.py#L68) |
 | Stronger turns: how much more it may steer | at most 30% | [lane_turn_gain.py](../openpilot/sunnypilot/selfdrive/controls/lib/lane_turn_gain.py) |
 | After a corner: no second turn where the map has none | on | [corner_guard.py](../openpilot/sunnypilot/selfdrive/controls/lib/corner_guard.py) |
+| In a corner: no braking for what stands beside the way | on | `BESIDE_THE_WAY`, `ALWAYS_NEAR` in [radard.py](../openpilot/selfdrive/controls/radard.py) |
 | When a blinker means a turn and when a lane change | 20 mph | [lane_turn_desire.py](../openpilot/sunnypilot/selfdrive/controls/lib/lane_turn_desire.py), setting `LaneTurnValue` |
 | "Left Turn Ahead": how long before | 9 s, between 100 and 350 m | [turn_ahead.py:10](../openpilot/sunnypilot/selfdrive/controls/lib/turn_ahead.py#L10) |
 | Wider turns, lane guard | off | [wide_turns.py](../openpilot/selfdrive/controls/lib/wide_turns.py), [lane_guard.py](../openpilot/selfdrive/controls/lib/lane_guard.py) |
