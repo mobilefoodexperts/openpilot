@@ -38,7 +38,7 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
 - **Go to:** pick a destination there. The comma says "Left Turn Ahead" before each corner, and uses offline maps when there is no internet.
 - **One pull of the stalk** starts cruise and steering together.
 - **Stops:** below 15 mph, the extra gas of the "aggressive" and "standard" personalities no longer works against the model's last bit of braking (0.1.71).
-- **Finish the stop** (off by default): when the car brakes from speed as for a stop and lets go too early, it brakes on until it stands. It does not look for stop signs. Tried on recordings of 177 drives, not on the road (0.1.74).
+- **Finish the stop** (off by default): **do not turn it on.** It can not tell a stop sign from a red light that turns green. From 0.1.77 on it is locked.
 - **Pause when parked:** after 3 minutes in Park the comma stops recording, also with the car on. The brake starts it again (0.1.73).
 - **Turns:** after a corner, the driving model is not told to turn a second time. On the original version that once steered our car toward a curb.
 - **Smarter turns** (below 20 mph only) and **Stronger turns** (off by default) are still being worked on.
@@ -59,7 +59,7 @@ These are few corners and not all the same ones, so this does not prove one vers
 **Known problems, not fixed yet**
 - After some right turns it keeps steering right, and the driver has to pull left.
 - It sometimes brakes in a turn for something the radar reports and the camera does not see.
-- It does not stop at every stop sign. On the first drive with 0.1.71 it stopped fully once and once slowed to 3 mph and drove on. **Always be ready to brake.**
+- It does not stop at every stop sign. On 0.1.59 it rolled through one at 3 mph. **Always be ready to brake.** (We first also listed a missed stop on 0.1.71. On the video that was a red light that turned green, and the car was right.)
 
 **All builds:** [what changed in each and how it drove](../docs/TESLA_VERSIONS.md), and [the code of each one](https://github.com/mobilefoodexperts/openpilot/tags) (tags `tesla-v0.1.4` and up).
 
