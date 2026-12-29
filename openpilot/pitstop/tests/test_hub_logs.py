@@ -1,6 +1,7 @@
 import json
 import os
 import urllib.error
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,8 +19,12 @@ def logs(tmp_path):
   for name in (f"{OLD}--0", f"{NEW}--10", f"{NEW}--2", f"{NEW}--0"):
     add(tmp_path, name)
   out = []
-  h = HubLogs(Server(FakeParams({"IsOffroad": True})), lambda *a: out.append(a), str(tmp_path), str(tmp_path / "logs"))
-  h.out = out
+  server = Server(FakeParams({"IsOffroad": True}))
+  server._drive_report = SimpleNamespace(load=lambda n: reports)
+  reports, told = [], []
+  h = HubLogs(server, lambda *a: out.append(a), str(tmp_path), str(tmp_path / "logs"),
+              lambda url, key, body: told.append((url, body)))
+  h.out, h.reports, h.told = out, reports, told
   return h
 
 
@@ -37,6 +42,16 @@ def test_the_last_drive_first_and_each_once(logs, tmp_path):
   assert logs.out[0][:2] == ("https://hub.dev", KEY)
   again = HubLogs(logs.server, logs.send, str(tmp_path), logs.logs)
   assert again.step(NOW) == EVERY and len(logs.out) == 4
+
+
+def test_reports_go_first_and_again_when_they_grew(logs):
+  logs.reports += [{"name": "b", "minutes": 3.}, {"name": "a", "minutes": 9.}]
+  for _ in range(3):
+    logs.step(NOW)
+  assert [b["name"] for _, b in logs.told] == ["a", "b"] and logs.told[0][0] == "https://hub.dev/report" and len(logs.out) == 1
+  logs.reports[0] = {"name": "b", "minutes": 4.}
+  logs.step(NOW)
+  assert len(logs.told) == 3
 
 
 def test_never_while_the_car_is_on_or_without_a_link(logs, tmp_path):

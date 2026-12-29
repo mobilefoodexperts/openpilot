@@ -162,6 +162,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PitStopLock", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"TeslaWifi", {PERSISTENT, BOOL, "0"}},
+    {"PauseWhenParked", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},
 
     // --- sunnypilot params --- //

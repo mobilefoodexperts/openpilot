@@ -17,6 +17,9 @@ from openpilot.selfdrive.navigation.route import along_path, cumulative_distance
 REROUTE_DISTANCE = 25
 MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
+# already on another road: this far off and pointing elsewhere counts double, so the next turn is known in time
+TURNED_OFF_DISTANCE = 12.  # m
+TURNED_OFF_ANGLE = 50.  # degrees
 TURN_ANGLE = 45.  # degrees, less is a ramp, a fork or a bend: there the roads run side by side at first
 NEXT_ROAD_NEAR = 60.  # m from the maneuver
 NEXT_ROAD_LATERAL = 10.  # m from the next road
@@ -370,7 +373,12 @@ class RouteEngine:
       return False
 
     # TODO: Check for going wrong way in segment
-    if along_path(self.route_geometry[self.step_idx], self.last_position)[1] > REROUTE_DISTANCE:
+    path = self.route_geometry[self.step_idx]
+    along, off = along_path(path, self.last_position)
+    if off > TURNED_OFF_DISTANCE and self.last_bearing is not None and self.last_speed is not None and self.last_speed > NEXT_ROAD_SPEED and \
+       abs(angle_between(heading_along(path, max(along - 10., 0.), along + 10.), self.last_bearing)) > TURNED_OFF_ANGLE:
+      self.reroute_counter += 2
+    elif off > REROUTE_DISTANCE:
       self.reroute_counter += 1
     else:
       self.reroute_counter = 0

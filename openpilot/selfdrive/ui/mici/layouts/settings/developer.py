@@ -90,6 +90,9 @@ class DeveloperLayoutMici(NavScroller):
                                                                     "every browser then has to sign in again.")
     self._pitstop_code_btn.set_visible(lambda: ui_state.params.get_bool("PitStopLock"))
     self._pitstop_code_btn.set_click_callback(self._on_new_pitstop_code)
+    self._parked_toggle = BigParamControl("pause when parked", "PauseWhenParked",
+                                          description="After 3 minutes in Park the comma stops recording, also with the car on. " +
+                                                      "It starts again when you press the brake.")
     self._riview_toggle = BigParamControl("phone app\n(riview)", "OpviewEnabled",
                                           description="Only for the RiView app. The Tesla view works without it. " +
                                                       "Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
@@ -123,6 +126,7 @@ class DeveloperLayoutMici(NavScroller):
       self._drive_view_btn,
       self._pitstop_lock_toggle,
       self._pitstop_code_btn,
+      self._parked_toggle,
       self._riview_toggle,
       self._riview_btn,
       self._joystick_toggle,
@@ -140,6 +144,7 @@ class DeveloperLayoutMici(NavScroller):
       ("BridgeEnabled", self._bridge_toggle),
       ("PitStopEnabled", self._pitstop_toggle),
       ("PitStopLock", self._pitstop_lock_toggle),
+      ("PauseWhenParked", self._parked_toggle),
       ("OpviewEnabled", self._riview_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),

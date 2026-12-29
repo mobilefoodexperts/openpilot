@@ -4,6 +4,7 @@ Fed by the diagnostics loop (5 Hz) from messages that are already there. One sma
 MAX_FILES are kept. Written once a minute and when the car turns off, so a power cut loses a minute at most.
 """
 import json
+import math
 import os
 import re
 import time
@@ -11,6 +12,8 @@ from contextlib import suppress
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.utils import atomic_write
+
+from .drive_moments import DriveMoments
 
 MAX_FILES = 300       # a few KB each
 MAX_EVENTS = 100      # per drive
@@ -58,11 +61,13 @@ class DriveReport:
     self._reset()
     self.first_t = self.last_t = self.saved_t = t
     self.data = {"name": None, "version": self.version, "started": None, "minutes": 0., "meters": 0.,
-                 "moving": 0., "both": 0., "cruise": 0., "steering": 0., "top_speed": 0., "ended": [], "refused": [], "takeovers": []}
+                 "moving": 0., "both": 0., "cruise": 0., "steering": 0., "top_speed": 0., "ended": [], "refused": [], "takeovers": [],
+                 "turns": [], "stops": [], "braking": [], "marks": []}
+    self.moments = DriveMoments(self._event)
 
   def add(self, t: float, v: float, cruise: bool, steering: bool, gear: str | None = None, pressed: tuple[str, ...] = (),
-          alert: tuple[str, str, str] = ("", "", "")) -> None:
-    """pressed: any of brake, wheel, door, belt. alert: (type like 'doorOpen/noEntry', text, status)."""
+          alert: tuple[str, str, str] = ("", "", ""), yaw: float = 0., accel: float = 0.) -> None:
+    """pressed: any of brake, gas, wheel, door, belt. alert: (type like 'doorOpen/noEntry', text, status)."""
     d = self.data
     if d is None:
       return
@@ -77,6 +82,7 @@ class DriveReport:
         d["both" if cruise and steering else "cruise" if cruise else "steering"] += dt
     for k in pressed:
       self.seen[k] = t
+    self.moments.add(t, v, yaw, accel, cruise, steering, "wheel" in pressed, "brake" in pressed, "gas" in pressed)
 
     # alerts, once each time one comes up
     if alert[0] != self.last_alert:
@@ -103,6 +109,11 @@ class DriveReport:
   def _event(self, which: str, t: float, v: float, **more) -> None:
     if len(self.data[which]) < MAX_EVENTS:
       self.data[which].append({"t": round(t - self.first_t, 1), "v": round(v, 1), **more})
+
+  def mark(self, ago: float) -> None:
+    """The driver called this moment bad, ago seconds back."""
+    if self.data is not None:
+      self._event("marks", max(self.last_t - ago, self.first_t), 0.)
 
   def save(self, t: float) -> None:
     self.saved_t = t
@@ -150,8 +161,10 @@ def sample(sm) -> dict:
   sd = sm['selfdriveState']
   mads = sm['selfdriveStateSP'].mads
   steering = mads.active if sm.alive['selfdriveStateSP'] and mads.available else sd.active
-  pressed = tuple(k for k, is_on in (("brake", cs.brakePressed), ("wheel", cs.steeringPressed or cs.steeringDisengage), ("door", cs.doorOpen),
-                                     ("belt", cs.seatbeltUnlatched)) if is_on)
+  pressed = tuple(k for k, is_on in (("brake", cs.brakePressed), ("gas", cs.gasPressed), ("wheel", cs.steeringPressed or cs.steeringDisengage),
+                                     ("door", cs.doorOpen), ("belt", cs.seatbeltUnlatched)) if is_on)
   text = ": ".join(x for x in (str(sd.alertText1), str(sd.alertText2)) if x)
-  return {"v": float(cs.vEgo), "cruise": bool(on and sd.enabled), "steering": bool(on and steering), "gear": str(cs.gearShifter).split('.')[-1],
-          "pressed": pressed, "alert": (str(sd.alertType), text, str(sd.alertStatus).split('.')[-1]) if on else ("", "", "")}
+  yaw = float(sm['controlsState'].curvature * cs.vEgo) if sm.alive['controlsState'] else 0.
+  return {"v": float(cs.vEgo), "yaw": yaw if math.isfinite(yaw) else 0., "accel": float(cs.aEgo),
+          "cruise": bool(on and sd.enabled), "steering": bool(on and steering), "gear": str(cs.gearShifter).split('.')[-1], "pressed": pressed,
+          "alert": (str(sd.alertType), text, str(sd.alertStatus).split('.')[-1]) if on else ("", "", "")}

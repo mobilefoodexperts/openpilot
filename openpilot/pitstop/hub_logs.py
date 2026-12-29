@@ -12,7 +12,7 @@ import urllib.request
 
 from openpilot.common.hardware.hw import Paths
 
-from .car_hub import CarHub
+from .car_hub import CarHub, ask
 
 logger = logging.getLogger("pitstop")
 
@@ -33,8 +33,8 @@ def send(url: str, key: str, name: str, data: bytes) -> None:
 
 
 class HubLogs:
-  def __init__(self, server, send=send, folder: str | None = None, logs: str | None = None):
-    self.server, self.send, self.logs = server, send, logs or Paths.log_root()
+  def __init__(self, server, send=send, folder: str | None = None, logs: str | None = None, tell=ask):
+    self.server, self.send, self.logs, self.tell = server, send, logs or Paths.log_root(), tell
     self.hub = CarHub(server) if folder is None else CarHub(server, folder=folder)
     try:
       sent = json.loads(self.hub._read(SENT_FILE))
@@ -70,6 +70,14 @@ class HubLogs:
     link = self.hub.link()
     if link is None or not self.server.params.get_bool("IsOffroad"):
       return EVERY
+    if (report := self.report()) is not None:
+      try:
+        self.tell(link[0] + "/report", link[1], report)
+      except (OSError, ValueError) as e:
+        logger.warning(f"[HUB] a drive report did not go out: {type(e).__name__}")
+        return EVERY * 2
+      self.remember(self.report_name(report))
+      return 0.5
     names = self.waiting(now)
     if not names:
       return EVERY
@@ -87,12 +95,23 @@ class HubLogs:
     except (OSError, ValueError) as e:
       logger.warning(f"[HUB] a log did not go out: {type(e).__name__}")
       return EVERY * 2
-    self.sent = (self.sent + [names[0]])[-3000:]
+    self.remember(names[0])
+    return 0.5
+
+  @staticmethod
+  def report_name(report: dict) -> str:
+    return f"report {report['name']} {report.get('minutes')}"
+
+  def report(self) -> dict | None:
+    """The oldest of the last drives' reports that is not sent yet. No places in them."""
+    return next((r for r in reversed(self.server._drive_report.load(5)) if r.get("name") and self.report_name(r) not in self.sent), None)
+
+  def remember(self, name: str) -> None:
+    self.sent = (self.sent + [name])[-3000:]
     path = os.path.join(self.hub.folder, SENT_FILE)
     with open(path + ".tmp", "w") as f:
       json.dump(self.sent, f)
     os.replace(path + ".tmp", path)
-    return 0.5
 
   def run(self) -> None:
     while self.server._running:

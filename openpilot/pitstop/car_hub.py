@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 
+from openpilot.common.hardware.hw import Paths
 from openpilot.common.local_network import wifi_address
 
 from .constants import PITSTOP_DATA_DIR
@@ -28,6 +29,7 @@ EVERY_ROUTE = 1.5  # with a map to draw
 EVERY_PARKED = 10.
 SLOWEST = 60.  # after failures, like no internet
 TELL_AGAIN = 20.  # s, the page takes a comma it has not heard for 45 s as offline
+MARK_OLD = 120.  # s
 OLD = 6 * 3600.  # s, not what somebody picked yesterday
 
 
@@ -46,6 +48,7 @@ class CarHub:
     self.told: dict | None = None
     self.told_at = -TELL_AGAIN
     self.failures = 0
+    self.marked = None
     self.drawn: str | None = None  # the route the page has, "" none. None: not known, after a start
     self.seen = self._read(SEEN_FILE).strip()
     server.hub_watched = float("-inf")  # when the page was last open for pictures (hub_view.py)
@@ -64,6 +67,24 @@ class CarHub:
     except (ValueError, KeyError, TypeError):
       return None
     return (url, key) if url.startswith("https://") and len(key) >= 32 else None
+
+  def mark(self, answer: dict) -> None:
+    """The driver tapped "that was bad": into the drive's report, and the recording of that moment is kept."""
+    at = answer.get("mark")
+    if not at or at == self.marked:
+      return
+    self.marked = at
+    ago = (answer.get("now", 0) - at) / 1000.
+    if not 0. <= ago < MARK_OLD or self.server.params.get_bool("IsOffroad"):
+      return
+    self.server._drive_report.mark(ago)
+    try:
+      logs = Paths.log_root()
+      pieces = sorted((os.path.join(logs, d) for d in os.listdir(logs) if d.count("--") == 2), key=lambda p: os.stat(p).st_mtime)
+      for piece in pieces[-2:]:  # as the comma's own bookmark does, the deleter leaves the newest of these
+        os.setxattr(piece, "user.preserve", b"1")
+    except (OSError, AttributeError):
+      logger.warning("[HUB] could not keep the recording of a bad moment")
 
   def do(self, order: dict) -> None:
     self.message = ""
@@ -93,6 +114,7 @@ class CarHub:
       answer = self.ask(url + "/order", key)
       if answer.get("view"):
         self.server.hub_watched = now
+      self.mark(answer)
       order = answer.get("order")
       if isinstance(order, dict) and order.get("id") and order["id"] != self.seen:
         fresh = answer.get("now", 0) - order.get("at", 0) < OLD * 1000
