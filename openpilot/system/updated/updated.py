@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
+import sys
 import os
 import re
 import datetime
 import subprocess
 import shutil
-import sys
 import signal
 import fcntl
 import threading
@@ -16,9 +16,10 @@ from openpilot.common.params import Params
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.markdown import parse_markdown
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.common.tesla_version import with_tesla_version
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.common.hardware import AGNOS, HARDWARE
-from openpilot.common.version import get_build_metadata, SP_BRANCH_MIGRATIONS
+from openpilot.common.version import SP_BRANCH_MIGRATIONS
 
 LOCK_FILE = os.getenv("UPDATER_LOCK_FILE", "/tmp/safe_staging_overlay.lock")
 STAGING_ROOT = os.getenv("UPDATER_STAGING_ROOT", "/data/safe_staging")
@@ -173,59 +174,6 @@ def init_overlay() -> None:
   cloudlog.info(f"git diff output:\n{git_diff}")
 
 
-def sync_venv(target_dir: str) -> None:
-  """Provision target_dir's own .venv from its uv.lock (adds the fork's extra deps, e.g.
-  PitStop's aiohttp). Never blocks an update: if anything goes wrong the .venv is removed,
-  and launch_chffrplus.sh falls back to AGNOS's /usr/local/venv - the same environment
-  upstream sunnypilot always uses.
-
-  The venv is created --relocatable because it's built here in the staging dir and then
-  moved to BASEDIR; a default uv venv hard-codes its own path in bin/activate and in
-  script shebangs, which would point at a directory that no longer exists after the swap."""
-  venv_dir = os.path.join(target_dir, ".venv")
-
-  def drop_venv(reason: str) -> None:
-    cloudlog.warning(f"sync_venv: {reason}; using AGNOS /usr/local/venv instead")
-    shutil.rmtree(venv_dir, ignore_errors=True)
-
-  uv = shutil.which("uv")
-  if uv is None:
-    drop_venv("uv not found on PATH")
-    return
-
-  # the real interpreter behind whatever venv updated runs in (never another venv's shim)
-  base_python = os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)
-  env: dict[str, str] = {**os.environ, "UV_PYTHON": base_python, "UV_PYTHON_DOWNLOADS": "never", "UV_PROJECT_ENVIRONMENT": venv_dir,
-         "UV_CACHE_DIR": "/data/uv_cache"}
-  env.pop("VIRTUAL_ENV", None)
-  try:
-    cloudlog.info(f"syncing venv for update candidate at {target_dir}")
-    # recreate from scratch: a copied-over venv may be non-relocatable or point elsewhere
-    shutil.rmtree(venv_dir, ignore_errors=True)
-    subprocess.check_output([uv, "venv", "--relocatable", "--python", base_python, venv_dir],
-                            cwd=target_dir, env=env, stderr=subprocess.STDOUT, encoding='utf8')
-    # --all-extras, matching tools/setup_dependencies.sh: the build step needs the
-    # "tools" extra too (comma-deps-ncurses, imgui, ...)
-    subprocess.check_output([uv, "sync", "--frozen", "--all-extras"],
-                            cwd=target_dir, env=env, stderr=subprocess.STDOUT, encoding='utf8', timeout=30*60)
-  except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-    output = getattr(e, "output", "") or ""
-    drop_venv(f"venv sync failed: {e} {str(output)[-2000:]}")
-    return
-
-  # uv may recreate the env if it disagrees with the request; make sure what we ship
-  # is still relocatable and doesn't point back into the staging dir
-  try:
-    with open(os.path.join(venv_dir, "pyvenv.cfg")) as f:
-      relocatable = "relocatable = true" in f.read()
-    with open(os.path.join(venv_dir, "bin", "activate")) as f:
-      stale = "safe_staging" in f.read()
-  except OSError:
-    relocatable, stale = False, True
-  if not relocatable or stale:
-    drop_venv("synced venv is not relocatable")
-
-
 def finalize_update() -> None:
   """Take the current OverlayFS merged view and finalize a copy outside of
   OverlayFS, ready to be swapped-in at BASEDIR. Copy using shutil.copytree"""
@@ -241,14 +189,6 @@ def finalize_update() -> None:
 
   run(["git", "reset", "--hard"], FINALIZED)
   run(["git", "submodule", "foreach", "--recursive", "git", "reset", "--hard"], FINALIZED)
-
-  # Self-heal .venv against THIS candidate's own lockfile. Deliberately done here
-  # (background staging, device still drivable on the old BASEDIR) rather than at
-  # boot time, where a missing network would leave the car unable to start. It never
-  # fails the update: on any problem it removes .venv so the AGNOS venv is used.
-  # (The fork's static model .pkl self-heal was dropped: sunnypilot removed model
-  # chunking in #38941 and rebuilds the default model files at build time.)
-  sync_venv(FINALIZED)
 
   set_consistent_flag(True)
   cloudlog.info("done finalizing overlay")
@@ -302,7 +242,9 @@ class Updater:
       hash_mismatch = self.get_commit_hash(BASEDIR) != self.branches[self.target_branch]
       branch_mismatch = self.get_branch(BASEDIR) != self.target_branch
       on_target_branch = self.get_branch(FINALIZED) == self.target_branch
-      return ((hash_mismatch or branch_mismatch) and on_target_branch)
+      # the copy from the last download can be the version that already runs, when only a check has seen a newer one
+      new_copy = self.get_commit_hash(FINALIZED) != self.get_commit_hash(BASEDIR)
+      return ((hash_mismatch or branch_mismatch) and on_target_branch and new_copy)
     return False
 
   @property
@@ -355,7 +297,7 @@ class Updater:
         branch = self.get_branch(basedir)
         commit = self.get_commit_hash(basedir)[:7]
         with open(os.path.join(basedir, "openpilot", "sunnypilot", "common", "version.h")) as f:
-          version = f.read().split('"')[1]
+          version = with_tesla_version(f.read().split('"')[1], basedir)
 
         commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
         dt = datetime.datetime.fromtimestamp(int(commit_unix_ts))
@@ -375,19 +317,14 @@ class Updater:
 
     dt_uptime_onroad = (self.params.get("UptimeOnroad", return_default=True) - last_uptime_onroad) / (60*60)
     dt_route_count = self.params.get("RouteCount", return_default=True) - last_route_count
-    build_metadata = get_build_metadata()
     if failed_count > 15 and exception is not None and self.has_internet:
-      if build_metadata.tested_channel:
-        extra_text = "Ensure the software is correctly installed. Uninstall and re-install if this error persists."
-      else:
-        extra_text = exception
-      set_offroad_alert("Offroad_UpdateFailed", True, extra_text=extra_text)
+      set_offroad_alert("Offroad_UpdateFailed", True)
     elif failed_count > 0:
       if dt_uptime_onroad > HOURS_NO_CONNECTIVITY_MAX and dt_route_count > ROUTES_NO_CONNECTIVITY_MAX:
         set_offroad_alert("Offroad_ConnectivityNeeded", True)
       elif dt_uptime_onroad > HOURS_NO_CONNECTIVITY_PROMPT and dt_route_count > ROUTES_NO_CONNECTIVITY_PROMPT:
-        remaining = max(HOURS_NO_CONNECTIVITY_MAX - dt_uptime_onroad, 1)
-        set_offroad_alert("Offroad_ConnectivityNeededPrompt", True, extra_text=f"{remaining} hour{'' if remaining == 1 else 's'}.")
+        remaining = max(round(HOURS_NO_CONNECTIVITY_MAX - dt_uptime_onroad), 1)
+        set_offroad_alert("Offroad_ConnectivityNeededPrompt", True, extra_text=f"{remaining} hour{'' if remaining == 1 else 's'}")
 
   def check_for_update(self) -> None:
     cloudlog.info("checking for updates")
@@ -437,19 +374,25 @@ class Updater:
     cloudlog.info("git fetch success: %s", git_fetch_output)
 
     cloudlog.info("git reset in progress")
+    # Check out without running the installed LFS client, the new checkout installs its own below
+    nolfs = ["-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", "-c", "core.hooksPath=/dev/null"]
     cmds = [
-      ["git", "checkout", "--force", "--no-recurse-submodules", "-B", branch, "FETCH_HEAD"],
+      ["git", *nolfs, "checkout", "--force", "--no-recurse-submodules", "-B", branch, "FETCH_HEAD"],
       ["git", "branch", "--set-upstream-to", f"origin/{branch}"],
-      ["git", "reset", "--hard"],
-      # .venv is not kept: sync_venv() rebuilds it for the candidate anyway, and keeping
-      # the old one would only copy 1-2 GB into the staging dir to be deleted
+      ["git", *nolfs, "reset", "--hard"],
       ["git", "clean", "-xdff"],
       ["git", "submodule", "sync"],
+      ["git", "-c", "remote.origin.fetch=^refs/heads/*", "submodule", "update", "--init", "--depth", "1", "--", "tinygrad_repo"],
       ["git", "submodule", "update", "--init", "--recursive"],
       ["git", "submodule", "foreach", "--recursive", "git", "reset", "--hard"],
     ]
     r = [run(cmd, OVERLAY_MERGED) for cmd in cmds]
     cloudlog.info("git reset success: %s", '\n'.join(r))
+
+    # Only checkouts with LFS files need a client, so release updates don't depend on git-lfs
+    if run(["git", "ls-files", ":(attr:filter=lfs)"], OVERLAY_MERGED):
+      lfs = os.path.join(OVERLAY_MERGED, "tools/lfs.sh")
+      run([lfs, "pull"] if os.path.isfile(lfs) else ["git", "lfs", "pull"], OVERLAY_MERGED)
 
     # TODO: show agnos download progress
     if AGNOS:
@@ -462,11 +405,13 @@ class Updater:
 
 
 def main() -> None:
+  # own process group, so manager also stops git gc's children
+  os.setpgrp()
   params = Params()
 
   if params.get_bool("DisableUpdates"):
     cloudlog.warning("updates are disabled by the DisableUpdates param")
-    exit(0)
+    sys.exit(0)
 
   with open(LOCK_FILE, 'w') as ov_lock_fd:
     try:

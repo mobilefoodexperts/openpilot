@@ -23,7 +23,8 @@ fi
 # =====================
 # FORK CONFIG
 # =====================
-declare -A FORKS REPOS BRANCHES COMMENTS
+# indexed by fork number; plain arrays so this also loads on bash 3 (macOS)
+FORKS=(); REPOS=(); BRANCHES=(); COMMENTS=()
 FORK_COUNT=0
 FORKS_CONF="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)/forks.conf"
 UNDECLARED_COUNT=0
@@ -36,7 +37,7 @@ function op_load_fork_config() {
   [[ ! -f "$conf" ]] && return
   FORK_COUNT=0
   while IFS=' ' read -r num repo branch comment; do
-    [[ -z "$num" || "$num" =~ ^# ]] && continue
+    [[ "$num" =~ ^[0-9]+$ ]] || continue  # skips blanks, comments and malformed lines
     FORKS[$num]="${repo%/*}"
     REPOS[$num]="${repo#*/}"
     BRANCHES[$num]="$branch"
@@ -119,7 +120,7 @@ function op_get_openpilot_dir() {
 
   # Fallback to hardcoded directories if not found
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd)"
-  for dir in "${SCRIPT_DIR%/tools}" "$HOME/openpilot" "/data/openpilot"; do
+  for dir in "$(readlink -f "$SCRIPT_DIR/..")" "$HOME/openpilot" "/data/openpilot"; do
     if [[ -f "$dir/launch_openpilot.sh" ]]; then
       OPENPILOT_ROOT="$dir"
       return 0
@@ -129,6 +130,8 @@ function op_get_openpilot_dir() {
 
 function op_install_post_commit() {
   op_get_openpilot_dir
+  # TODO: Remove after the Git LFS transition; discard stock hooks before wrapping post-commit.
+  (cd "$OPENPILOT_ROOT" && ./lfs.py install)
   if [[ ! -d "$OPENPILOT_ROOT/.git/hooks/post-commit.d" ]]; then
     mkdir "$OPENPILOT_ROOT/.git/hooks/post-commit.d"
     mv "$OPENPILOT_ROOT/.git/hooks/post-commit" "$OPENPILOT_ROOT/.git/hooks/post-commit.d" 2>/dev/null || true
@@ -158,11 +161,25 @@ function op_check_git() {
     echo -e " ↳ [${GREEN}✔${NC}] git found."
   fi
 
-  echo "Checking for git lfs files..."
-  if [[ $(file -b "$OPENPILOT_ROOT/openpilot/selfdrive/modeld/models/dmonitoring_model.onnx") == "data" ]]; then
-    echo -e " ↳ [${GREEN}✔${NC}] git lfs files found."
+  echo "Checking for LFS client..."
+  local lfs_client
+  lfs_client="$(git -C "$OPENPILOT_ROOT" rev-parse --path-format=absolute --git-common-dir)/lfs.py"
+  if [[ -z "$(git -C "$OPENPILOT_ROOT" ls-files ':(attr:filter=lfs)')" ]]; then
+    echo -e " ↳ [${GREEN}✔${NC}] no LFS files in this checkout."
+  elif cmp -s "$OPENPILOT_ROOT/lfs.py" "$lfs_client" &&
+       [[ "$(git -C "$OPENPILOT_ROOT" config --get filter.lfs.process)" == '"$(git rev-parse --git-common-dir)/lfs.py" filter-process' ]]; then
+    echo -e " ↳ [${GREEN}✔${NC}] LFS client installed."
   else
-    echo -e " ↳ [${RED}✗${NC}] git lfs files not found! Run 'git lfs pull'"
+    echo -e " ↳ [${RED}✗${NC}] LFS client missing or outdated! Run 'op setup'"
+    return 1
+  fi
+
+  echo "Checking for LFS files..."
+  local model="$OPENPILOT_ROOT/openpilot/selfdrive/modeld/models/dmonitoring_model.onnx"
+  if [[ -s "$model" && -r "$model" ]] && ! grep -aq '^version https://git-lfs.github.com/spec/v1$' "$model"; then
+    echo -e " ↳ [${GREEN}✔${NC}] LFS files found."
+  else
+    echo -e " ↳ [${RED}✗${NC}] LFS files not found! Run './lfs.py pull'"
     return 1
   fi
 
@@ -260,16 +277,10 @@ EOF
 
   op_activate_venv
 
-  echo "Pulling git lfs files..."
+  echo "Pulling LFS files..."
   st="$(date +%s)"
-  git config --local filter.lfs.clean ".venv/bin/git-lfs clean -- %f"
-  git config --local filter.lfs.smudge ".venv/bin/git-lfs smudge -- %f"
-  git config --local filter.lfs.process ".venv/bin/git-lfs filter-process"
-  git config --local filter.lfs.required true
-  printf '#!/bin/sh\nexec .venv/bin/git-lfs pre-push "$@"\n' > "$(git rev-parse --git-path hooks)/pre-push"
-  chmod +x "$(git rev-parse --git-path hooks)/pre-push"
-  if ! retry 3 git lfs pull; then
-    echo -e " ↳ [${RED}✗${NC}] Pulling git lfs files failed!"
+  if ! retry 3 ./tools/lfs.sh pull; then
+    echo -e " ↳ [${RED}✗${NC}] Pulling LFS files failed!"
     return 1
   fi
   et="$(date +%s)"
@@ -414,15 +425,13 @@ function op_check_agnos_update() {
   fi
 
   echo -e "${BOLD}AGNOS update available:${NC} $current_version → $target_version"
-  if read -r -p "Install it now? [y/N] " choice && [[ "$choice" =~ ^[Yy]$ ]]; then
-    op_run_command "$OPENPILOT_ROOT/openpilot/common/hardware/comma/agnos.py" --swap \
-      "$OPENPILOT_ROOT/openpilot/common/hardware/comma/agnos.json"
+  op_run_command "$OPENPILOT_ROOT/openpilot/common/hardware/comma/agnos.py" --swap \
+    "$OPENPILOT_ROOT/openpilot/common/hardware/comma/agnos.json"
 
-    if read -r -p "Reboot now to apply the update? [y/N] " choice && [[ "$choice" =~ ^[Yy]$ ]]; then
-      op_run_command sudo reboot
-    else
-      echo "Reboot before starting openpilot to apply the AGNOS update."
-    fi
+  if read -r -p "Reboot now to apply the update? [y/N] " choice && [[ "$choice" =~ ^[Yy]$ ]]; then
+    op_run_command sudo reboot
+  else
+    echo "Reboot before starting openpilot to apply the AGNOS update."
   fi
 }
 
@@ -800,7 +809,11 @@ function op_use_fork() {
       shopt -s dotglob
       mv /data/openpilot/* "$existing_path/"
       shopt -u dotglob
-      rmdir /data/openpilot || echo "Warning: could not remove /data/openpilot (running process?), symlinking over it"
+      if ! rmdir /data/openpilot; then
+        # ln -sfn onto a directory would put the link inside it instead of replacing it
+        echo -e "[${RED}✗${NC}] Could not remove /data/openpilot (still in use?). Stop openpilot and run the switch again."
+        return 1
+      fi
     else
       local bak="/data/openpilot.orig.$(date +%s)"
       read -r -p "Migrate unknown /data/openpilot to $bak? [y/N] " confirm
@@ -835,7 +848,15 @@ function op_use_fork() {
         "$py" -c "from Crypto.Hash import SHA512" 2>/dev/null && break
         py=""
       done
-      PYTHONPATH=$(pwd) "${py:-python3}" openpilot/common/hardware/comma/agnos.py openpilot/system/hardware/comma/agnos.json --swap || true
+      # current layout first, then the old one for older forks
+      local agnos_py agnos_json
+      for agnos_py in openpilot/common/hardware/comma/agnos.py system/hardware/tici/agnos.py; do [ -f "$agnos_py" ] && break; done
+      for agnos_json in openpilot/common/hardware/comma/agnos.json system/hardware/tici/agnos.json; do [ -f "$agnos_json" ] && break; done
+      if [ -f "$agnos_py" ]; then
+        PYTHONPATH=$(pwd) "${py:-python3}" "$agnos_py" "$agnos_json" --swap || echo -e "[${RED}✗${NC}] OS update failed, run it again before starting openpilot"
+      else
+        echo -e "[${RED}✗${NC}] agnos.py not found in this fork, update the OS manually"
+      fi
     fi
   fi
   echo ""
@@ -980,7 +1001,7 @@ function op_fork() {
     p|P)    [ -n "$arg" ] && op_purge_fork "$arg" || echo "Usage: p <N|UN>" ;;
     i|I)    [ -n "$arg" ] && op_info_fork "$arg" || echo "Usage: i <N|UN>" ;;
     s|S)    op_fork_status ;;
-    [1-9][0-9]*|[1-9]|U[0-9]*|u[0-9]*) op_use_fork "${opt^^}" ;;
+    [1-9][0-9]*|[1-9]|U[0-9]*|u[0-9]*) op_use_fork "$(echo "$opt" | tr "[:lower:]" "[:upper:]")" ;;
     *)      echo "Invalid option" ;;
   esac
 }
@@ -999,17 +1020,32 @@ function op_switch() {
   fi
   BRANCH="$1"
 
+  op_get_openpilot_dir
+  cd "$OPENPILOT_ROOT"
+
+  # check out without running the installed LFS client, the new checkout installs its own below
+  local git_nolfs=(git -c filter.lfs.process= -c filter.lfs.required=false -c core.hooksPath=/dev/null)
   git config --replace-all remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
   git submodule deinit --all --force
   git fetch "$REMOTE" "$BRANCH"
-  git checkout -f FETCH_HEAD
-  git checkout -B "$BRANCH" --track "$REMOTE"/"$BRANCH"
+  "${git_nolfs[@]}" checkout -f FETCH_HEAD
+  "${git_nolfs[@]}" checkout -B "$BRANCH" --track "$REMOTE"/"$BRANCH"
   git submodule deinit --all --force
-  git reset --hard "${REMOTE}/${BRANCH}"
+  "${git_nolfs[@]}" reset --hard "${REMOTE}/${BRANCH}"
   git clean -df
+  git -c 'remote.origin.fetch=^refs/heads/*' submodule update --init --depth 1 -- tinygrad_repo
   git submodule update --init --recursive
   git submodule foreach git reset --hard
   git submodule foreach git clean -df
+
+  # like the shim, a failed pull leaves pointer files rather than failing the switch
+  if [[ -f tools/lfs.sh ]]; then
+    ./tools/lfs.sh pull || true
+  else
+    # TODO: remove this branch once switching to branches without tools/lfs.sh is no longer needed
+    op_activate_venv
+    git lfs pull || true
+  fi
 
   # remove openpilot update flag if present
   rm -f .overlay_init

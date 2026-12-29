@@ -30,6 +30,9 @@ from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
+from openpilot.sunnypilot.selfdrive.car.set_speed_follow import SetSpeedFollower
+from openpilot.sunnypilot.selfdrive.car.follow_distance import FollowDistanceDial
+from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
@@ -52,6 +55,7 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+BIG_MODEL_CHIME_DELAY = 2.  # s after initializing
 
 
 class SelfdriveD:
@@ -85,6 +89,7 @@ class SelfdriveD:
     self.big_model_active = False
     self.big_model_failed = False
     self.big_model_ready_t = 0.
+    self.big_model_chime_due = False
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'] + ['selfdriveStateSP', 'onroadEventsSP'])
@@ -107,20 +112,28 @@ class SelfdriveD:
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
-                                   'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP'] + \
+                                   'lateralManeuverPlan', 'modelDataV2SP', 'longitudinalPlanSP', 'carStateSP'] + \
                                    self.camera_packets + self.sensor_packets + self.gps_packets,
                                   ignore_alive=ignore, ignore_avg_freq=ignore,
                                   ignore_valid=ignore, frequency=int(1/DT_CTRL))
+    # only read for the follow distance dial: never a reason for a comm issue
+    self.sm.ignore_alive.append('carStateSP')
+    self.sm.ignore_average_freq.append('carStateSP')
+    self.sm.ignore_valid.append('carStateSP')
+    self.follow_distance_dial = FollowDistanceDial()
 
     # read params
     self.is_metric = self.params.get_bool("IsMetric")
     self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
     self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
+    self.chestnut_loading = self.params.get_bool("ChestnutLoading")
+    self.chestnut_active = self.params.get("ChestnutActive")
+    openpilot_enabled = self.params.get_bool("OpenpilotEnabledToggle")
 
     car_recognized = self.CP.brand != 'mock'
 
-    # cleanup old params
-    if not self.CP.alphaLongitudinalAvailable:
+    # cleanup old params. a car that didn't fingerprint says nothing about what the real car supports
+    if car_recognized and not self.CP.alphaLongitudinalAvailable:
       self.params.remove("AlphaLongitudinalEnabled")
 
     self.CS_prev = car.CarState.new_message()
@@ -128,6 +141,7 @@ class SelfdriveD:
     self.events = Events()
 
     self.initialized = False
+    self.initialized_t = 0.
     self.enabled = False
     self.active = False
     self.mismatch_counter = 0
@@ -138,19 +152,21 @@ class SelfdriveD:
     self.events_prev = []
     self.logged_comm_issue = None
     self.not_running_prev = None
-    self.personality = get_sanitize_int_param(
+    self.personality = self._personality_param = get_sanitize_int_param(
       "LongitudinalPersonality",
       min(log.LongitudinalPersonality.schema.enumerants.values()),
       max(log.LongitudinalPersonality.schema.enumerants.values()),
       self.params
     )
     self.recalibrating_seen = False
+    self.startup_cruise_checked = False
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
-    self.ignored_processes = {'mapd', 'pitstop'}
+    # the last three only show the road on another screen while driving (RiView)
+    self.ignored_processes = {'mapd', 'roadaheadd', 'pitstop', 'webrtcd', 'stream_encoderd', 'opview_web'}
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote
@@ -164,9 +180,9 @@ class SelfdriveD:
     elif self.CP.secOcRequired and not self.CP.secOcKeyAvailable:
       self.startup_event = EventName.startupNoSecOcKey
 
-    if not car_recognized:
+    set_offroad_alert("Offroad_CarUnrecognized", not car_recognized)
+    if not car_recognized and openpilot_enabled:
       self.events.add(EventName.carUnrecognized, static=True)
-      set_offroad_alert("Offroad_CarUnrecognized", True)
     elif self.CP.passive:
       self.events.add(EventName.dashcamMode, static=True)
 
@@ -175,6 +191,7 @@ class SelfdriveD:
 
     self.mads = ModularAssistiveDrivingSystem(self)
     self.icbm = IntelligentCruiseButtonManagement(self.CP, self.CP_SP)
+    self.set_speed_follower = SetSpeedFollower(self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.SET_SPEED_FOLLOW))
 
     self.car_events_sp = CarSpecificEventsSP(self.CP, self.CP_SP)
 
@@ -190,15 +207,20 @@ class SelfdriveD:
       self.events.add(EventName.joystickDebug)
       self.startup_event = None
 
-    loading = self.params.get_bool("ChestnutLoading")
+    loading = self.chestnut_loading
     if self.big_model_loading and not loading:
       self.big_model_ready_t = time.monotonic()
+      self.big_model_chime_due = True
+    # the panda changes its safety mode right after we initialize. a sound playing just then can hang its audio
+    # interrupt, which starves bus 2 until the sound ends, so the chime waits for that to be over
+    if self.big_model_chime_due and self.initialized and time.monotonic() > self.initialized_t + BIG_MODEL_CHIME_DELAY:
+      self.big_model_chime_due = False
       self.events_sp.add(custom.OnroadEventSP.EventName.bigModelReady)
     self.big_model_loading = loading
     if self.big_model_loading:
       self.events.add(EventName.bigModelLoading)
 
-    big_active = self.params.get("ChestnutActive")
+    big_active = self.chestnut_active
     chestnut_present = self.sm['deviceState'].chestnutPresent
     model_unavailable = big_active is True and self.sm.seen['modelV2'] and not self.sm.alive['modelV2']
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
@@ -258,6 +280,9 @@ class SelfdriveD:
       if self.sm['driverMonitoringState'].lockout or self.sm['driverMonitoringState'].alwaysOnLockout:
         self.events.add(EventName.tooDistracted)
       # Alerts
+      if self.sm.updated['driverMonitoringState'] and self.sm['driverMonitoringState'].visionPolicyState.alwaysOnSleep.warning and \
+         self.sm['driverMonitoringState'].alertLevel == AlertLevel.none:
+        self.events.add(EventName.sleepWarning)
       vision_dm = self.sm['driverMonitoringState'].activePolicy == MonitoringPolicy.vision
       if self.sm['driverMonitoringState'].alertLevel == AlertLevel.one:
         self.events.add(EventName.driverDistracted1 if vision_dm else EventName.driverUnresponsive1)
@@ -278,6 +303,7 @@ class SelfdriveD:
 
       car_events_sp = self.car_events_sp.update(CS, self.events).to_msg()
       self.events_sp.add_from_msg(car_events_sp)
+      self.mads.remove_steering_faults_while_off()
 
       if self.CP.notCar:
         # wait for everything to init first
@@ -290,6 +316,12 @@ class SelfdriveD:
         (CS.brakePressed and (not self.CS_prev.brakePressed or not CS.standstill)) or \
         (CS.regenBraking and (not self.CS_prev.regenBraking or not CS.standstill)):
         self.events.add(EventName.pedalPressed)
+
+      # Audible alert when stock cruise was already on at startup, since openpilot will cancel it
+      if not self.startup_cruise_checked:
+        self.startup_cruise_checked = True
+        if CS.cruiseState.enabled and not self.events.contains(ET.ENABLE) and not REPLAY:
+          self.events.add(EventName.startupCruiseCanceled)
 
     # Create events for temperature, disk space, and memory
     if self.sm['deviceState'].thermalStatus >= ThermalStatus.overheated:
@@ -518,7 +550,18 @@ class SelfdriveD:
         self.params.put('LongitudinalPersonality', self.personality)
         self.events.add(EventName.personalityChanged)
 
+      # the car's follow distance dial picks the personality when it's moved
+      personality, changed = self.follow_distance_dial.update(self.sm['carStateSP'].accFollowDistance, self.personality)
+      if personality != self.personality:
+        self.personality = personality
+        self.params.put('LongitudinalPersonality', self.personality)
+        if changed:
+          self.events.add(EventName.personalityChanged)
+
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
+    self.set_speed_follower.update(CS, self.sm['longitudinalPlanSP'], self.is_metric)
+    if self.set_speed_follower.announce:
+      self.events_sp.add(custom.OnroadEventSP.EventName.speedLimitChanged)
 
   def data_sample(self):
     _car_state = messaging.recv_one(self.car_state_sock)
@@ -542,6 +585,7 @@ class SelfdriveD:
           self.state_machine.state = State.enabled
 
         self.initialized = True
+        self.initialized_t = time.monotonic()
         cloudlog.event(
           "selfdrived.initialized",
           dt=self.sm.frame*DT_CTRL,
@@ -624,9 +668,14 @@ class SelfdriveD:
     mads.available = self.mads.enabled_toggle
 
     icbm = ss_sp.intelligentCruiseButtonManagement
-    icbm.state = self.icbm.state
-    icbm.sendButton = self.icbm.cruise_button
-    icbm.vTarget = self.icbm.v_target
+    if self.set_speed_follower.enabled:  # the same channel to the car, vTarget in m/s
+      icbm.state = self.set_speed_follower.state
+      icbm.sendButton = self.set_speed_follower.cruise_button
+      icbm.vTarget = self.set_speed_follower.v_target
+    else:
+      icbm.state = self.icbm.state
+      icbm.sendButton = self.icbm.cruise_button
+      icbm.vTarget = self.icbm.v_target
 
     self.button_state_tracker.publish(ss_sp)
 
@@ -654,14 +703,20 @@ class SelfdriveD:
 
     self.CS_prev = CS
 
+  # file reads can block for 100+ ms when the disk is busy, so keep them off the 100 Hz loop
   def params_thread(self, evt):
     while not evt.is_set():
+      self.chestnut_loading = self.params.get_bool("ChestnutLoading")
+      self.chestnut_active = self.params.get("ChestnutActive")
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
-      self.personality = self.params.get("LongitudinalPersonality", return_default=True)
+      personality = self.params.get("LongitudinalPersonality", return_default=True)
+      if personality != self._personality_param:
+        self.personality = self._personality_param = personality
 
       self.mads.read_params()
+      self.set_speed_follower.read_params(self.params)
       time.sleep(0.1)
 
   def run(self):

@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tesla view</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #fff; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; }
+  .box { position: fixed; background: rgba(11, 13, 16, .72); border-radius: 14px; text-align: center; }
+  #speed { top: 14px; left: 50%; transform: translateX(-50%); padding: 6px 26px 10px; min-width: 110px; }
+  #speed b { display: block; font-size: 72px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .small { font-size: 18px; color: #c4cad3; }
+  .num { display: block; font-size: 38px; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #set { top: 14px; left: 14px; padding: 10px 18px; min-width: 64px; }
+  #limit { top: 14px; right: 14px; padding: 8px 14px; min-width: 60px; background: #fff; color: #111; }
+  #limit .small { color: #111; }
+  #lead { bottom: 78px; right: 14px; padding: 8px 16px; }
+  #nav { top: 124px; left: 14px; padding: 10px 16px; max-width: 44%; text-align: left; }
+  #alert { left: 14px; right: 14px; bottom: 78px; padding: 16px; font-size: 26px; font-weight: 600; background: #20262e; }
+  #alert.userPrompt { background: #a34700; }
+  #alert.critical { background: #b3121d; }
+  #alert .small { color: #fff; font-weight: 400; margin-top: 4px; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 64px; display: flex; align-items: center; gap: 14px;
+    padding: 0 14px; background: rgba(11, 13, 16, .8); font-size: 20px; }
+  #state { bottom: 78px; left: 14px; padding: 10px 16px; font-size: 22px; font-weight: 600; text-align: left; max-width: 52%; }
+  #bar button, #bar a { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 10px; padding: 0 18px;
+    height: 46px; line-height: 46px; text-decoration: none; }
+  #edge { position: fixed; inset: 0 0 64px; border: 6px solid #39424d; pointer-events: none; }
+  #edge.both, #edge.steering { border-color: #1f9d55; }
+  #edge.cruise { border-color: #ffb02e; }  /* cruise is on, but the driver steers */
+  .blink { position: fixed; top: 42%; font-size: 64px; color: #3ddc84; }
+  .blink.car { color: #ff9a3d; }
+  .half #edge { right: 50%; } .half #view { width: 50%; } .half #speed { left: 25%; }
+  .half #state { max-width: 20%; font-size: 18px; }
+  .half #lead, .half #alert { right: calc(50% + 14px); } .half #limit { top: 124px; right: calc(50% + 14px); } .half #br { right: calc(50% + 24px) !important; }
+  #details { position: fixed; top: 0; right: 0; bottom: 64px; width: 50%; background: #0b0d10; display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 6px; padding: 6px; box-sizing: border-box; }
+  #details > div { background: #161b21; border-radius: 10px; padding: 8px 10px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  #details b { font-size: 22px; } #details canvas { flex: 1; width: 100%; min-height: 0; margin-top: 4px; }
+  #details .small { font-size: 14px; }
+  #clips { position: fixed; top: 0; left: 0; bottom: 64px; width: 100%; font-size: 20px; background: #0b0d10; overflow: auto; padding: 16px; box-sizing: border-box; }
+  #clips video { width: 100%; max-height: 60vh; background: #000; border-radius: 10px; }
+  .clip { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #2a313a; font-size: 18px; flex-wrap: wrap; }
+  .clip span { flex: 1 1 100%; }
+  .clip button, .clip a { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 8px; padding: 10px 14px; text-decoration: none; }
+  #go { position: fixed; top: 0; left: 0; bottom: 64px; width: 100%; background: #0b0d10; overflow: auto; padding: 16px; box-sizing: border-box; font-size: 20px; }
+  #go .row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  #go button { font: inherit; color: #fff; background: #2a313a; border: 0; border-radius: 12px; padding: 14px 20px; min-height: 64px; text-align: left; max-width: 100%; }
+  #go button b { display: block; font-size: 24px; } #go button.main { background: #1f6fd0; } #go button.stop { background: #b3121d; }
+  #go button:disabled { opacity: .45; }
+  #go .ready { background: #3a2a10; border-radius: 12px; padding: 14px 18px; line-height: 1.5; } #go .ready.ok { background: #14351f; } #go .ready b { display: block; }
+  #go .ready button { min-height: 0; padding: 8px 16px; margin-left: 12px; }
+  #go input { font: inherit; font-size: 24px; flex: 1; min-width: 200px; color: #fff; background: #161b21; border: 1px solid #39424d; border-radius: 12px; padding: 14px 16px;
+    -webkit-user-select: text; user-select: text; }
+  #rec.on { background: #b3121d !important; }
+  #bar { overflow-x: auto; } #bar button, #bar a { flex: none; }
+  @media (max-width: 640px) { #bar { gap: 6px; padding: 0 6px; font-size: 16px; } #bar button, #bar a { padding: 0 10px; } #state { font-size: 18px; max-width: 46%; } .half #state { max-width: 46%; bottom: calc(50% + 14px); }
+    #details { width: 100%; top: 50%; } .half #edge { right: 0; bottom: 50%; } .half #view { width: 100%; height: 50%; } .half #speed { left: 50%; }
+    .half #lead, .half #alert { right: 14px; bottom: calc(50% + 14px); } .half #limit { right: 14px; } .half #br { right: 24px !important; } .half .blink { top: 24%; } }
+  /* half the screen: keep the set speed and the speed apart */
+  @media (min-width: 641px) { .half #speed { min-width: 84px; padding: 6px 14px 8px; } .half #speed b { font-size: 54px; }
+    .half #set { min-width: 50px; padding: 8px 10px; } .half #set .num, .half #limit .num { font-size: 30px; } }
+  @media (max-width: 480px) { #speed { min-width: 80px; padding: 6px 14px 8px; } #speed b { font-size: 54px; } #set { left: 10px; } #limit { right: 10px; } #nav { max-width: 80%; } }
+  [hidden] { display: none !important; }
+.going #state{display:none}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="edge"></div>
+<div id="set" class="box" hidden><span class="small">SET</span><span class="num"></span></div>
+<div id="speed" class="box"><b>--</b><span class="small">mph</span></div>
+<div id="limit" class="box" hidden><span class="small">LIMIT</span><span class="num"></span></div>
+<div id="nav" class="box" hidden><span class="num"></span><span class="small"></span></div>
+<div id="bl" class="blink" style="left:24px" hidden>&#9664;</div>
+<div id="br" class="blink" style="right:24px" hidden>&#9654;</div>
+<div id="lead" class="box" hidden><span class="small">CAR AHEAD</span><span class="num"></span><span class="small"></span></div>
+<div id="alert" class="box" hidden><div></div><div class="small"></div></div>
+<div id="details" hidden>
+  <div><span class="small">STEERING</span><b></b><canvas></canvas><span class="small">orange wanted, blue actual</span></div>
+  <div><span class="small">SPEEDING UP / BRAKING</span><b></b><canvas></canvas><span class="small">orange wanted, blue actual</span></div>
+  <div><span class="small">GAP TO CAR AHEAD</span><b></b><canvas></canvas><span class="small">seconds</span></div>
+  <div><span class="small">DRIVER ATTENTION</span><b></b><canvas></canvas><span class="small"></span></div>
+</div>
+<div id="clips" hidden></div>
+<div id="go" hidden></div>
+<div id="state" class="box" role="status">Connecting</div>
+<div id="bar"><button id="to">Go to</button><button id="rec">Record</button><button id="gal">Clips</button><button id="more">Details</button><button id="pip" hidden>Float</button><button id="cam">Wide</button><a href="/" onclick="localStorage.setItem('pitstop_last_page', 'navigate')">Map</a><a href="/features">Features</a><a href="/">PitStop</a></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('view'), ctx = cv.getContext('2d');
+let rec = null, ws = null, data = null, img = null, cam = 'road', lastMsg = 0, pending = null;
+
+function resize() {
+  if (rec) return;  // a recording keeps its size
+  const r = Math.min(window.devicePixelRatio || 1, 1.5), b = cv.getBoundingClientRect();
+  cv.width = b.width * r; cv.height = b.height * r;
+  draw();
+}
+
+function draw() { paint(); if (rec) stamp(); }
+
+// points are fractions of the picture; the picture fills the screen and is cropped, centred
+function paint() {
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, W, H);
+  if (!img) return;
+  const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s, ox = (W - w) / 2, oy = (H - h) / 2;
+  ctx.drawImage(img, ox, oy, w, h);
+  const d = data && data.draw;
+  if (!d) return;
+  const line = pts => { ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](ox + p[0] * w, oy + p[1] * h)); };
+  const [l, r] = d.path;
+  if (l.length > 1 && r.length > 1) {
+    line(l.concat(r.slice().reverse()));
+    const g = ctx.createLinearGradient(0, H, 0, H * .45), c = data.mode === 'both' || data.mode === 'steering' ? '64,156,255' : '200,208,218';
+    g.addColorStop(0, `rgba(${c},.62)`); g.addColorStop(1, `rgba(${c},.12)`);
+    ctx.fillStyle = g; ctx.fill();
+  }
+  ctx.lineWidth = Math.max(3, W / 260); ctx.lineJoin = 'round';
+  for (const [p, pts] of d.lanes) if (p > .15 && pts.length > 1) { line(pts); ctx.strokeStyle = `rgba(255,255,255,${Math.min(p, .9)})`; ctx.stroke(); }
+  for (const [p, pts] of d.edges) if (p > .15 && pts.length > 1) { line(pts); ctx.strokeStyle = `rgba(255,90,80,${p * .7})`; ctx.stroke(); }
+  if (d.lead) {
+    const x = ox + d.lead[0] * w, y = oy + d.lead[1] * h, z = Math.max(12, Math.min(34, 700 / (data.lead ? data.lead[0] : 50))) * W / 800;
+    ctx.beginPath(); ctx.moveTo(x, y - z * .5); ctx.lineTo(x + z, y + z * .5); ctx.lineTo(x - z, y + z * .5); ctx.closePath();
+    ctx.fillStyle = '#ffb02e'; ctx.fill();
+  }
+}
+
+const turnSign = m => !m ? '' : m === 'uturn' ? '\u21b6 ' : m.includes('left') ? (m.includes('slight') ? '\u2196 ' : '\u2190 ') : m.includes('right') ? (m.includes('slight') ? '\u2197 ' : '\u2192 ') : '\u2191 ';
+
+function show() {
+  const d = data, k = d.metric ? 3.6 : 2.236936, unit = d.metric ? 'km/h' : 'mph', n = v => Math.round(v * k);
+  $('speed').children[0].textContent = d.live && d.v !== null ? Math.max(0, n(d.v)) : '--';
+  $('speed').children[1].textContent = unit;
+  const put = (id, on, a, b) => { const e = $(id); e.hidden = !on; if (on) { e.querySelector('.num').textContent = a; if (b !== undefined) e.lastElementChild.textContent = b; } };
+  put('set', d.live && d.set !== null, d.set === null ? '' : Math.round(d.metric ? d.set : d.set / 1.609344));
+  put('limit', d.live && d.limit !== null, d.limit === null ? '' : n(d.limit));
+  const ft = m => d.metric ? Math.round(m) + ' m' : Math.round(m * 3.28084) + ' ft';
+  const far = m => d.metric ? (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : ft(m)) : (m >= 300 ? (m / 1609.344).toFixed(1) + ' mi' : ft(m));
+  const rel = d.lead ? n(d.lead[1] || 0) : 0;
+  put('lead', d.live && d.lead && !d.alert, d.lead ? ft(d.lead[0]) : '', rel === 0 ? 'same speed' : Math.abs(rel) + ' ' + unit + (rel < 0 ? ' slower' : ' faster'));
+  put('nav', d.live && d.nav && d.nav[1] !== null, d.nav ? turnSign(d.nav[2]) + far(d.nav[1]) : '', d.nav ? d.nav[0] : '');
+  const on = Math.floor(Date.now() / 400) % 2;
+  ['bl', 'br'].forEach((id, i) => { $(id).hidden = !d.live || !((d.blink[i] && on) || d.bsm[i]); $(id).className = d.bsm[i] ? 'blink car' : 'blink'; });
+  const al = $('alert'); al.hidden = !(d.live && d.alert);
+  if (d.alert) { al.className = 'box ' + d.alert[2]; al.children[0].textContent = d.alert[0]; al.children[1].textContent = d.alert[1]; }
+  $('state').hidden = !al.hidden;  // the alert takes its place
+  $('edge').className = d.live ? d.mode : '';
+  details();
+  if (Date.now() < noteUntil) return;
+  $('state').textContent = d.live && d.rest ? 'Picture paused so the comma can keep up' : d.state + (!d.live ? '' : d.brake ? ', brake pressed' : d.gas ? ', gas pressed' : '');
+}
+
+// Details: the last 30 s of each value
+const HIST = 300, STEP_MS = 100, hist = [[], [], [], []];
+function trace(c, rows, lo, hi) {
+  const w = c.width = c.clientWidth, h = c.height = c.clientHeight, g = c.getContext('2d'), n = rows.length ? rows[0].length : 0;
+  const all = rows.flat().filter(v => v !== null); lo = Math.min(lo, ...all); hi = Math.max(hi, ...all);
+  const Y = v => h - 3 - (v - lo) / (hi - lo) * (h - 6);
+  if (lo < 0) { g.strokeStyle = '#39424d'; g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(w, Y(0)); g.stroke(); }
+  rows.forEach((row, i) => {
+    g.strokeStyle = rows.length > 1 && i === 0 ? '#ffb02e' : '#409cff'; g.lineWidth = 2; g.beginPath(); let pen = false;
+    row.forEach((v, j) => { if (v === null) { pen = false; return; } g[pen ? 'lineTo' : 'moveTo']((HIST - n + j) / HIST * w, Y(v)); pen = true; });
+    g.stroke();
+  });
+}
+let histAt = 0;
+function details() {
+  const m = data.more, box = $('details').children, s = (v, u, k) => v === null || v === undefined ? '--' : v.toFixed(k) + u;
+  const vals = [m.steer, m.accel, [m.gap], [m.driver ? m.driver[0] : null]];
+  if (Date.now() - histAt < STEP_MS) return;
+  histAt = Date.now();
+  hist.forEach((h, i) => { h.push(data.live ? vals[i] : vals[i].map(() => null)); if (h.length > HIST) h.shift(); });
+  if ($('details').hidden) return;
+  const text = [s(m.steer[1], '\u00b0', 1), s(m.accel[1], ' m/s\u00b2', 1), s(m.gap, ' s', 1), m.driver ? m.driver[0] + '%' + (m.driver[1] ? '' : ', no face seen') : '--'];
+  const lim = [[-10, 10], [-2, 2], [0, 4], [0, 100]];
+  hist.forEach((h, i) => { box[i].querySelector('b').textContent = data.live ? text[i] : '--';
+    trace(box[i].querySelector('canvas'), h[0].map((_, r) => h.map(x => x[r])), ...lim[i]); });
+  const pc = v => v === null || v === undefined ? '--' : Math.round(v * 100) + '%';
+  box[3].lastElementChild.textContent = `lanes ${pc(m.lanes && m.lanes[0])} / ${pc(m.lanes && m.lanes[1])}, comma ${s(m.comma[0], '\u00b0C', 0)}, memory ${m.comma[1]}%`;
+}
+
+// Recording: this canvas with the readouts stamped on it, kept in this browser (nothing is stored on the comma)
+const store = (mode, f) => new Promise((ok, no) => {
+  const o = indexedDB.open('drive-view', 1);
+  o.onupgradeneeded = () => o.result.createObjectStore('clips', { keyPath: 'at' });
+  o.onerror = () => no(o.error);
+  o.onsuccess = () => { const t = o.result.transaction('clips', mode), r = f(t.objectStore('clips')); t.oncomplete = () => { o.result.close(); ok(r.result); }; t.onabort = t.onerror = () => { o.result.close(); no(t.error); }; };
+});
+function stamp() {
+  const u = cv.width / 800; ctx.fillStyle = 'rgba(11,13,16,.72)'; ctx.fillRect(0, 0, cv.width, 54 * u);
+  ctx.fillStyle = '#fff'; ctx.font = `600 ${30 * u}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+  ctx.fillText([$('speed').innerText.replace(/\s+/g, ' '), !$('set').hidden && 'SET ' + $('set').querySelector('.num').textContent,
+    !$('limit').hidden && 'LIMIT ' + $('limit').querySelector('.num').textContent, $('state').textContent,
+    new Date().toLocaleString()].filter(Boolean).join('   '), 14 * u, 27 * u, cv.width - 28 * u);
+}
+const MAX_CLIP_MS = 10 * 60 * 1000;
+function record() {
+  if (rec) { rec.stop(); return; }
+  const type = window.MediaRecorder && cv.captureStream && ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) { note("This browser can't record"); return; }
+  const parts = [], at = Date.now(), r = new MediaRecorder(cv.captureStream(20), { mimeType: type, videoBitsPerSecond: 2500000 });
+  const end = setTimeout(() => r.stop(), MAX_CLIP_MS);
+  r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  r.onstop = async () => {
+    clearTimeout(end); rec = null; $('rec').className = ''; $('rec').textContent = 'Record'; resize();
+    try { await store('readwrite', s => s.put({ at, ms: Date.now() - at, blob: new Blob(parts, { type }) })); note('Clip saved'); }
+    catch (e) { note('The clip could not be saved: this browser is out of space'); }
+  };
+  rec = r; r.start(1000); $('rec').className = 'on'; $('rec').textContent = 'Stop';
+}
+let noteUntil = 0;
+function note(t) { noteUntil = Date.now() + 4000; $('state').hidden = false; $('state').textContent = t; }
+let clipUrl = null;
+async function gallery() {
+  const box = $('clips'); if (clipUrl) { URL.revokeObjectURL(clipUrl); clipUrl = null; }
+  box.textContent = '';
+  if (box.hidden) return;
+  let all = [];
+  try { all = (await store('readonly', s => s.getAll())).reverse(); } catch (e) { box.textContent = "This browser can't keep clips."; return; }
+  box.textContent = '';
+  if (!all.length) { box.textContent = 'No clips yet. Tap Record while the picture is showing.'; return; }
+  const player = document.createElement('video'); player.controls = player.playsInline = true; player.hidden = true; box.append(player);
+  for (const c of all) {
+    const row = document.createElement('div'), name = document.createElement('span'); row.className = 'clip';
+    name.textContent = `${new Date(c.at).toLocaleString()}, ${Math.round(c.ms / 1000)} s, ${(c.blob.size / 1e6).toFixed(1)} MB`; row.append(name);
+    const add = (label, f) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => f(b); row.append(b); };
+    const url = () => { if (clipUrl) URL.revokeObjectURL(clipUrl); return clipUrl = URL.createObjectURL(c.blob); };
+    add('Play', () => { player.hidden = false; player.src = url(); player.play(); box.scrollTop = 0; });
+    add('Save', () => { const a = document.createElement('a'); a.href = url(); a.download = `drive-${new Date(c.at).toISOString().slice(0, 19).replace(/:/g, '-')}.${c.blob.type.includes('mp4') ? 'mp4' : 'webm'}`; a.click(); });
+    add('Delete', async b => { if (b.textContent === 'Delete') { b.textContent = 'Really delete?'; return; } await store('readwrite', s => s.delete(c.at)); gallery(); });
+    box.append(row);
+  }
+}
+
+// Go to: a destination in one tap, and what the car still needs for turns. Works while driving too
+const api = (method, url, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+let goTimer = null;
+function closeGo() { $('go').hidden = true; document.body.classList.remove('going'); $('to').textContent = 'Go to'; }
+async function goTo(p) {
+  try { await api('POST', '/api/nav/destination', p); } catch (e) { note('The comma did not take that destination'); closeGo(); return; }
+  closeGo(); note('Going to ' + p.name + ', looking for the way');
+  clearTimeout(goTimer);
+  goTimer = setTimeout(async () => { try { const s = await api('GET', '/api/nav/status'); if (s.onroad && s.destination && !s.instruction) note('No route yet. The comma needs its position, and maps or internet'); } catch (e) { } }, 15000);
+}
+async function openGo() {
+  const box = $('go'); box.hidden = false; document.body.classList.add('going'); $('to').textContent = 'Close'; box.textContent = 'Loading';
+  let s, tesla = null;
+  try { [s, tesla] = await Promise.all([api('GET', '/api/nav/status'), api('GET', '/api/tesla/status').catch(() => null)]); } catch (e) { box.textContent = 'No connection to the comma'; return; }
+  if (box.hidden) return;
+  box.textContent = '';
+  const row = () => { const r = el('div', '', 'row'); box.append(r); return r; };
+  const place = (r, p, title, cls) => { const b = el('button', '', cls); b.append(el('b', title || p.name)); if (title || p.address) b.append(el('span', title ? p.name : p.address, 'small')); b.onclick = () => goTo(p); r.append(b); };
+  if (!s.enabled) {
+    const r = row(), b = el('button', 'Navigation is off. Tap to turn it on', 'main');
+    b.onclick = async () => { try { await api('PUT', '/api/params/NavigationEnabled/bool', { value: true }); openGo(); } catch (e) { note('Could not turn it on'); closeGo(); } };
+    r.append(b); return;
+  }
+  if (s.destination) {
+    const r = row(), b = el('button', '', 'stop'); b.append(el('b', 'Stop the route')); b.append(el('span', s.destination.name, 'small'));
+    b.onclick = async () => { try { await api('DELETE', '/api/nav/destination'); note('Route stopped'); } catch (e) { note('Could not stop the route'); } closeGo(); };
+    r.append(b);
+  }
+  const main = row(), here = s.position;
+  const ready = el('div', '', 'ready' + (s.turns_missing.length ? '' : ' ok'));
+  ready.append(el('b', s.turns_missing.length ? 'Still missing for a route' : 'Ready for turns: signal about 300 ft before the corner'));
+  for (const m of s.turns_missing) {
+    const line = el('div', m.text);
+    if (m.fix) { const b = el('button', 'Turn on'); b.onclick = async () => { try { await api('PUT', '/api/params/' + m.fix + '/bool', { value: true }); } catch (e) { note('Could not turn it on'); } openGo(); }; line.append(b); }
+    ready.append(line);
+  }
+  for (const [slot, title] of [['home', 'Home'], ['work', 'Work']]) {
+    if (s.places[slot]) { place(main, s.places[slot], title, 'main'); continue; }
+    const b = el('button', ''); b.append(el('b', 'Set ' + title)); b.append(el('span', here ? 'Uses where the car is now' : 'Waiting for the position', 'small')); b.disabled = !here;
+    b.onclick = async () => { if (!b.sure) { b.sure = true; b.firstChild.textContent = 'Is the car at ' + title.toLowerCase() + ' now?'; return; }
+      try { await api('PUT', '/api/nav/places/' + slot, { name: title, latitude: here.latitude, longitude: here.longitude }); } catch (e) { note('Could not save it'); } openGo(); };
+    main.append(b);
+  }
+  const loops = s.loops || { names: [] };
+  loops.names.forEach((name, i) => {
+    const on = loops.active === name, b = el('button', '', on ? 'stop' : 'main');
+    b.append(el('b', on ? 'Stop ' + name : name)); b.append(el('span', !on ? 'Starts where you drive onto it' : loops.lap ? 'Lap ' + loops.lap : 'Waiting until you drive onto it', 'small'));
+    b.onclick = async () => { try { await (on ? api('DELETE', '/api/nav/destination') : api('POST', '/api/nav/loops/' + i)); note(on ? 'Loop stopped' : name + ': drive onto it, it starts by itself'); } catch (e) { note('The comma did not take that'); } closeGo(); };
+    main.append(b);
+  });
+  if (tesla) {
+    const ok = tesla.linked && tesla.vehicle, b = el('button', '', ok ? 'main' : '');
+    b.append(el('b', ok ? "From the Tesla's map" : "Use the Tesla's navigation"));
+    b.append(el('span', !ok ? 'Link your Tesla once' : tesla.trip ? tesla.trip.name : tesla.auto_follow ? 'Set the address on the Tesla, it follows by itself' : 'Takes the address set on the Tesla', 'small'));
+    b.onclick = ok ? async () => {
+      b.disabled = true; b.lastChild.textContent = 'Asking the Tesla';
+      let r = null;
+      try { r = await (await fetch('/api/tesla/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json(); } catch (e) { }
+      if (r && r.success) { closeGo(); note('Following the Tesla to ' + r.trip.name); return; }
+      b.disabled = false; b.lastChild.textContent = r && r.error ? r.error : 'No answer. The comma needs internet for this';
+    } : () => { localStorage.setItem('pitstop_last_page', 'navigate'); location.href = '/'; };
+    main.append(b);
+  }
+  const f = el('form', '', 'row'), q = el('input'), find = el('button', 'Search', 'main'), out = el('div', '', 'row');
+  q.placeholder = 'Street or place'; q.autocomplete = 'off';
+  f.append(q, find); box.append(f, out);
+  f.onsubmit = async e => {
+    e.preventDefault(); const text = q.value.trim(); if (!text) return;
+    out.textContent = 'Searching';
+    let found = [];
+    for (const more of ['', '&online=1']) {  // the maps on the comma first, then the internet when it has some
+      try { found = (await api('GET', '/api/nav/search?q=' + encodeURIComponent(text) + more)).results || []; } catch (err) { }
+      if (found.length) break;
+    }
+    out.textContent = found.length ? '' : 'Nothing found. Without internet only streets on the downloaded maps can be found';
+    found.slice(0, 6).forEach(p => place(out, p));
+  };
+  const seen = new Set(), rest = s.places.favorites.concat(s.places.recents).filter(p => { const k = p.latitude.toFixed(4) + p.longitude.toFixed(4); return !seen.has(k) && seen.add(k); }).slice(0, 8);
+  if (rest.length) { const r = row(); rest.forEach(p => place(r, p)); }
+  box.append(ready);
+}
+
+function lost(text) { if (data) { data.live = false; data.draw = null; show(); data = null; } img = null; draw(); $('state').hidden = false; $('state').textContent = text; }
+
+function connect() {
+  const s = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/drive/ws');
+  s.binaryType = 'arraybuffer';
+  const next = () => { if (s.readyState === 1) s.send(JSON.stringify({ ok: 1, cam })); };
+  lastMsg = Date.now();
+  s.onmessage = e => {
+    if (s !== ws) return;
+    lastMsg = Date.now();
+    if (typeof e.data === 'string') { pending = JSON.parse(e.data); return; }
+    const d = pending;
+    if (!e.data.byteLength) { data = d; img = null; show(); draw(); next(); return; }
+    const pic = new Image(), url = URL.createObjectURL(new Blob([e.data], { type: 'image/jpeg' }));
+    pic.onload = () => { URL.revokeObjectURL(url); if (s === ws) { data = d; img = pic; show(); draw(); next(); } };
+    pic.onerror = () => { URL.revokeObjectURL(url); next(); };
+    pic.src = url;
+  };
+  s.onclose = () => { if (s === ws) { ws = null; lost('No connection to the comma'); setTimeout(connect, 1500);
+    fetch('/api/status').then(r => { if (r.status === 401) location.href = '/login?next=/tesla'; }).catch(() => {}); } };
+}
+// an old picture must never look live
+setInterval(() => { if (ws && Date.now() - lastMsg > (data ? 2500 : 15000)) { const s = ws; ws = null; s.close(); lost('No connection to the comma'); setTimeout(connect, 500); } }, 500);
+
+$('cam').onclick = () => { cam = cam === 'road' ? 'wide' : 'road'; $('cam').textContent = cam === 'road' ? 'Wide' : 'Normal'; };
+$('more').onclick = () => { const on = $('details').hidden; $('details').hidden = !on; document.body.classList.toggle('half', on); resize(); };
+$('gal').onclick = () => { closeGo(); $('clips').hidden = !$('clips').hidden; $('gal').textContent = $('clips').hidden ? 'Clips' : 'Close'; gallery(); };
+$('rec').onclick = record;
+$('to').onclick = () => { if ($('go').hidden) openGo(); else closeGo(); };
+// a small floating window over other apps, where the browser has one (phones and computers, not the Tesla)
+if (document.pictureInPictureEnabled && cv.captureStream) {
+  const v = document.createElement('video'); v.muted = v.playsInline = true;
+  $('pip').hidden = false;
+  $('pip').onclick = async () => {
+    try {
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+      if (!v.srcObject) v.srcObject = cv.captureStream(20);
+      await v.play(); await v.requestPictureInPicture();
+    } catch (e) { note("This browser can't float the picture"); }
+  };
+}
+addEventListener('resize', resize);
+resize(); connect();
+</script>
+</body>
+</html>

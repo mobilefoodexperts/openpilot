@@ -16,8 +16,11 @@ import requests
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.prefix import OpenpilotPrefix
+from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.mapsd import MapsD
-from openpilot.selfdrive.navigation.navd import REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine, set_banner
+from openpilot.selfdrive.navigation.osrm import OSRM_HOST, osrm_to_mapbox
+from openpilot.selfdrive.navigation.navd import (DEVICE_ROUTE_TRIES, DEVICE_ROUTE_WAIT, REROUTE_COUNTER_MIN, ROUTE_RESEND_PERIOD, RouteEngine,
+                                                set_banner)
 from openpilot.selfdrive.navigation.pmtiles import PMTiles, decode_directory, tile_id
 from openpilot.selfdrive.navigation.renderer import MAJOR, MEDIUM, MINOR, SIZE, STREET, TRACK, MapRenderer, draw_segments, mercator, project, stroke_widths
 from openpilot.selfdrive.navigation.route import RouteTracker
@@ -93,13 +96,22 @@ def route_engine(sm, pm, values):
   params = MagicMock()
   params.get.side_effect = values.get
   params.remove.side_effect = lambda key: values.pop(key, None)
+  params.put.side_effect = values.__setitem__
   with patch('openpilot.selfdrive.navigation.navd.Api') as api:
     api.return_value.get_token.return_value = 'test-token'
     return RouteEngine(sm, pm, params=params)
 
 
+class RangeServer(ThreadingHTTPServer):
+  archive: bytes
+  etag: str
+  ignore_range: bool
+  requests: list[dict[str, str]]
+
+
 class RangeHandler(BaseHTTPRequestHandler):
   def do_GET(self):
+    assert isinstance(self.server, RangeServer)
     self.server.requests.append(dict(self.headers))
     if self.headers.get('If-Match', self.server.etag) != self.server.etag:
       self.send_error(412)
@@ -108,7 +120,9 @@ class RangeHandler(BaseHTTPRequestHandler):
       self.send_response(200)
       self.end_headers()
       return
-    offset, end = map(int, re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers['Range']).groups())
+    m = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers['Range'])
+    assert m is not None
+    offset, end = map(int, m.groups())
     data = self.server.archive[offset:end + 1]
     self.send_response(206)
     self.send_header('Content-Range', f'bytes {offset}-{end}/{len(self.server.archive)}')
@@ -128,7 +142,7 @@ class TileServerCase(unittest.TestCase):
     self.directory = tempfile.TemporaryDirectory()
     self.addCleanup(self.directory.cleanup)
     self.cache = Path(self.directory.name) / 'navigation' / 'tiles'
-    self.server = ThreadingHTTPServer(('127.0.0.1', 0), RangeHandler)
+    self.server = RangeServer(('127.0.0.1', 0), RangeHandler)
     self.server.archive = make_archive(leaf=True)
     self.server.etag = '"test-version"'
     self.server.ignore_range = False
@@ -249,7 +263,7 @@ class TestRemoteTiles(TileServerCase):
 class TestRouteEngine(unittest.TestCase):
   def setUp(self):
     self.pm = MagicMock()
-    self.values = {'NavDestination': {'latitude': 0, 'longitude': 0.002}, 'LanguageSetting': 'main_en'}
+    self.values: dict = {'NavDestination': {'latitude': 0, 'longitude': 0.002}, 'LanguageSetting': 'main_en'}
     self.sm = MagicMock()
     self.sm.valid = dict.fromkeys(('gpsLocation', 'gpsLocationExternal'), True)
     self.sm.logMonoTime = dict.fromkeys(self.sm.valid, time.monotonic_ns())
@@ -336,6 +350,82 @@ class TestRouteEngine(unittest.TestCase):
     self.assertIsNone(self.engine.route)
     self.assertNotIn('NavDestination', self.values)
 
+  def test_after_a_uturn(self):
+    m = METER
+    east, north, west, stop = (0.004, 0), (0.004, 14 * m), (0., 14 * m), (0., 200 * m)
+    banner = [{'distanceAlongGeometry': 400, 'primary': {'text': 'Main Street', 'type': 'turn', 'modifier': 'uturn'}}]
+    steps = [{'geometry': {'coordinates': c}, 'distance': d, 'duration': 10, 'bannerInstructions': banner}
+             for c, d in (([(0., 0.), east], 445.), ([east, north, west], 459.), ([west, stop], 186.))]
+    self.response = mapbox_response([*steps, {'geometry': {'coordinates': [stop, stop]}, 'distance': 0, 'duration': 0, 'bannerInstructions': []}])
+    self.load_route()
+
+    def step_at(meters, y, bearing):
+      self.engine.last_position, self.engine.last_bearing = (meters * m, y * m), bearing
+      self.engine.send_instruction()
+      return self.engine.step_idx
+    # before it, waiting in the median, and going the other way on the road back
+    self.assertEqual([0, 0, 0], [step_at(300, 0, 90), step_at(430, 0, 90), step_at(443, 7, 0)])
+    self.assertEqual(1, step_at(425, 14, 270))
+    self.assertEqual(1, step_at(300, 14, 270))
+
+  def drive_turn(self, north, east, spots):
+    """East for 445 m, then the next road goes to (east, north) m from the crossing. The step after each (east, north, bearing) of the car."""
+    m = METER
+    corner, end = (0.004, 0.), (0.004 + east * m, north * m)
+    banner = [{'distanceAlongGeometry': 400, 'primary': {'text': 'Main Street', 'type': 'turn', 'modifier': 'left'}}]
+    steps = [{'geometry': {'coordinates': c}, 'distance': d, 'duration': 10, 'bannerInstructions': banner}
+             for c, d in (([(0., 0.), corner], 445.), ([corner, end], 200.), ([end, (end[0], end[1] + 200 * m)], 200.))]
+    self.response = mapbox_response([*steps, {'geometry': {'coordinates': [end, end]}, 'distance': 0, 'duration': 0, 'bannerInstructions': []}])
+    self.load_route()
+    out = []
+    for x, y, bearing in spots:
+      self.engine.last_position, self.engine.last_bearing = (corner[0] + x * m, y * m), bearing
+      self.engine.send_instruction()
+      out.append(self.engine.step_idx)
+    return out
+
+  def test_next_turn_right_after_a_turn(self):
+    # up to the crossing, in it, and 13 m up the next road, a little beside the line
+    self.assertEqual([0, 0, 0, 1, 1], self.drive_turn(200, 0, [(-50, 0, 90), (-3, 0, 80), (0, 6, 30), (4, 13, 5), (3, 40, 0)]))
+    # sharp left, back beside the road it was on
+    self.assertEqual([0, 0, 1], self.drive_turn(70, -190, [(-40, 0, 90), (-20, 4, 90), (-30, 14, 290)]))
+
+  def test_not_on_the_next_road(self):
+    # straight over the crossing, a car park at the corner, and crossing the next road: only the distance counts
+    self.assertEqual([0, 0, 0], self.drive_turn(200, 0, [(-12, 14, 90), (0, 14, 90), (6, 20, 180)]))
+    # waiting at the light, the position and the direction from GPS are off
+    self.engine.last_speed = 0.3
+    self.assertEqual([0], self.drive_turn(200, 0, [(-6, 12, 10)]))
+    self.engine.last_speed = 5.
+    self.assertEqual([1], self.drive_turn(200, 0, [(-6, 12, 10)]))
+    # a ramp goes on beside the road for a while
+    self.assertEqual([0, 0], self.drive_turn(60, 190, [(-20, 0, 90), (8, 1, 85)]))
+
+  def test_a_turn_is_not_a_uturn(self):
+    self.load_route()
+    self.engine.last_position, self.engine.last_bearing = (0.0008, 0), 270
+    self.engine.send_instruction()
+    self.assertEqual(0, self.engine.step_idx)
+
+  def test_osrm_without_comma_prime(self):
+    forbidden = MagicMock(status_code=403)
+    osrm = MagicMock(status_code=200)
+    osrm.json.return_value = {'code': 'Ok', 'routes': [{'legs': [{'steps': [
+      {'geometry': {'coordinates': [[0, 0], [0.001, 0]]}, 'distance': 111, 'duration': 10, 'name': 'A St', 'maneuver': {'type': 'depart'}},
+      {'geometry': {'coordinates': [[0.001, 0], [0.002, 0]]}, 'distance': 111, 'duration': 10, 'name': 'B St',
+       'maneuver': {'type': 'turn', 'modifier': 'right'}},
+      {'geometry': {'coordinates': [[0.002, 0], [0.002, 0]]}, 'distance': 0, 'duration': 0, 'name': '', 'maneuver': {'type': 'arrive'}},
+    ]}]}]}
+    with patch('requests.get', side_effect=[forbidden, osrm, osrm]) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.engine.calculate_route((0.002, 0))  # comma isn't asked again
+    self.assertEqual(get.call_count, 3)
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST + '/route/v1/driving/0,0;0.002,0'))
+    self.engine.send_instruction()
+    instruction = self.last_message('navInstruction').navInstruction
+    self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverType, instruction.maneuverModifier), ('B St', 'turn', 'right'))
+    self.assertAlmostEqual(instruction.timeRemaining, 20, delta=0.05)
+
   def test_failed_request_clears_route(self):
     self.load_route()
     self.response.raise_for_status.side_effect = requests.HTTPError('test failure')
@@ -344,6 +434,184 @@ class TestRouteEngine(unittest.TestCase):
     self.assertEqual(len(self.last_message('navRoute').navRoute.coordinates), 0)
     self.engine.send_instruction()
     self.assertFalse(self.last_message('navInstruction').valid)
+
+  def override(self, version=1, end=(0.002, 0)):
+    return {'version': version, 'source': 'tesla', 'destination': {'longitude': end[0], 'latitude': end[1]}, 'code': 'Ok',
+            'routes': [{'legs': [{'steps': [
+              {'geometry': {'coordinates': [[0, 0], [0.001, 0]]}, 'distance': 111, 'duration': 10, 'name': 'A St', 'maneuver': {'type': 'depart'}},
+              {'geometry': {'coordinates': [[0.001, 0], [0.002, 0]]}, 'distance': 111, 'duration': 10, 'name': 'B St',
+               'maneuver': {'type': 'turn', 'modifier': 'left'}},
+              {'geometry': {'coordinates': [[0.002, 0], [0.002, 0]]}, 'distance': 0, 'duration': 0, 'name': '', 'maneuver': {'type': 'arrive'}},
+            ]}]}]}
+
+  def test_route_made_on_the_device(self):
+    self.values['NavRouteOverride'] = self.override()
+    with patch('requests.get') as get:
+      self.engine.calculate_route((0.002, 0))
+      get.assert_not_called()
+    self.engine.send_instruction()
+    instruction = self.last_message('navInstruction').navInstruction
+    self.assertEqual((instruction.maneuverPrimaryText, instruction.maneuverModifier), ('B St', 'left'))
+    # part way along, it starts at the step the car is on
+    self.engine.last_position = (0.0015, 0)
+    self.engine.calculate_route((0.002, 0))
+    self.assertEqual(self.engine.step_idx, 1)
+
+  def test_route_made_on_the_device_falls_back(self):
+    self.values['NavRouteOverride'] = self.override(end=(0.01, 0))  # for another destination
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertEqual(get.call_count, 1)
+    self.values['NavRouteOverride'] = self.override(version=2)
+    self.engine.last_position = (0, 0.002)  # 220 m away from it: off the car's route
+    with patch('requests.get', return_value=self.response) as get:
+      # the car reroutes by itself: ask PitStop for its new route a few times before routing online
+      for attempt in range(1, DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+        request = self.values['NavRouteRequest']
+        assert isinstance(request, dict)
+        self.assertEqual(request['try'], attempt)
+        self.assertEqual(request['from'], {'latitude': 0.002, 'longitude': 0, 'bearing': 90})
+        self.assertEqual(self.engine.recompute_hold, DEVICE_ROUTE_WAIT)
+      get.assert_not_called()
+      self.engine.calculate_route((0.002, 0))
+      self.assertEqual(get.call_count, 1)
+
+  def test_device_route_tries_start_over(self):
+    self.values['NavRouteOverride'] = self.override()
+    self.engine.last_position = (0, 0.002)
+    self.engine.calculate_route((0.002, 0))
+    self.assertEqual(self.engine.device_route_tries, 1)
+    self.engine.last_position = (0.0005, 0)  # back on it
+    self.engine.calculate_route((0.002, 0))
+    self.assertEqual(self.engine.device_route_tries, 0)
+
+  def test_offline_routing_asks_pitstop(self):
+    self.values['NavRouting'] = 'offline'
+    with patch('requests.get', return_value=self.response) as get:
+      for attempt in range(1, DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+        request = self.values['NavRouteRequest']
+        assert isinstance(request, dict)
+        self.assertEqual((request['kind'], request['try']), ('offline', attempt))
+      get.assert_not_called()
+      # PitStop's answer is used like any route made on the device
+      self.values['NavRouteOverride'] = {**self.override(), 'source': 'offline'}
+      self.engine.calculate_route((0.002, 0))
+      get.assert_not_called()
+      self.assertEqual(self.engine.route[1]['name'], 'B St')
+      # nothing from PitStop for a new destination: OpenStreetMap online after the tries
+      self.values.pop('NavRouteOverride')
+      self.engine.nav_destination = None
+      self.engine.device_route_tries = DEVICE_ROUTE_TRIES
+      empty = MagicMock(status_code=200)
+      empty.json.return_value = {'code': 'Ok', 'routes': []}
+      get.return_value = empty
+      self.engine.calculate_route((0.003, 0))
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
+
+  def test_no_comma_token(self):
+    self.engine.api.get_token.side_effect = AssertionError
+    empty = MagicMock(status_code=200)
+    empty.json.return_value = {'code': 'Ok', 'routes': []}
+    with patch('requests.get', return_value=empty) as get:
+      self.engine.calculate_route((0.002, 0))
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
+
+  def test_without_internet_the_offline_maps_route(self):
+    self.sm.frame = 1
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      self.engine.calculate_route((0.002, 0))
+      self.assertGreater(get.call_count, 0)
+      request = self.values['NavRouteRequest']
+      assert isinstance(request, dict)
+      self.assertEqual(request['kind'], 'offline')
+      self.assertIsNone(self.engine.route)
+      # PitStop's answer is taken at the next update, and online is not asked again for a while
+      self.values['NavRouteOverride'] = {**self.override(), 'source': 'offline'}
+      self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+      get.reset_mock()
+      self.sm.frame = 2
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(self.engine.route[1]['name'], 'B St')
+      self.engine.last_position = (0, 0.002)  # off it
+      self.engine.calculate_route((0.002, 0))
+      get.assert_not_called()
+      self.assertEqual(self.engine.device_route_tries, 1)
+      # another destination tries online first again
+      self.values['NavDestination'] = {'longitude': 0.003, 'latitude': 0}
+      self.engine.recompute_hold = 0
+      self.engine.recompute_route(gps_ok=True)
+      self.assertGreater(get.call_count, 0)
+
+  def test_no_internet_after_the_cars_own_route(self):
+    self.values['NavRouteOverride'] = self.override()  # the Tesla's, for this destination
+    self.engine.last_position = (0, 0.002)  # off it
+    kinds = []
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(12):
+        self.engine.calculate_route((0.002, 0))
+        request = self.values['NavRouteRequest']
+        assert isinstance(request, dict)
+        kinds.append(request['kind'])
+      # the car is asked first, then the offline maps, and with neither it rests for a while
+      self.assertEqual(kinds[:6], ['car'] * 3 + ['offline'] * 3)
+      get.assert_called()
+
+  def test_neither_online_nor_offline(self):
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+      self.assertGreater(self.engine.recompute_hold, 60)
+      self.assertEqual(get.call_count, 2)  # at first, and once more after the tries
+
+  def test_new_destination_does_not_wait(self):
+    self.sm.frame = 1
+    self.values['NavDestination'] = {'longitude': 0.002, 'latitude': 0}
+    with patch('requests.get', side_effect=requests.ConnectionError('no internet')) as get:
+      for _ in range(DEVICE_ROUTE_TRIES + 1):
+        self.engine.calculate_route((0.002, 0))
+      self.engine.recompute_route(gps_ok=True)
+      calls = get.call_count
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(get.call_count, calls)  # resting
+      self.values['NavDestination'] = {'longitude': 0.003, 'latitude': 0}
+      self.engine.recompute_route(gps_ok=True)
+      self.assertEqual(self.engine.nav_destination, (0.003, 0))
+      self.assertGreater(get.call_count, calls)
+
+  def test_routing_choice(self):
+    self.assertEqual(self.engine.routing(), 'comma')
+    self.engine.mapbox_token = 'pk.mine'
+    self.assertEqual(self.engine.routing(), 'mapbox')
+    for choice, expected in (('osm', 'osm'), ('comma', 'comma'), ('mapbox', 'mapbox'), ('nonsense', 'mapbox')):
+      self.values['NavRouting'] = choice
+      self.assertEqual(self.engine.routing(), expected)
+    self.engine.mapbox_token = None
+    self.values['NavRouting'] = 'mapbox'  # no token: comma, then OpenStreetMap once comma refuses
+    self.assertEqual(self.engine.routing(), 'comma')
+    self.engine.comma_refused = True
+    self.assertEqual(self.engine.routing(), 'osm')
+    self.values['NavRouting'] = 'offline'
+    self.assertEqual(self.engine.routing(), 'offline')
+    self.values['NavRouting'] = 'osm'
+    empty = MagicMock(status_code=200)
+    empty.json.return_value = {'code': 'Ok', 'routes': []}
+    with patch('requests.get', return_value=empty) as get:
+      self.engine.calculate_route((0.002, 0))
+    self.assertTrue(get.call_args.args[0].startswith(OSRM_HOST))
+
+  def test_new_device_route_is_picked_up(self):
+    self.load_route()
+    self.engine.step_idx = 0
+    self.engine.recompute_hold = 5
+    self.values['NavRouteOverride'] = self.override(version=7)
+    self.sm.frame = 10
+    with patch('requests.get') as get:
+      self.engine.recompute_route(gps_ok=True)
+      get.assert_not_called()
+    self.assertEqual(self.engine.override_version, 7)
+    self.assertEqual(self.engine.route[1]['name'], 'B St')
 
   def test_gps_source(self):
     fixes = {'gpsLocation': SimpleNamespace(hasFix=True, latitude=1, longitude=1, bearingDeg=180),
@@ -479,6 +747,43 @@ class TestRouteTracking(unittest.TestCase):
     self.assertAlmostEqual(tracker.snap(9 * m, 150 * m)[2], 0, places=3)
     self.assertAlmostEqual(tracker.progress, 150, delta=0.5)
     self.assertAlmostEqual(RouteTracker(route).snap(9 * m, 150 * m)[2], 180, places=3)
+
+
+class TestOsrm(unittest.TestCase):
+  def test_banner_is_the_next_maneuver(self):
+    step = lambda kind, name='', **m: {'geometry': {'coordinates': []}, 'distance': 50, 'duration': 5, 'name': name,  # noqa: E731
+                                       'maneuver': {'type': kind, **m}}
+    steps = osrm_to_mapbox({'code': 'Ok', 'routes': [{'legs': [{'steps': [
+      step('depart', 'A St'), step('roundabout', 'B St', modifier='right', exit=2), step('off ramp', modifier='slight right'), step('arrive')]}]}]})
+    banners = [s['bannerInstructions'] for s in steps['routes'][0]['legs'][0]['steps']]
+    self.assertEqual([b[0]['primary']['text'] for b in banners[:3]], ['Take the 2nd exit onto B St', 'Take the ramp slight right', 'You have arrived'])
+    self.assertEqual(banners[3], [])
+    self.assertEqual(osrm_to_mapbox({'code': 'NoRoute'}), {'routes': []})
+
+
+class TestLatestPosition(unittest.TestCase):
+  def sm(self, device_fix: bool, car_valid: bool):
+    sm = MagicMock()
+    now = time.monotonic()
+    sm.valid = {'gpsLocation': device_fix, 'gpsLocationExternal': False, 'carStateSP': True}
+    sm.recv_time = dict.fromkeys(sm.valid, now)
+    sm.logMonoTime = dict.fromkeys(sm.valid, 123)
+    messages = {
+      'gpsLocation': SimpleNamespace(hasFix=device_fix, latitude=1., longitude=2., bearingDeg=30.),
+      'gpsLocationExternal': SimpleNamespace(hasFix=False),
+      'carStateSP': SimpleNamespace(carGpsValid=car_valid, carGpsLatitude=47.3, carGpsLongitude=8.5, carGpsBearing=-1.),
+    }
+    sm.__getitem__.side_effect = messages.__getitem__
+    return sm
+
+  def test_sources(self):
+    position = latest_position(self.sm(True, True))
+    assert position is not None
+    self.assertEqual(position[:3], (1., 2., 30.))  # the device's fix first
+    position = latest_position(self.sm(False, True))
+    assert position is not None
+    self.assertEqual((position.latitude, position.longitude, position.bearing, position.source), (47.3, 8.5, None, 'carStateSP'))
+    self.assertIsNone(latest_position(self.sm(False, False)))
 
 
 if __name__ == '__main__':

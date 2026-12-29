@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 import fcntl
+import json
 import os
 import queue
+import re
 import struct
 import subprocess
 import sys
 import threading
 import time
 from collections import OrderedDict, namedtuple
+
+from opendbc.car.structs import car
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
@@ -24,6 +28,7 @@ from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PROD
 from openpilot.common.linux import LinuxSystemStats
 from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.system.parked_pause import ParkedPause
 from openpilot.sunnypilot.system.statsd import statlog
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
@@ -34,11 +39,13 @@ from openpilot.common.version import terms_version, training_version, get_build_
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
 NetworkStrength = log.DeviceState.NetworkStrength
-CURRENT_TAU = 15.   # 15s time constant
 TEMP_TAU = 5.   # 5s time constant
 DISCONNECT_TIMEOUT = 5.  # wait 5 seconds before going offroad after disconnect so you get an alert
 PANDA_STATES_TIMEOUT = round(1000 / SERVICE_LIST['pandaStates'].frequency * 1.5)  # 1.5x the expected pandaState frequency
 ONROAD_CYCLE_TIME = 1  # seconds to wait offroad after requesting an onroad cycle
+
+_FW_VERSION_RE = re.compile(r"^custom (.+)-CLEAN$")
+
 
 class Chestnut:
   # flash before going onroad, modeld ignores chestnut until the product string matches
@@ -52,6 +59,8 @@ class Chestnut:
     self.last_attempt = 0.
     self.flashed = False
     self.mismatch = False
+    self.last_error: str | None = None
+    self.last_status: dict | None = None
 
   @property
   def flashing(self) -> bool:
@@ -66,8 +75,15 @@ class Chestnut:
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     cloudlog.event("chestnut flash done", returncode=ret.returncode, output=ret.stdout[-1000:], error=ret.returncode != 0)
     self.flashed = ret.returncode == 0
+    self.last_error = None if self.flashed else ret.stdout[-500:]
 
-  def update(self, offroad: bool, usb_state: list[dict]) -> None:
+  def update(self, offroad: bool, usb_state: list[dict], params: Params) -> None:
+    try:
+      self._update(offroad, usb_state)
+    finally:
+      self._write_status(params, usb_state)
+
+  def _update(self, offroad: bool, usb_state: list[dict]) -> None:
     self.mismatch = any(is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True) and
                         d["product"] != CHESTNUT_USB_PRODUCT for d in usb_state)
     if not self.mismatch:
@@ -86,6 +102,29 @@ class Chestnut:
     cloudlog.warning(f"chestnut firmware out of date, flashing (attempt {self.attempts})")
     self.thread = threading.Thread(target=self.flash, daemon=True)
     self.thread.start()
+
+  def _write_status(self, params: Params, usb_state: list[dict]) -> None:
+    """One-way export for pitstop's GPU card, written on change only since this runs every loop."""
+    detected_version = None
+    for d in usb_state:
+      if is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True):
+        m = _FW_VERSION_RE.match(d["product"])
+        detected_version = m.group(1) if m else (d["product"] or None)
+        break
+    status = {
+      "detected_version": detected_version,
+      "expected_version": CHESTNUT_FW_VERSION,
+      "mismatch": self.mismatch,
+      "in_progress": self.thread is not None and self.thread.is_alive(),
+      "attempt": self.attempts,
+      "max_attempts": self.MAX_ATTEMPTS,
+      "flashed": self.flashed,
+      "failed": self.failed,
+      "last_error": self.last_error,
+    }
+    if status != self.last_status:
+      params.put("ChestnutFlashStatus", json.dumps(status))
+      self.last_status = status
 
 
 ThermalBand = namedtuple("ThermalBand", ['min_temp', 'max_temp'])
@@ -202,8 +241,10 @@ def hw_state_thread(end_event, hw_queue):
 def hardware_thread(end_event, hw_queue) -> None:
   system_stats = LinuxSystemStats() if sys.platform == "linux" else None
   pm = messaging.PubMaster(['deviceState'])
-  sm = messaging.SubMaster(["peripheralState", "gpsLocationExternal", "selfdriveState", "pandaStates", "chestnutState"], poll="pandaStates")
+  sm = messaging.SubMaster(["peripheralState", "gpsLocationExternal", "selfdriveState", "pandaStates", "chestnutState", "carState", "selfdriveStateSP"],
+                           poll="pandaStates")
 
+  parked_pause, can_sock = ParkedPause(), None
   count = 0
 
   onroad_conditions: dict[str, bool] = {
@@ -236,7 +277,9 @@ def hardware_thread(end_event, hw_queue) -> None:
   in_car = False
   engaged_prev = False
   pwrsave = False
+  network_metered_prev: bool | None = None
   offroad_cycle_count = 0
+  pause_enabled = False
 
   params = Params()
   power_monitor = PowerMonitoring()
@@ -285,6 +328,20 @@ def hardware_thread(end_event, hw_queue) -> None:
         onroad_conditions["ignition"] = False
         cloudlog.error("panda timed out onroad")
 
+    # parked with the car on: stop after a few minutes, start again when the brake is pressed or the car leaves Park
+    if parked_pause.listening != (can_sock is not None):
+      can_sock = messaging.sub_sock("can") if can_sock is None else None
+    can = messaging.drain_sock(can_sock) if can_sock is not None else []
+    cs = sm["carState"]
+    parked = started_ts is not None and sm.alive["carState"] and sm.alive["selfdriveState"] and sm.alive["selfdriveStateSP"] and \
+             cs.gearShifter == car.CarState.GearShifter.park and cs.standstill and not sm["selfdriveState"].enabled and \
+             not sm["selfdriveStateSP"].mads.active
+    pause_before = parked_pause.paused
+    onroad_conditions["not_parked_long"] = not parked_pause.update(time.monotonic(), onroad_conditions["ignition"], pause_enabled, parked,
+                                                                   [(c.address, bytes(c.dat), c.src) for m in can[-20:] for c in m.can])
+    if parked_pause.paused != pause_before:
+      cloudlog.event("parked pause", paused=parked_pause.paused, refused=parked_pause.refused)
+
     # Run at 2Hz, plus either edge of ignition
     ign_edge = (started_ts is not None) != all(onroad_conditions.values())
     if (sm.frame % round(SERVICE_LIST['pandaStates'].frequency * DT_HW) != 0) and not ign_edge:
@@ -321,12 +378,12 @@ def hardware_thread(end_event, hw_queue) -> None:
     msg.deviceState.screenBrightnessPercent = HARDWARE.get_screen_brightness()
 
     set_usb_state(msg.deviceState, last_hw_state.usb_state)
-    chestnut.update(started_ts is None, last_hw_state.usb_state)
+    chestnut.update(started_ts is None, last_hw_state.usb_state, params)
     chestnut_state = sm["chestnutState"]
     chestnut_valid = sm.alive["chestnutState"] and sm.valid["chestnutState"]
     chestnut_status.update(started_ts is None or not onroad_conditions["ignition"], branch, last_hw_state.usb_state, chestnut.failed,
                            params.get_bool("ChestnutLoading"), params.get("ChestnutActive"),
-                           chestnut_state if chestnut_valid else None, set_offroad_alert_if_changed)
+                           chestnut_state if chestnut_valid else None, set_offroad_alert_if_changed, params)
     # this subset is only used for offroad
     temp_sources = [
       msg.deviceState.memoryTempC,
@@ -373,11 +430,9 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     startup_conditions["not_flashing_chestnut"] = not chestnut.flashing
 
-    # ensure device is fully booted
-    startup_conditions["device_booted"] = startup_conditions.get("device_booted", False) or HARDWARE.booted()
-
     # user-forced status
     offroad_mode = params.get_bool("OffroadMode")
+    pause_enabled = params.get_bool("PauseWhenParked")
     startup_conditions["not_always_offroad"] = not offroad_mode
     onroad_conditions["not_always_offroad"] = not offroad_mode
 
@@ -502,7 +557,10 @@ def hardware_thread(end_event, hw_queue) -> None:
         except Exception:
           cloudlog.exception("failed to save offroad status")
 
-    params.put_bool("NetworkMetered", msg.deviceState.networkMetered)
+    # a param write is a file write and two fsyncs, which keep the storage from going idle. only write on change
+    if msg.deviceState.networkMetered != network_metered_prev:
+      params.put_bool("NetworkMetered", msg.deviceState.networkMetered)
+      network_metered_prev = msg.deviceState.networkMetered
 
     now_ts = time.monotonic()
     if off_ts:

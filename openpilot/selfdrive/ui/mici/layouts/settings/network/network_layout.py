@@ -40,13 +40,19 @@ class NetworkLayoutMici(NavScroller):
 
     def tethering_password_clicked():
       tethering_password = self._wifi_manager.tethering_password
+      # WPA2 passphrases are 8 to 63 characters, NetworkManager rejects anything else
       dlg = BigInputDialog("enter password...", tethering_password, minimum_length=8,
-                           confirm_callback=tethering_password_callback)
+                           confirm_callback=tethering_password_callback, text_validator=lambda text: len(text) <= 63)
       gui_app.push_widget(dlg)
 
     txt_tethering = gui_app.texture("icons_mici/settings/network/tethering.png", 64, 54)
     self._tethering_password_btn = BigButton("tethering password", "", txt_tethering)
     self._tethering_password_btn.set_click_callback(tethering_password_clicked)
+
+    # both at once: on a phone's hotspot, and a Wi-Fi for the car's browser (pitstop/tesla_wifi.py)
+    self._tesla_wifi_btn = BigParamControl("tesla wi-fi", "TeslaWifi",
+                                           description="Stay on your phone's hotspot and share a Wi-Fi with the Tesla at the same time. Its name ends in " +
+                                                       "-tesla, the password is the tethering password. In the Tesla's browser open 100.100.0.1/tesla")
 
     # ******** Network Metered ********
     def network_metered_callback(value: str):
@@ -96,6 +102,7 @@ class NetworkLayoutMici(NavScroller):
       self._network_metered_btn,
       self._tethering_toggle_btn,
       self._tethering_password_btn,
+      self._tesla_wifi_btn,
       # /* Advanced settings
       self._roaming_btn,
       self._apn_btn,

@@ -7,6 +7,27 @@ order: 1
 remote_configurable: true
 description: Lateral control, lane changes, and steering behavior
 sections:
+- id: lane_guard
+  title: Lane Guard
+  description: ''
+  items:
+  - key: LaneGuardEnabled
+    widget: toggle
+    title: Lane Guard (Alpha)
+    description: Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. Off while Blendful
+      is on.
+  - key: WideTurns
+    widget: toggle
+    title: Wider Turns (Alpha)
+    description: Takes tight turns a few inches wider, because the back wheels cut inside.
+  - key: RouteTurns
+    widget: toggle
+    title: Smarter Turns (Alpha)
+    description: "Below 20 mph only: before a corner the blinker makes the turn, at the right moment and at 15 mph or less. From 20 mph up it changes nothing."
+  - key: TurnPlanFollow
+    widget: toggle
+    title: Stronger Turns (Alpha)
+    description: Steers more into a turn you signaled for when the car turns too wide or gives up halfway. Below 18 mph. Not driven on a Tesla yet.
 - id: mads
   title: Modular Assistive Driving System (MADS)
   description: ''
@@ -14,7 +35,9 @@ sections:
   - key: Mads
     widget: toggle
     title: Enable Modular Assistive Driving System (MADS)
-    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement.
+    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement. On Tesla HW1, one
+      pull of the cruise stalk starts cruise and steering, and pushing it away turns both off. Turn Unified Engagement Mode off
+      to start them with two separate pulls.
     enablement:
     - $ref: '#/macros/offroad'
   sub_panels:
@@ -33,6 +56,11 @@ sections:
       enablement:
       - $ref: '#/macros/offroad'
       - $ref: '#/macros/mads_full_platforms'
+      - type: not
+        condition:
+          type: capability
+          field: brand
+          equals: tesla
     - key: MadsUnifiedEngagementMode
       widget: toggle
       title: Unified Engagement Mode (UEM)
@@ -87,7 +115,7 @@ sections:
       min: 0
       max: 10
       step: 1
-      unit: second
+      unit: s
       enablement:
       - type: param
         key: BlinkerPauseLateralControl
@@ -105,11 +133,9 @@ sections:
     title: Enforce Torque Lateral Control
     description: Enable this to enforce sunnypilot to steer with Torque lateral control.
     visibility:
-    - type: not
-      condition:
-        type: capability
-        field: steer_control_type
-        equals: angle
+    - type: capability
+      field: torque_allowed
+      equals: true
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability
@@ -132,11 +158,9 @@ sections:
       title: Lateral Jerk Torque Controller
       description: Looks ahead at planned steering to reduce sudden corrections, so the wheel moves more smoothly through turns. Works with Self-Tune and custom tuning. Thanks to @twilsonco for the implementation.
       visibility:
-      - type: not
-        condition:
-          type: capability
-          field: steer_control_type
-          equals: angle
+      - type: capability
+        field: torque_allowed
+        equals: true
       enablement:
       - $ref: '#/macros/offroad'
       - type: param
@@ -183,9 +207,9 @@ sections:
         values:
           'true': (Real-Time & Offline)
           'false': (Offline Only)
-      min: 0.1
+      min: 0.01
       max: 5.0
-      step: 0.1
+      step: 0.01
       unit: m/s²
       enablement:
       - type: param
@@ -205,7 +229,7 @@ sections:
         values:
           'true': (Real-Time & Offline)
           'false': (Offline Only)
-      min: 0.0
+      min: 0.01
       max: 1.0
       step: 0.01
       enablement:
@@ -224,7 +248,7 @@ sections:
       description: Select the version of Torque Control Tune to use.
       options:
       - value: ''
-        label: Default
+        label: Default (v1.0)
       - value: 1.0
         label: v1.0
       - value: 0.0

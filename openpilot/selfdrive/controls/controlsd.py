@@ -13,16 +13,21 @@ from openpilot.common.swaglog import cloudlog
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from openpilot.selfdrive.controls.lib.lane_guard import STOCK, TUNES, LaneGuard
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
+from openpilot.selfdrive.controls.lib.wide_turns import wide_turn_curvature
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
+from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
+from openpilot.sunnypilot.selfdrive.controls.lib.corner_guard import CornerGuard
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import TURN_PLAN_FAR_LEAD, LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
@@ -52,6 +57,10 @@ class Controls(ControlsExt):
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+
+    self.lane_guard = LaneGuard(TUNES.get(self.CP.brand, STOCK))
+    self.lane_turn_gain = LaneTurnGain()
+    self.corner_guard = CornerGuard()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -91,7 +100,7 @@ class Controls(ControlsExt):
     self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
 
     # Update Torque Params
-    if self.CP.lateralTuning.which() == 'torque':
+    if isinstance(self.LaC, (LatControlTorque, LatControlTorqueV0)):
       torque_params = self.sm['lateralTorqueParameters']
       if self.sm.all_checks(['lateralTorqueParameters']) and torque_params.useParams:
         self.LaC.update_torque_parameters(torque_params.latAccelFactorFiltered, torque_params.latAccelOffsetFiltered,
@@ -137,12 +146,34 @@ class Controls(ControlsExt):
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, self.CP_SP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
 
+    # Lane Guard: a small steering nudge on top of the model, 0 unless turned on
+    lane_guard_curvature = self.lane_guard.update(CS.vEgo, model_v2, self.lane_guard_enabled and CC.latActive, CS.leftBlinker or CS.rightBlinker,
+                                                  self.left_hand_traffic, driver_steering=CS.steeringPressed)
+
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
     if self.sm.valid['lateralManeuverPlan']:
       new_desired_curvature = self.sm['lateralManeuverPlan'].desiredCurvature if CC.latActive else self.curvature
     else:
-      new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+      model_curvature = model_v2.action.desiredCurvature
+      # Stronger turns: in a signaled turn, follow the model's planned path where its steering request lags it
+      if CC.latActive and self.turn_plan_follow:
+        turn_direction = self.sm['modelDataV2SP'].laneTurnDirection if self.sm.alive['modelDataV2SP'] else None
+        plan_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x))
+        far_k = plan_curvature(list(model_v2.orientationRate.t), list(model_v2.orientationRate.z), list(model_v2.velocity.x), TURN_PLAN_FAR_LEAD)
+        model_curvature = self.lane_turn_gain.update(model_curvature, CS.vEgo, turn_direction, True, plan_k, far_k, self.curvature,
+                                                     CS.steeringTorque, CS.steeringPressed)
+      # Wider turns: last, so the rear wheels clear whatever path was chosen
+      if self.wide_turns:
+        model_curvature = wide_turn_curvature(model_curvature, self.CP.wheelbase)
+      # after a corner: no second one to the same side where the map has none. Runs always, it has to have seen the corner
+      if self.sm.updated['roadAheadSP'] and self.sm.valid['roadAheadSP']:
+        self.corner_guard.road_ahead(self.sm['roadAheadSP'], self.sm.frame * DT_CTRL)
+      model_curvature = self.corner_guard.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker, self.sm.frame * DT_CTRL,
+                                                 DT_CTRL, CC.latActive and self.corner_guard_enabled)
+      new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
+    if not (CC.latActive and self.turn_plan_follow) or self.sm.valid['lateralManeuverPlan']:
+      self.lane_turn_gain.reset()
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
     lat_delay = self.sm["lateralDelay"].lateralDelay + LAT_SMOOTH_SECONDS
 
@@ -195,7 +226,7 @@ class Controls(ControlsExt):
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
 
-    if self.get_lat_active(self.sm):
+    if self.lat_active:
       CO = self.sm['carOutput']
       if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
         self.steer_limited_by_safety = abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > \

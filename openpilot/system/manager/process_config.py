@@ -8,6 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.common.hardware.hw import Paths
+from openpilot.system.ci_runner import runner_configured
 
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
@@ -65,17 +66,34 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
+def road_ahead(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and (params.get_bool("RouteTurns") or params.get_bool("CornerGuard"))
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
 def livestream(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool("IsLiveStreaming")
 
-def use_copyparty(started, params, CP: car.CarParams) -> bool:
-  return bool(params.get_bool("EnableCopyparty"))
+def streaming(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # livestream, or the RiView app on the local network while driving
+  return livestream(started, params, CP) or (started and params.get_bool("OpviewEnabled"))
+
+def opview(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # the RiView web app is served on and offroad, so a phone can open it before the drive
+  return params.get_bool("OpviewEnabled")
+
+def use_bridge(started, params, CP: car.CarParams) -> bool:
+  return params.get_bool("BridgeEnabled")
 
 def use_pitstop(started, params, CP: car.CarParams) -> bool:
   return bool(params.get_bool("PitStopEnabled"))
+
+def ci_runner(started, params, CP: car.CarParams) -> bool:
+  return COMMA_HARDWARE and not started and runner_configured()
+
+def use_copyparty(started, params, CP: car.CarParams) -> bool:
+  return bool(params.get_bool("EnableCopyparty"))
 
 def sunnylink_ready_shim(started, params, CP: car.CarParams) -> bool:
   """Shim for sunnylink_ready to match the process manager signature."""
@@ -113,11 +131,11 @@ def and_(*fns):
   return lambda *args: operator.and_(*(fn(*args) for fn in fns))
 
 procs = [
-  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid"),
+  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", always_run),
 
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
   NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
-  NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, notcar)),
+  NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(streaming, notcar)),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
 
   NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(driverview, livestream), enabled=not WEBCAM),
@@ -129,6 +147,7 @@ procs = [
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", and_(only_onroad, is_stock_model)),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
+  PythonProcess("roadaheadd", "openpilot.pitstop.road_ahead", road_ahead),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
@@ -156,24 +175,20 @@ procs = [
   PythonProcess("lateral_maneuversd", "openpilot.tools.lateral_maneuvers.lateral_maneuversd", lat_maneuver),
   PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
-  PythonProcess("modem", "openpilot.common.hardware.comma.modem", always_run, enabled=COMMA_HARDWARE),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploader_ready),
   PythonProcess("statsd", "openpilot.sunnypilot.system.statsd", always_run),
 
   # debug procs
-  NativeProcess("bridge", "openpilot/cereal/messaging", ["./bridge"], notcar),
-  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),
+  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(streaming, or_(notcar, use_bridge))),
+  PythonProcess("opview_web", "openpilot.system.webrtc.opview_web", opview),
   PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),
 
   # sunnylink <3
-  DaemonProcess("manage_sunnylinkd", "openpilot.sunnypilot.sunnylink.athena.manage_sunnylinkd", "SunnylinkdPid"),
+  DaemonProcess("manage_sunnylinkd", "openpilot.sunnypilot.sunnylink.athena.manage_sunnylinkd", "SunnylinkdPid", always_run),
   PythonProcess("sunnylink_registration_manager", "openpilot.sunnypilot.sunnylink.registration_manager", sunnylink_need_register_shim),
   PythonProcess("statsd_sp", "openpilot.sunnypilot.sunnylink.statsd", and_(always_run, sunnylink_ready_shim)),
-
-  # pitstop
-  PythonProcess("pitstop", "openpilot.pitstop.launcher", use_pitstop, enabled=True, restart_if_crash=True),
 ]
 
 # sunnypilot
@@ -191,6 +206,12 @@ procs += [
   PythonProcess("mapd_manager", "openpilot.sunnypilot.mapd.mapd_manager", always_run),
 
   PythonProcess("gps_fuser", "openpilot.sunnypilot.selfdrive.locationd.gps_fuser", only_onroad),
+
+  # pitstop
+  PythonProcess("pitstop", "openpilot.pitstop.server", use_pitstop),
+
+  # GitHub Actions runner for on-device CI, offroad only; does nothing unless one is set up (see openpilot/system/ci_runner.py)
+  PythonProcess("ci_runner", "openpilot.system.ci_runner", ci_runner),
 ]
 
 if os.path.exists("../../sunnypilot/sunnylink/uploader.py"):

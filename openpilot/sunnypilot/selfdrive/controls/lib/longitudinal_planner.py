@@ -5,23 +5,42 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
-from openpilot.cereal import messaging, custom
+import math
+import time
+
+from openpilot.cereal import messaging, custom, log
 from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
-from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
-from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import AccelBoostSP
+from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
+from openpilot.sunnypilot.selfdrive.controls.lib.follow_buffer import FollowBuffer
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LANE_CHANGE_SPEED_MIN
+from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn, TurnDirection
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_ahead import TurnAhead
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
+from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
+EventNameSP = custom.OnroadEventSP.EventName
+LaneChangeState = log.LaneChangeState
+
+
+class NoCurveSpeed:
+  def reset(self):
+    pass
+
+  def update(self, model, roll) -> float:
+    return 0.0
 
 
 class LongitudinalPlannerSP:
+  dt: float
+
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, mpc):
     self.events_sp = EventsSP()
     self.resolver = SpeedLimitResolver()
@@ -31,11 +50,25 @@ class LongitudinalPlannerSP:
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
-    self.accel_boost_sp = AccelBoostSP()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
 
     self.output_v_target = 0.
     self.output_a_target = 0.
+    self.stop_hold = StopHold()
+    self.mpc = mpc
+    self.follow_buffer = FollowBuffer()
+    self.route_turn = RouteTurn()
+    self.turn_ahead = TurnAhead()
+    self.turn_a_min = 0.  # how hard it may brake for the turn on the route
+
+  # LongitudinalPlanner assigns this every frame: a release shorter than the debounce keeps the stop
+  @property
+  def output_should_stop(self) -> bool:
+    return self.stop_hold.should_stop
+
+  @output_should_stop.setter
+  def output_should_stop(self, should_stop: bool) -> None:
+    self.stop_hold.update(should_stop)
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     CS = sm['carState']
@@ -65,14 +98,49 @@ class LongitudinalPlannerSP:
 
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
+
+    # slow down for the turn on the route that the blinker is on for
+    # modeld decides on lane changes by itself: never brake for a turn while the car changes lanes
+    changing = sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
+    if changing:
+      self.route_turn.lane_change_moves()
+    turn_speed = self.route_turn.speed(v_ego) if long_enabled and self.openpilot_longitudinal and not changing else math.inf
+    self.turn_a_min = 0.
+    if turn_speed < self.output_v_target:
+      self.output_v_target, self.output_a_target = turn_speed, a_ego
+      if turn_speed < v_ego:
+        self.turn_a_min = -self.route_turn.decel_max()
+    if turn_speed < math.inf and not long_override:
+      if self.route_turn.active:
+        if v_ego > self.route_turn.turn_speed + 1.5:  # below it "Turning Left" takes over
+          left = self.route_turn.direction == TurnDirection.turnLeft
+          self.events_sp.add(EventNameSP.routeTurnLeft if left else EventNameSP.routeTurnRight)
+    if self.turn_ahead.saying != TurnDirection.none and not self.route_turn.active:  # words only, the plan is done
+      left = self.turn_ahead.saying == TurnDirection.turnLeft
+      self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
+    if self.route_turn.hold and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
+      self.events_sp.add(EventNameSP.laneChangeHeld)
     return self.output_v_target, self.output_a_target
 
+  def _update_curve_speed(self) -> None:
+    # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
+    scc_curves = self.scc.vision.enabled and self.openpilot_longitudinal
+    if scc_curves != isinstance(self.curve_speed, NoCurveSpeed):
+      self.curve_speed = NoCurveSpeed() if scc_curves else CurveSpeed(self.dt)
+
   def update(self, sm: messaging.SubMaster) -> None:
-    if self.accel_boost_sp.update_params():
-      self.accel_boost = self.accel_boost_sp if self.accel_boost_sp.enabled and self.openpilot_longitudinal else AccelBoost()
+    self._update_curve_speed()
 
     self.events_sp.clear()
     self.e2e_alerts_helper.update(sm, self.events_sp)
+    CS = sm['carState']
+    self.route_turn.sides.update(sm['modelV2'])
+    self.route_turn.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), CS.gasPressed)
+    self.turn_ahead.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic())
+
+    # full buffer while the lead brakes hard at speed or the last solve predicted a collision
+    self.mpc.follow_buffer_removed = self.follow_buffer.update(self.mpc.x_sol[:, 1], sm['carState'].vEgo,
+                                                               sm['radarState'].leadOne, self.mpc.crash_cnt > 0)
 
   def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
     plan_sp_send = messaging.new_message('longitudinalPlanSP')

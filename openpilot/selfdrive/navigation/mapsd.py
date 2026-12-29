@@ -8,13 +8,15 @@ from msgq.visionipc import VisionIpcServer
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
-from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.helpers import latest_position
+from openpilot.selfdrive.navigation.offline_renderer import OfflineRenderer
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import SIZE, MapRenderer
 from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 
 RETRY_SECONDS = 10
+HOSTED_RETRY = 1800.  # s with the maps on the device before the hosted one is tried again
 
 
 class MapsD:
@@ -24,6 +26,7 @@ class MapsD:
     self.route = np.empty((0, 2))
     self.prefetched = False
     self.retry_at = 0.0
+    self.hosted_at = 0.0
 
   def update(self, sm) -> tuple[np.ndarray, int]:
     """The map frame for the latest messages: black with a zero timestamp without a usable map, never stale."""
@@ -34,27 +37,39 @@ class MapsD:
         self.tracker = RouteTracker(route) if len(route) >= 2 else None  # progress along the route starts over
         self.prefetched = False
     now = time.monotonic()
-    source = latest_gps_source(sm)
+    position = latest_position(sm)
     try:
       if self.tracker is not None and now >= self.retry_at:
         if self.renderer is None:
-          self.renderer = MapRenderer(PMTiles(RemoteTiles()))
+          self.renderer = self.new_renderer(now)
         if not self.prefetched:
           # TODO: fetch the tiles more intelligently on demand
           # Every tile the route can show is fetched up front, so each render below is a cache hit.
           self.renderer.prefetch(self.route)
           self.prefetched = True
-        if source is not None:
-          gps = sm[source]
+        if position is not None:
           # As in training, the map is centered on the route and headed along it, not at the GPS fix.
-          image, valid = self.renderer.render(*self.tracker.snap(gps.longitude, gps.latitude), self.route)
+          image, valid = self.renderer.render(*self.tracker.snap(position.longitude, position.latitude), self.route)
           if valid:
-            return image, sm.logMonoTime[source]
+            return image, position.log_mono_time
     except Exception:  # a failed fetch, or a corrupt cached tile
       cloudlog.exception('mapsd.render_failed')
       self.close()  # a changed archive needs a fresh reader
       self.retry_at = now + RETRY_SECONDS
     return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
+
+  def new_renderer(self, now: float) -> MapRenderer:
+    if now >= self.hosted_at:
+      try:
+        return MapRenderer(PMTiles(RemoteTiles()))
+      except Exception:
+        offline = OfflineRenderer()
+        if not offline.covers(self.route):
+          raise
+        cloudlog.warning("mapsd: the hosted map does not answer, using the maps on the device")
+        self.hosted_at = now + HOSTED_RETRY
+        return offline
+    return OfflineRenderer()
 
   def close(self):
     if self.renderer is not None:
@@ -65,7 +80,7 @@ class MapsD:
 
 def main():
   rk = Ratekeeper(20.0)
-  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'navRoute'])
+  sm = messaging.SubMaster(['gpsLocation', 'gpsLocationExternal', 'carStateSP', 'navRoute'])
   server = VisionIpcServer('mapsd')
   server.create_buffers_with_sizes(VisionStreamType.VISION_STREAM_MAP, 4, SIZE, SIZE, SIZE * SIZE, SIZE, SIZE * SIZE)
   server.start_listener()

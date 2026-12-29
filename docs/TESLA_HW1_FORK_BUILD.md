@@ -1,6 +1,24 @@
 # Tesla HW1 fork: build and update checklist
 
-How this fork (`mobilefoodexperts/openpilot`, branch `sunnypilot-nov-2026` and later) is kept current with sunnypilot, and what must stay true so a **comma 4** can install it.
+How this fork (`mobilefoodexperts/openpilot`, branches `sunnypilot-nov-2026`, `sunnypilot-dec-2026` and later) is kept current with sunnypilot, and what must stay true so a **comma 4** can install it.
+
+## Current method (since Dec 27 2026): start from P6g9YHK6
+
+`sunnypilot-dec-2026-v2` is P6g9YHK6 `master` e584c1b69 (Dec 24 2026, sunnypilot `2026.12.24-226`, opendbc ce802aca) plus our few fixes. P6g9YHK6 now merges sunnypilot with real merges, so use it as the base instead of the synthetic three-way merge below (kept for history: it describes `sunnypilot-nov-2026` and `sunnypilot-dec-2026`).
+
+To update: push their new commits as `sync/p6-<commit>` in both repos, `git merge` them into the current branch (opendbc first, then pin it here), and open draft PRs against the sync branches: each PR then shows exactly what we change.
+
+What we add:
+- opendbc: brake rule same as the panda, a CAN error when the Bosch radar goes quiet, one GTW_status ignition counter per bus, and tests.
+- opendbc `has_bsm`: only the Model S HW1 claims blind-spot monitoring. Theirs reads the parking sensors on that car only but claims it for every Tesla. We also read them on the Model X HW1 (`BSM_CARS`): a detected car blocks the lane change, but the car only joins `BSM_PROVEN_CARS` after a drive shows the flags match real traffic.
+- PitStop refuses a reboot, a restart, a backup restore and system settings while the car is on (theirs asks for a confirmation).
+- `.gitmodules` points opendbc to `mobilefoodexperts/opendbc`.
+
+Dropped because theirs replaces it: our PitStop launcher and venv sync (they bundle aiohttp), the offroad-only block on every PitStop change (theirs gates settings one by one and refuses CAN sends while the car is on).
+
+On Dec 27 2026 `sunnypilot-dec-2026` was moved to this build. The old one is kept as `archive/sunnypilot-dec-2026-before-dec27`.
+
+**Door bug in our older builds:** the Nov 25 change to lowercase `"open"` was wrong. The DBC parser upper-cases value names, so `sunnypilot-nov-2026` and the old `sunnypilot-dec-2026` never detect an open door. This build does.
 
 ## Where things live
 
@@ -29,7 +47,8 @@ The HW1 changes that must survive every update are listed in `opendbc/car/tesla/
 
 The fork's history isn't linked to sunnypilot's by real merges, so a plain `git merge` sees no common base. Use a three-way merge with an explicit base:
 
-1. Note the sunnypilot commit the fork last synced to (`BASE`). The Nov 2026 build merged sunnypilot master `6732fcc52`, so that is `BASE` for the next update (that build itself used `94ed0608e`).
+1. Note the sunnypilot commit the fork last synced to (`BASE`). History: the Nov 2026 build (`sunnypilot-nov-2026`) used `94ed0608e` and merged sunnypilot master `6732fcc52`. The Dec 2026 build (`sunnypilot-dec-2026`) used `6732fcc52` and merged `ae20d7e30` = sunnypilot master `3c60e59e0` (Dec 14) + comma openpilot 1.0 `5df3948e3` (Dec 15), kept on branch `sync/sp-3c60e59e0-comma-1.0`; that commit is `BASE` for the next update.
+   - To bring in a comma release sunnypilot hasn't synced yet: `git merge commaai/openpilot master` into sunnypilot master first (sunnypilot's sync merges are real merges, so git finds the base). Keep sunnypilot's `.lfsconfig`, README and LFS model files (comma's new LFS objects aren't in sunnypilot's store; check with the Hugging Face LFS batch API).
 2. `git commit-tree <fork-tree> -p BASE -p <fork-head>` to make a commit that sits on top of `BASE`, check it out, then `git merge upstream/master` (fetch with `--shallow-since` a few days before `BASE` so git can see the base).
 3. Conflict policy:
    - Model code (`selfdrive/modeld`, `sunnypilot/modeld_v2`, `sunnypilot/models`, chestnut, model UI), tinygrad, panda, AGNOS, CI, tools: take **sunnypilot's**. Models are compiled for a specific tinygrad and selector version; mixing breaks them.
@@ -40,7 +59,7 @@ The fork's history isn't linked to sunnypilot's by real merges, so a plain `git 
 
 ## Prebuilt branch (faster install)
 
-A `-prebuilt` branch has everything already compiled, so the comma skips the long build on install. The driving models are compiled for the comma's own GPU, so a prebuilt can only be made **on a comma** (sunnypilot does the same with its own devices; the original fork's GitHub-runner workflow relied on model files copied from a device and broke whenever tinygrad changed, so it was not carried over).
+A `-prebuilt` branch has everything already compiled, so the comma skips the long build on install. GitHub can make it without a comma (checked Dec 28 2026): `.github/workflows/sunnypilot-build-prebuilt.yaml` builds in the AGNOS system image on an arm runner and takes the driving models, compiled for the comma's GPU, from sunnypilot's public model store. That works only while our models and our `tinygrad_repo` commit are in that store. It publishes `<branch>-prebuilt`. **Waiting:** GitHub has disabled Actions for this repository, and only GitHub Support can turn it back on. Until then the way below, on a comma, is the only one:
 
 1. Install the source branch on the comma and confirm it builds and drives.
 2. Enable SSH on the comma (Settings → Developer → SSH keys: a GitHub username whose keys include the PC's key).
@@ -106,18 +125,20 @@ Nothing on community.sunnypilot.ai covers HW1/AP1 S/X; these are the general les
 ## Known limits
 
 - `updated.py` `sync_venv()` builds a **relocatable** `.venv` in the staging dir (a default uv venv hard-codes its path and breaks when the update is moved into place) and never fails an update: if uv is missing or the sync fails it removes `.venv`, and `launch_chffrplus.sh` uses AGNOS's `/usr/local/venv` like upstream. On a fresh install there is no `.venv`, so PitStop (needs `aiohttp`) may not start until the first update.
-- PitStop runs on port 8082 (copyparty owns 8080; :80 still redirects to PitStop), creates `/data/pitstop` itself, and starts through `pitstop/launcher.py`, which idles instead of crash-looping if PitStop can't start. It refuses every change (settings, backup restore, reboot, CAN send) unless `IsOffroad` is set, because it has no login and anyone on the same Wi-Fi can reach it.
-- Legacy Model S/X (HW1-3) report **no blind-spot sensors** (`has_bsm` in opendbc's `sunnypilot/car/interfaces.py`): `update_legacy` never fills blind-spot data, so BSM-gated lane-change features stay off.
-- To confirm on the car: `safety/ignition.h` treats any `0x201` frame on bus 0/2 as ignition on (from the original fork). If HW1 sends 0x201 while parked, the comma would never go offroad (no updates, 12 V drain).
+- PitStop runs on port 8080, and port 80 is sent to it. copyparty uses 8080 too, so don't turn both on. With the car on it only changes settings from its own pages, and refuses a reboot, a restore, CAN sends and system keys. It has an optional lock.
+- Legacy Model S/X other than the Model S HW1 report **no blind-spot sensors** (`has_bsm` in opendbc's `sunnypilot/car/interfaces.py`): the Model X HW1 flags are unproven and the other cars never fill them, so BSM-gated lane-change features stay off.
+- `safety/ignition.h` treats any `0x201` frame on bus 0/2 as ignition on (from the original fork). Our 2016 Model X never sends it (all logs up to Dec 28 2026) and its comma does go offroad after parking. A car that sends it while parked would keep the comma on: no updates, 12 V drain.
 - PitStop only sends CAN messages while the car is off (`selfdrive/controls/lib/can_api/handler.py`), so it can never compete with `card` for `sendcan` while driving.
 - The fork's static model `.pkl` self-heal and `chestnut_link.py` were removed in Nov 2026: sunnypilot removed model chunking (#38941), and they would have made every update fail.
 - PitStop's Chestnut flash/overheat and model-provisioning cards show empty, because nothing writes those params any more.
+- `.lfsconfig` leaves out `big_driving_tinygrad.pkl` (765 MB): nothing loads it, because `chestnut_compiled()` is always False. A Chestnut runs a model picked in Settings > Models. If comma's own big model is ever turned on here, take that line out (a test checks this).
 
 ## Check on the first HW1 drive (from the Nov 25 2026 car-code review)
 
-- **Cruise set speed:** `carstate.py` reads `DI_digitalSpeed` (bit 48) as the set speed; the DBC note and `todo_HW1.md` #5 say the Unity and xnor layouts disagree on which of bit 32/48 is the set speed. Set cruise to e.g. 60 and check that openpilot's MAX shows 60 (not the current speed). If it follows the speedometer, switch to `DI_cruiseSet`.
+- **Cruise set speed:** `carstate.py` reads `DI_digitalSpeed` (bit 48) as the set speed; the DBC note and `todo_HW1.md` #5 say the Unity and xnor layouts disagree on which of bit 32/48 is the set speed. Set cruise to e.g. 60 and check that openpilot's MAX shows 60 (not the current speed). If it follows the speedometer, switch to `DI_cruiseSet`. Fine on our 2016 Model X: its logs of Nov 27 2026 hold steady at 67, 70 and 80 while the speed moves.
 - **Radar:** HW1 is configured with the Bosch radar on bus 1 (`radarUnavailable` is only set for S HW2). If the comma shows a radar error that blocks engaging, the radar bus isn't reaching the panda; then make `radarUnavailable` depend on the radar messages being present.
-- **Brake:** the panda treats `driverBrakeStatus` 0/3 (undefined/SNA) as pressed, openpilot only 2. A "controls mismatch" right after engaging points here.
-- **Ignition / offroad:** see the 0x201 note above (park check).
-- Fixed Nov 25 2026: door-open was never detected (DBC values are lowercase `"open"`).
+- **Brake:** fixed in the Dec 2026 build: openpilot and the panda both treat `driverBrakeStatus` 0/2/3 as pressed and only 1 as released. If the comma shows "brake pressed" while you are off the pedal, the car is sending 0 or 3 (undefined/SNA) - look at the brake signal in the logs.
+- **Ignition / offroad:** see the 0x201 note above. Fine on our 2016 Model X.
+- Door-open: the Nov 25 2026 "fix" was wrong and broke detection, see the top of this page.
+- Fixed Dec 15 2026 (pre-drive review of the Dec build): the Bosch radar's last frame was repeated forever when the radar went quiet (now a radar CAN error, and 20 Hz instead of 100 Hz); the panda reads `DI_cruiseState` as 4 bits (8-15 never engage); GTW_status ignition keeps one counter per bus. The 0x201 (SDM1) ignition rule is unchanged: check the park/offroad behavior on the first drive.
 - Static analysis: ruff passes; `ty` still reports ~16 type-only errors (PitStop/CAN-API schema dicts and type ripple from the fork's opendbc). Not runtime problems.

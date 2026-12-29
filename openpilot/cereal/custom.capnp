@@ -360,6 +360,15 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
+    cruiseOnly @26;
+    jetlinkReady @27;  # used by the tesla-jetlink build
+    jetlinkLost @28;  # used by the tesla-jetlink build
+    cruiseEndedByCar @29;
+    routeTurnLeft @30;
+    routeTurnRight @31;
+    routeTurnAheadLeft @32;
+    routeTurnAheadRight @33;
+    laneChangeHeld @34;
   }
 }
 
@@ -453,6 +462,40 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+
+  # position from the car's own GPS, for cars that broadcast it
+  carGpsValid @1 :Bool;
+  carGpsLatitude @2 :Float64;
+  carGpsLongitude @3 :Float64;
+  carGpsBearing @4 :Float32;  # deg, negative if unknown
+  carGpsAccuracy @5 :Float32;  # m
+
+  # the car's own follow distance setting, 1 (closest) to 7 (farthest), 0 if unknown
+  accFollowDistance @6 :UInt8;
+
+  body @7 :Body;
+
+  # body, drivetrain and climate readouts, for display only (Tesla HW1 so far). NaN or empty when the car doesn't send them.
+  struct Body {
+    valid @0 :Bool;
+    cabinTemp @1 :Float32;  # C
+    outsideTemp @2 :Float32;  # C
+    accelPedal @3 :Float32;  # 0 to 1
+    motorTorque @4 :Float32;  # Nm, negative is regen
+    motorRpm @5 :Float32;
+    brakeStroke @6 :Float32;  # mm of brake pedal rod travel
+    configValid @7 :Bool;  # the car's configuration (below) was received
+    airSuspension @8 :Bool;
+    dualMotor @9 :Bool;
+    rightHandDrive @10 :Bool;
+    country @11 :Text;
+    parkSensorsFront @12 :List(UInt16);  # cm, left to right, 500 nothing in range, 511 off
+    parkSensorsRear @13 :List(UInt16);  # cm, left to right
+    screenHeight @14 :UInt8;  # height last picked on the screen this drive, 0 none, 1 Low to 4 Very High
+    autoHeightEnabled @15 :Bool;
+    autoHeightAsked @16 :UInt8;  # height Auto Height asked for last, 0 none yet
+    autoHeightResult @17 :Text;  # what Auto Height did at the last shift
+  }
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {
@@ -495,7 +538,15 @@ struct GpsLocationSP @0xcb9fd56c7057593a {
   fused @8 :Bool;  # false while passing the raw fix through
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+struct RoadAheadSP @0xc2243c65e0340384 {
+  lanes @0 :UInt8;  # going the car's way, 0 unknown
+  left @1 :List(Float32);  # m to the next streets on that side, nearest first
+  right @2 :List(Float32);
+  noLaneLeft @3 :Bool;  # nothing on that side going our way
+  noLaneRight @4 :Bool;
+  oneWay @5 :Bool;
+  streetOff @6 :Float32;  # m from the car to the middle of the street it is on, -1 unknown
+  streetPoints @7 :List(Float32);  # deg from the car's direction to the street's: here, 12 m on and 25 m on. Right is positive
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

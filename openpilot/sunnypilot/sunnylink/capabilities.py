@@ -12,6 +12,9 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDI
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
+from opendbc.car.tesla.values import CAR as TESLA_CAR, LEGACY_CARS
+
+HW1_CARS = (TESLA_CAR.TESLA_MODEL_S_HW1, TESLA_CAR.TESLA_MODEL_X_HW1)
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -39,11 +42,15 @@ CAPABILITY_FIELDS = (
   "is_sp_release",
   "is_development",
   "tesla_has_vehicle_bus",
+  "tesla_mads_stalk",
+  "tesla_set_speed_follow",
+  "tesla_coop_steering_available",
   "has_stop_and_go",
   "stock_longitudinal",
   "device_type",
   "subaru_has_sng",
   "hyundai_alpha_long_available",
+  "toyota_enhanced_bsm_available",
   "toyota_tss2",
   "custom_model_active",
 )
@@ -53,7 +60,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "has_longitudinal_control": "sunnypilot longitudinal control",
   "has_icbm": "ICBM enabled",
   "icbm_available": "ICBM available",
-  "torque_allowed": "torque steering (not available for angle steering vehicles)",
+  "torque_allowed": "torque steering (not available for angle or curvature steering vehicles)",
   "brand": "Vehicle brand",
   "pcm_cruise": "PCM cruise",
   "alpha_long_available": "Alpha Longitudinal available",
@@ -63,11 +70,15 @@ CAPABILITY_LABELS: dict[str, str] = {
   "is_sp_release": "SP release branch",
   "is_development": "Development branch",
   "tesla_has_vehicle_bus": "Tesla vehicle bus",
+  "tesla_mads_stalk": "Tesla HW1 MADS stalk toggle",
+  "tesla_set_speed_follow": "Tesla HW1 set speed follows the speed limit",
+  "tesla_coop_steering_available": "Tesla cooperative steering",
   "has_stop_and_go": "Stop and Go",
   "stock_longitudinal": "stock longitudinal",
   "device_type": "Device type",
   "subaru_has_sng": "Subaru Stop-and-Go available",
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
+  "toyota_enhanced_bsm_available": "Toyota Enhanced BSM available",
   "toyota_tss2": "Toyota TSS2 platform",
   "custom_model_active": "Non-Default model selected",
 }
@@ -89,6 +100,7 @@ CAR_CAPABILITY_FIELDS = (
   "subaru_has_sng",
   "hyundai_alpha_long_available",
   "toyota_tss2",
+  "toyota_enhanced_bsm_available",
 )
 
 # Explicit defaults for non-boolean capability fields
@@ -138,11 +150,14 @@ def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP) -> None:
   elif brand == "toyota":
     if bundle_platform:
       try:
-        caps["toyota_tss2"] = bool(TOYOTA_CAR[bundle_platform].config.flags & ToyotaFlags.TSS2)
+        flags = TOYOTA_CAR[bundle_platform].config.flags
+        caps["toyota_tss2"] = bool(flags & ToyotaFlags.TSS2)
+        caps["toyota_enhanced_bsm_available"] = not bool(flags & ToyotaFlags.SECOC)
       except KeyError:
         cloudlog.exception(f"capabilities: unknown toyota platform {bundle_platform!r}")
     elif CP is not None:
       caps["toyota_tss2"] = bool(CP.flags & ToyotaFlags.TSS2)
+      caps["toyota_enhanced_bsm_available"] = not bool(CP.flags & ToyotaFlags.SECOC)
 
 
 def generate_capabilities(params: Params | None = None) -> dict:
@@ -188,11 +203,15 @@ def generate_capabilities(params: Params | None = None) -> dict:
         caps["has_longitudinal_control"] = params.get_bool("AlphaLongitudinalEnabled")
       else:
         caps["has_longitudinal_control"] = bool(CP.openpilotLongitudinalControl)
-      # CP.steerControlType is the physical control mode (angle / torque).
+      # CP.steerControlType is the physical control mode (torque / angle / curvature).
       # CP.lateralTuning.which() returns the tuning class (pid / torque / indi)
       # which is a separate concept and is not interchangeable.
       caps["steer_control_type"] = str(CP.steerControlType)
-      caps["torque_allowed"] = CP.steerControlType != car.CarParams.SteerControlType.angle
+      # the legacy (HW1/2/3 Model S/X) steering message ignores the coop steering control type; on HW1 the setting
+      # turns the soft engage and the give-back on a firm push on and off instead
+      caps["tesla_coop_steering_available"] = CP.brand == "tesla" and (CP.carFingerprint not in LEGACY_CARS or
+                                                                         CP.carFingerprint in HW1_CARS)
+      caps["torque_allowed"] = CP.steerControlType == car.CarParams.SteerControlType.torque
       if not caps["brand"] and CP.brand:
         caps["brand"] = str(CP.brand)
       caps["pcm_cruise"] = bool(CP.pcmCruise)
@@ -211,6 +230,8 @@ def generate_capabilities(params: Params | None = None) -> dict:
       caps["icbm_available"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable)
       caps["has_icbm"] = bool(CP_SP.intelligentCruiseButtonManagementAvailable) and params.get_bool("IntelligentCruiseButtonManagement")
       caps["tesla_has_vehicle_bus"] = bool(CP_SP.flags & TeslaFlagsSP.HAS_VEHICLE_BUS)
+      caps["tesla_mads_stalk"] = bool(CP_SP.flags & TeslaFlagsSP.MADS_STALK)
+      caps["tesla_set_speed_follow"] = bool(CP_SP.flags & TeslaFlagsSP.SET_SPEED_FOLLOW)
     except Exception:
       cloudlog.exception("capabilities: failed to deserialize CarParamsSPPersistent")
 

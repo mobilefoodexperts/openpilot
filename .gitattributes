@@ -11,10 +11,10 @@ openpilot/sunnypilot/modeld_v2/models/*.pkl filter=lfs diff=lfs merge=lfs -text
 *.ttf filter=lfs diff=lfs merge=lfs -text
 *.otf filter=lfs diff=lfs merge=lfs -text
 *.wav filter=lfs diff=lfs merge=lfs -text
+*.npz filter=lfs diff=lfs merge=lfs -text
 
 openpilot/selfdrive/car/tests/test_models_segs.txt filter=lfs diff=lfs merge=lfs -text
 openpilot/common/hardware/comma/updater filter=lfs diff=lfs merge=lfs -text
 
-# fork images: plain git files, never LFS (this fork cannot write to sunnypilot's LFS store)
-docs/assets/tesla-hw1/** -filter -diff -merge -text
-docs/assets/tesla-hw1/*.svg text
+# fork images are normal files: we cannot write to the LFS store
+docs/assets/tesla-hw1/** !filter !diff !merge

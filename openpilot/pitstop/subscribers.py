@@ -1,12 +1,49 @@
 import logging
+import math
 import time
+from typing import Any
 
 from openpilot.cereal import messaging
+from .base import PitStopBase
+from .car_body import sample_from_messages
+from .drive_recorder import flag_bits
+from .drive_report import sample as report_sample
+
+NAN = math.nan
 
 logger = logging.getLogger("pitstop")
+_warned: set[str] = set()
 
 
-class SubscriberMixin:
+def warn_once(what: str, exc: Exception) -> None:
+  """These loops run 5 times a second: log each distinct error once, not a traceback per tick."""
+  key = f"{what}: {type(exc).__name__}: {exc}"
+  if key not in _warned:
+    _warned.add(key)
+    logger.warning(what, exc_info=exc)
+
+
+def target(v: float) -> float | None:
+  """A planner's speed in m/s, None for 255: it has nothing to say."""
+  return v if v < 255 else None
+
+
+def car_speeds(cs) -> dict[str, Any]:
+  """The car's own speeds in m/s from carState, None for what it doesn't report."""
+  if cs is None:
+    return {"ego": {"speed": None, "aEgo": None, "standstill": None}, "cruise": {"setSpeed": None, "clusterSpeed": None}, "wheels": None}
+
+  def cruise(kph: float) -> float | None:  # carState has the set speed in km/h, 0 or 255 when there is none
+    return kph / 3.6 if 0 < kph < 255 else None
+  wheels = {k: getattr(cs.wheelSpeeds, k) for k in ("fl", "fr", "rl", "rr")}
+  return {
+    "ego": {"speed": cs.vEgo, "aEgo": cs.aEgo, "standstill": bool(cs.standstill)},
+    "cruise": {"setSpeed": cruise(cs.vCruise), "clusterSpeed": cruise(cs.vCruiseCluster)},
+    "wheels": wheels if cs.standstill or any(wheels.values()) else None,
+  }
+
+
+class SubscriberMixin(PitStopBase):
 
   def _subscriber_loop(self, topic, attr, field):
     logger.info(f"[LOOP] {topic} subscriber started")
@@ -51,8 +88,13 @@ class SubscriberMixin:
         'modelV2', 'cameraOdometry', 'driverMonitoringState',
         'lateralTorqueParameters', 'radarState', 'lateralDelay',
         'selfdriveState', 'managerState', 'controlsState',
-        'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP',
+        'longitudinalPlanSP', 'liveMapDataSP', 'carStateSP', 'selfdriveStateSP', 'pandaStates',
+        'carState', 'carControl', 'onroadEvents',
       ])
+      onroad = onroad_prev = False
+      drive_t0 = 0.0
+      params_frame = 0
+      speed_limit_mode, is_metric = 0, True
       last_update = 0.0
       while self._running:
         sm.update(2000)
@@ -66,39 +108,97 @@ class SubscriberMixin:
           time.sleep(self.MIN_UPDATE_INTERVAL - elapsed)
           continue
         last_update = now
+        if params_frame % 5 == 0:  # once a second is plenty for these
+          try:
+            onroad = not self.params.get_bool("IsOffroad")
+            speed_limit_mode = self.params.get("SpeedLimitMode", return_default=True) or 0
+            is_metric = self.params.get_bool("IsMetric")
+          except Exception as e:
+            warn_once("cockpit params error", e)
+        params_frame += 1
+        if onroad and not onroad_prev:
+          self._drive_recorder.new_drive()
+          drive_t0 = now
+        try:
+          if onroad and not onroad_prev:
+            self._drive_report.start(now)
+          elif onroad_prev and not onroad:
+            self._drive_report.stop(now)
+          if onroad and sm.alive['carState']:
+            here = self._nav_position
+            self._drive_report.add(now, **report_sample(sm), place=(here["latitude"], here["longitude"]) if here else None)
+        except Exception as e:
+          warn_once("drive report error", e)
+        try:
+          if sm.updated['carStateSP']:
+            self._car_body.update(sample_from_messages(sm['carStateSP'], sm['carState'] if sm.seen['carState'] else None))
+          self._car_body.save(force=onroad_prev and not onroad)
+        except Exception as e:
+          warn_once("car body error", e)
+        onroad_prev = onroad
+        try:
+          self._record_drive(sm, now - drive_t0, onroad, int(speed_limit_mode), is_metric)
+        except Exception as e:
+          warn_once("drive recorder error", e)
+        try:
+          self._drive_snapshot = self._build_drive_snapshot(sm, onroad)
+        except Exception as e:
+          warn_once("drive snapshot error", e)
         services = []
         for s in ['extrinsicsCalibration', 'deviceMotion', 'vehicleParameters', 'longitudinalPlan',
                    'modelV2', 'cameraOdometry', 'driverMonitoringState',
                    'lateralTorqueParameters', 'radarState', 'lateralDelay']:
           readers = self._msgq_readers(s)
           services.append({
-            'name': s, 'valid': bool(sm.valid[s]), 'alive': bool(sm.alive[s]),
-            'freq_ok': bool(sm.freq_ok[s]), 'readers': readers,
+            # no freq check: this loop samples at 5Hz, so SubMaster's rate check fails for every faster service
+            'name': s, 'valid': bool(sm.valid[s]), 'alive': bool(sm.alive[s]), 'readers': readers,
           })
         sd = sm['selfdriveState']
         alert = {
           'text1': str(sd.alertText1), 'text2': str(sd.alertText2),
           'status': str(sd.alertStatus).split('.')[-1], 'type': str(sd.alertType),
         } if sm.seen['selfdriveState'] else None
-        self._is_engaged = bool(sd.enabled) if sm.seen['selfdriveState'] else False
+        # same as the device UI: MADS lateral-only counts as engaged
+        self._is_engaged = ((sm.alive['selfdriveState'] and bool(sd.enabled)) or
+                            (sm.alive['selfdriveStateSP'] and bool(sm['selfdriveStateSP'].mads.enabled)))
         processes = []
         if sm.seen['managerState']:
           for p in sm['managerState'].processes:
             processes.append({
               'name': str(p.name), 'running': bool(p.running), 'should_run': bool(p.shouldBeRunning),
+              'exit_code': int(p.exitCode),
             })
         self._diag = {
           'services': services,
-          'services_ok': all(s['valid'] and s['alive'] and s['freq_ok'] for s in services),
+          'services_ok': all(s['valid'] and s['alive'] for s in services),
           'alert': alert, 'processes': processes,
         }
+        if sm.seen['pandaStates']:
+          self._panda_states = [{
+            'type': str(ps.pandaType).split('.')[-1], 'safety_model': str(ps.safetyModel).split('.')[-1],
+            'safety_param': int(ps.safetyParam), 'alternative_experience': int(ps.alternativeExperience),
+            'controls_allowed': bool(ps.controlsAllowed), 'controls_allowed_lateral': bool(ps.controlsAllowedLateral),
+            'controls_allowed_longitudinal': bool(ps.controlsAllowedLongitudinal),
+            'ignition_line': bool(ps.ignitionLine), 'ignition_can': bool(ps.ignitionCan),
+            'harness': str(ps.harnessStatus).split('.')[-1], 'heartbeat_lost': bool(ps.heartbeatLost),
+            'voltage_v': round(ps.voltage / 1000., 2), 'current_a': round(ps.current / 1000., 2), 'uptime_s': int(ps.uptime),
+            'safety_tx_blocked': int(ps.safetyTxBlocked), 'safety_rx_invalid': int(ps.safetyRxInvalid),
+            'safety_rx_checks_invalid': bool(ps.safetyRxChecksInvalid), 'faults': [str(f) for f in ps.faults],
+            'fan_power': int(ps.fanPower),
+          } for ps in sm['pandaStates']]
+        if sm.seen['selfdriveStateSP']:
+          mads = sm['selfdriveStateSP'].mads
+          self._mads_state = {
+            'state': str(mads.state).split('.')[-1], 'enabled': bool(mads.enabled),
+            'active': bool(mads.active), 'available': bool(mads.available),
+          }
         if sm.updated['extrinsicsCalibration']:
           lc = sm['extrinsicsCalibration']
           self._calibration = {
             'status': str(lc.calStatus).split('.')[-1], 'percent': lc.calPerc,
             'valid_blocks': lc.validBlocks,
-            'pitch': lc.rpyCalib[0] if len(lc.rpyCalib) > 0 else None,
-            'roll': lc.rpyCalib[1] if len(lc.rpyCalib) > 1 else None,
+            'roll': lc.rpyCalib[0] if len(lc.rpyCalib) > 0 else None,
+            'pitch': lc.rpyCalib[1] if len(lc.rpyCalib) > 1 else None,
             'yaw': lc.rpyCalib[2] if len(lc.rpyCalib) > 2 else None,
           }
         try:
@@ -108,14 +208,13 @@ class SubscriberMixin:
           ld = sm['lateralDelay'] if sm.seen['lateralDelay'] else None
           dms = sm['driverMonitoringState'] if sm.seen['driverMonitoringState'] else None
           sd2 = sm['selfdriveState'] if sm.seen['selfdriveState'] else None
-          cs = sm['controlsState'].deprecated if sm.seen['controlsState'] else None
+          car_now = sm['carState'] if sm.seen['carState'] and sm.alive['carState'] else None
           self._cockpit_data = {
             "liveParameters": {
               "angleOffsetDeg": lp.angleOffsetDeg if lp is not None else None,
               "stiffnessFactor": lp.stiffnessFactor if lp is not None else None,
               "steerRatio": lp.steerRatio if lp is not None else None,
               "roll": lp.roll if lp is not None else None,
-              "posenetSpeed": lp.posenetSpeed if lp is not None else None,
               "sensorValid": lp.sensorValid if lp is not None else None,
             },
             "livePose": {
@@ -152,25 +251,15 @@ class SubscriberMixin:
               "enabled": sd2.enabled if sd2 is not None else None,
               "active": sd2.active if sd2 is not None else None,
               "state": str(sd2.state).split('.')[-1] if sd2 is not None else None,
-              "experimentalMode": sd2.experimentalMode if sd2 is not None else None,
             },
             "calibration": self._calibration,
-            "ego": {
-              "speed": cs.vEgo if cs is not None else None,
-              "aEgo": cs.aEgo if cs is not None else None,
-            },
-            "cruise": {
-              "setSpeed": cs.vCruise if cs is not None else None,
-              "clusterSpeed": cs.vCruiseCluster if cs is not None else None,
-            },
+            **car_speeds(car_now),
           }
-        except Exception:
-          logger.warning("cockpit data error", exc_info=True)
+        except Exception as e:
+          warn_once("cockpit data error", e)
 
         try:
-          sds = sm['controlsState'].deprecated if sm.seen['controlsState'] else None
           lp2 = sm['longitudinalPlan'] if sm.seen['longitudinalPlan'] else None
-          lp_depr = lp2.deprecated if lp2 is not None else None
           radar = sm['radarState'] if sm.seen['radarState'] else None
           lpsp = sm['longitudinalPlanSP'] if sm.seen['longitudinalPlanSP'] else None
           mapsp = sm['liveMapDataSP'] if sm.seen['liveMapDataSP'] else None
@@ -180,40 +269,30 @@ class SubscriberMixin:
           lead = None
           if radar is not None:
             ld = radar.leadOne
-            if ld is not None:
+            if ld.present:
               lead = {"vLead": ld.vLead, "vLeadK": ld.vLeadK, "vRel": ld.vRel, "dRel": ld.dRel}
 
           plan_sp = None
           if lpsp is not None:
-            plan_sp = {"vTarget": lpsp.vTarget}
+            plan_sp = {"vTarget": target(lpsp.vTarget)}
             if lpsp.smartCruiseControl is not None:
-              plan_sp["sccVisionVTarget"] = lpsp.smartCruiseControl.vision.vTarget
-              plan_sp["sccMapVTarget"] = lpsp.smartCruiseControl.map.vTarget
+              plan_sp["sccVisionVTarget"] = target(lpsp.smartCruiseControl.vision.vTarget)
+              plan_sp["sccMapVTarget"] = target(lpsp.smartCruiseControl.map.vTarget)
             if lpsp.speedLimit is not None:
-              plan_sp["speedLimitAssistVTarget"] = lpsp.speedLimit.assist.vTarget
+              plan_sp["speedLimitAssistVTarget"] = target(lpsp.speedLimit.assist.vTarget)
 
           slr = lpsp.speedLimit.resolver if lpsp is not None and lpsp.speedLimit is not None else None
 
           icbm_vtarget = None
           if sdsps is not None and sdsps.intelligentCruiseButtonManagement is not None:
-            icbm_vtarget = sdsps.intelligentCruiseButtonManagement.vTarget
+            icbm_vtarget = target(sdsps.intelligentCruiseButtonManagement.vTarget)
 
           self._speed_data = {
-            "ego": {
-              "speed": sds.vEgo if sds is not None else None,
-              "aEgo": sds.aEgo if sds is not None else None,
-              "standstill": sds.vEgo < 0.01 if sds is not None else None,
-            },
-            "cruise": {
-              "setSpeed": sds.vCruise if sds is not None else None,
-              "clusterSpeed": sds.vCruiseCluster if sds is not None else None,
-            },
+            **car_speeds(car_now),
+            "isMetric": is_metric,
             "lead": lead,
             "plan": {
-              "vTarget": lp_depr.vTarget if lp_depr is not None else None,
-              "vCruise": lp_depr.vCruise if lp_depr is not None else None,
-              "vMax": lp_depr.vMax if lp_depr is not None else None,
-              "vCurvature": lp_depr.vCurvature if lp_depr is not None else None,
+              "vTarget": lp2.speeds[0] if lp2 is not None and len(lp2.speeds) else None,
               "aTarget": lp2.aTarget if lp2 is not None else None,
             },
             "planSP": plan_sp,
@@ -234,10 +313,124 @@ class SubscriberMixin:
             "carSpeedLimit": cssp.speedLimit if cssp is not None else None,
             "icbmVtarget": icbm_vtarget,
           }
-        except Exception:
-          logger.warning("speed data error", exc_info=True)
+        except Exception as e:
+          warn_once("speed data error", e)
     except Exception:
       logger.warning("diag loop error", exc_info=True)
+
+  @staticmethod
+  def _build_drive_snapshot(sm, onroad: bool) -> dict:
+    """carState, selfdriveState and current events as plain values, for the Vehicle page's drive-side checks."""
+    def name(x):
+      return str(x).split('.')[-1]
+    car = None
+    if onroad and sm.seen['carState'] and sm.alive['carState']:
+      cs = sm['carState']
+      car: dict[str, Any] = {k: bool(getattr(cs, k, False)) for k in (
+        'canValid', 'canTimeout', 'steerFaultTemporary', 'steerFaultPermanent', 'accFaulted', 'espDisabled',
+        'invalidLkasSetting', 'doorOpen', 'seatbeltUnlatched', 'gasPressed', 'brakePressed', 'steeringPressed',
+        'parkingBrake', 'standstill')}
+      car.update({'canErrorCounter': int(cs.canErrorCounter), 'vEgo': float(cs.vEgo), 'gear': name(cs.gearShifter),
+                  'cruiseAvailable': bool(cs.cruiseState.available), 'cruiseEnabled': bool(cs.cruiseState.enabled)})
+    selfdrive = None
+    if onroad and sm.seen['selfdriveState']:
+      sd = sm['selfdriveState']
+      selfdrive = {'state': name(sd.state), 'enabled': bool(sd.enabled), 'active': bool(sd.active),
+                   'engageable': bool(sd.engageable)}
+    events = []
+    if onroad and sm.seen['onroadEvents'] and sm.alive['onroadEvents']:
+      from openpilot.pitstop.vehicle_info import EVENT_KINDS
+      events = [{'name': name(e.name), 'kinds': [k for k in EVENT_KINDS if getattr(e, k, False)]} for e in sm['onroadEvents']]
+    return {'onroad': onroad, 'car': car, 'selfdrive': selfdrive, 'events': events}
+
+  def _record_drive(self, sm, t: float, onroad: bool, speed_limit_mode: int, is_metric: bool) -> None:
+    """One Cockpit sample (stored while onroad) and the live snapshot the instruments show."""
+    seen = sm.seen
+    cs = sm['carState'] if seen['carState'] else None
+    cc = sm['carControl'] if seen['carControl'] else None
+    ctl = sm['controlsState'] if seen['controlsState'] else None
+    sd = sm['selfdriveState'] if seen['selfdriveState'] else None
+    sdsp = sm['selfdriveStateSP'] if seen['selfdriveStateSP'] else None
+    lp = sm['longitudinalPlan'] if seen['longitudinalPlan'] else None
+    lpsp = sm['longitudinalPlanSP'] if seen['longitudinalPlanSP'] else None
+    lead = sm['radarState'].leadOne if seen['radarState'] else None
+    cssp = sm['carStateSP'] if seen['carStateSP'] else None
+    mapsp = sm['liveMapDataSP'] if seen['liveMapDataSP'] else None
+
+    v = cs.vEgo if cs is not None else NAN
+    curv = ctl.curvature if ctl is not None else NAN
+    curv_des = ctl.desiredCurvature if ctl is not None else NAN
+    slr = lpsp.speedLimit.resolver if lpsp is not None else None
+    icbm = sdsp.intelligentCruiseButtonManagement if sdsp is not None else None
+    follow_state = str(icbm.state).split('.')[-1] if icbm is not None else None
+    lead_present = lead is not None and lead.present
+    mads = sdsp.mads if sdsp is not None else None
+    engaged = bool((sd is not None and sd.enabled) or (mads is not None and mads.enabled))
+
+    flags = flag_bits(
+      engaged=engaged, lat=cc is not None and cc.latActive, long=cc is not None and cc.longActive,
+      mads=mads is not None and mads.enabled,
+      gas=cs is not None and cs.gasPressed, brake=cs is not None and cs.brakePressed,
+      override=cs is not None and cs.steeringPressed,
+      blinkerL=cs is not None and cs.leftBlinker, blinkerR=cs is not None and cs.rightBlinker,
+      bsmL=cs is not None and cs.leftBlindspot, bsmR=cs is not None and cs.rightBlindspot,
+      standstill=cs is not None and cs.standstill,
+      follow=follow_state in ('increasing', 'decreasing'),
+    )
+    sample = {
+      "v": v, "a": cs.aEgo if cs is not None else NAN,
+      "vSet": cs.cruiseState.speed if cs is not None and cs.cruiseState.enabled else 0.,
+      "vLimit": slr.speedLimitFinal if slr is not None and slr.speedLimitValid and slr.speedLimitFinal > 0 else NAN,
+      "vTarget": lpsp.vTarget if lpsp is not None else NAN,
+      "aTarget": lp.aTarget if lp is not None else NAN,
+      "steer": cs.steeringAngleDeg if cs is not None else NAN,
+      "steerDes": cc.actuators.steeringAngleDeg if cc is not None and cc.latActive else NAN,
+      "torque": cs.steeringTorque if cs is not None else NAN,
+      "latAcc": curv * v * v, "latAccDes": curv_des * v * v if cc is not None and cc.latActive else NAN,
+      "leadD": lead.dRel if lead_present else NAN, "leadV": lead.vLead if lead_present else NAN,
+      "flags": flags,
+    }
+    if onroad and cs is not None:
+      self._drive_recorder.add(t, sample)
+
+    def num(x):
+      return None if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))) else round(float(x), 3)
+
+    # parking sensors in cm, left to right: 500 nothing in range, 511 off; None when the car sends no body readouts
+    park = None
+    if cssp is not None and cssp.body.valid:
+      park = {"front": [int(x) for x in cssp.body.parkSensorsFront], "rear": [int(x) for x in cssp.body.parkSensorsRear]}
+
+    alert = None
+    if sd is not None and (sd.alertText1 or sd.alertText2):
+      alert = {"text1": str(sd.alertText1), "text2": str(sd.alertText2), "status": str(sd.alertStatus).split('.')[-1]}
+    self._cockpit_live = {
+      "onroad": onroad, "isMetric": is_metric, "t": round(t, 2) if onroad else None,
+      "sample": {k: num(x) for k, x in sample.items()},
+      "flags": flags,
+      "gear": str(cs.gearShifter).split('.')[-1] if cs is not None else None,
+      "cruiseEnabled": bool(cs.cruiseState.enabled) if cs is not None else None,
+      "state": str(sd.state).split('.')[-1] if sd is not None else None,
+      "alert": alert,
+      "madsState": str(mads.state).split('.')[-1] if mads is not None else None,
+      "park": park,
+      "lead": {"present": True, "dRel": num(lead.dRel), "vRel": num(lead.vRel), "vLead": num(lead.vLead),
+               "radar": bool(lead.radar)} if lead_present else {"present": False},
+      "speedLimit": {
+        "mode": ("off", "information", "warning", "assist")[speed_limit_mode] if 0 <= speed_limit_mode <= 3 else None,
+        "final": num(slr.speedLimitFinal) if slr is not None and slr.speedLimitValid else None,
+        "offset": num(slr.speedLimitOffset) if slr is not None else None,
+        "source": str(slr.source).split('.')[-1] if slr is not None else None,
+        "car": num(cssp.speedLimit) if cssp is not None and cssp.speedLimit > 0 else None,
+        "map": num(mapsp.speedLimit) if mapsp is not None and mapsp.speedLimitValid else None,
+      },
+      # the HW1 set speed follower and ICBM share this channel (selfdrived)
+      "follow": {
+        "state": follow_state,
+        "button": str(icbm.sendButton).split('.')[-1] if icbm is not None else None,
+        "vTarget": num(icbm.vTarget) if icbm is not None else None,
+      },
+    }
 
   @staticmethod
   def _msgq_readers(name):

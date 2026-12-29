@@ -12,11 +12,6 @@ function agnos_init {
   # set success flag for current boot slot
   sudo abctl --set_success
 
-  # TODO: do this without udev in AGNOS
-  # udev does this, but sometimes we startup faster
-  sudo chgrp gpu /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
-  sudo chmod 660 /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0
-
   # Check if AGNOS update is required
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
@@ -73,21 +68,6 @@ function launch {
   # handle pythonpath
   ln -sfn "$(pwd)" /data/pythonpath
   export PYTHONPATH="$PWD"
-
-  # use this checkout's own venv (source builds keep their own .venv;
-  # /usr/local/venv is the shared read-only venv baked for -prebuilt deploys).
-  # Defense in depth only: updated.py's finalize_update() is what actually
-  # guarantees .venv survives an update intact - this just turns a missing/
-  # broken .venv into a clearly-logged warning instead of a silent, confusing
-  # crash further down (e.g. for a candidate finalized before this fix shipped).
-  if [ -f "$DIR/.venv/bin/activate" ] && "$DIR/.venv/bin/python3" -c "import sys" >/dev/null 2>&1; then
-    source "$DIR/.venv/bin/activate"
-  elif [ -f /usr/local/venv/bin/activate ]; then
-    echo "WARNING: $DIR/.venv missing or broken; falling back to /usr/local/venv" | tee -a /tmp/launch_log
-    source /usr/local/venv/bin/activate
-  else
-    echo "WARNING: no venv found at $DIR/.venv or /usr/local/venv; continuing with bare python3 (this will likely fail)" | tee -a /tmp/launch_log
-  fi
 
   # submodule package symlinks for PYTHONPATH imports on device.
   # on PC these come from editable installs via pyproject.toml / uv.

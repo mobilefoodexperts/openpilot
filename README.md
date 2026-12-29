@@ -1,115 +1,74 @@
-<p align="center">
-  <img src="docs/assets/tesla-hw1/banner.jpg" alt="sunnypilot for Tesla Model S and Model X with Autopilot HW1" width="100%">
-</p>
+![](https://user-images.githubusercontent.com/47793918/233812617-beab2e71-57b9-479e-8bff-c3931347ca40.png)
 
-<p align="center">
-  <a href="https://github.com/sunnypilot/sunnypilot"><img alt="based on sunnypilot" src="https://img.shields.io/badge/based%20on-sunnypilot-ffb347?style=flat-square"></a>
-  <img alt="sunnypilot master Nov 25 2026" src="https://img.shields.io/badge/sunnypilot-Nov%2025%202026-ffb347?style=flat-square">
-  <img alt="driving models v25, chestnut v28" src="https://img.shields.io/badge/models-v25%20%C2%B7%20chestnut%20v28-3cf0a8?style=flat-square">
-  <img alt="comma 3X and comma 4" src="https://img.shields.io/badge/device-comma%203X%20%C2%B7%20comma%204-5b6cff?style=flat-square">
-  <img alt="status experimental" src="https://img.shields.io/badge/status-experimental-c4643a?style=flat-square">
-</p>
+## 🌞 What is sunnypilot?
+[sunnypilot](https://github.com/sunnyhaibin/sunnypilot) is a fork of comma.ai's openpilot, an open source driver assistance system. sunnypilot offers the user a unique driving experience for over 300+ supported car makes and models with modified behaviors of driving assist engagements. sunnypilot complies with comma.ai's safety rules as accurately as possible.
 
-<p align="center">
-  <b>sunnypilot with the newest driving models for the Tesla Model S / X with Autopilot 1 (2014-2016).</b><br>
-  Install on a comma 4 or 3X in one step, switch models from the sunnylink app, plug in a Chestnut for the big models.
-</p>
+## 💭 Join our Community Forum
+Join the official sunnypilot community forum to stay up to date with all the latest features and be a part of shaping the future of sunnypilot!
+* https://community.sunnypilot.ai/
 
----
+## Documentation
+https://docs.sunnypilot.ai/ is your one stop shop for everything from features to installation to FAQ about the sunnypilot
 
-## Install
+## 🚘 Running on a dedicated device in a car
+First, check out this list of items you'll need to [get started](https://community.sunnypilot.ai/t/getting-started-using-sunnypilot-in-your-supported-car/251).
 
-On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter:
+## Installation
+Next, refer to the sunnypilot community forum for [installation instructions](https://community.sunnypilot.ai/t/read-before-installing-sunnypilot/254), as well as a complete list of [Recommended Branch Installations](https://community.sunnypilot.ai/t/recommended-branch-installations/235).
 
-```
-mobilefoodexperts/sunnypilot-nov-2026
-```
+## 🎆 Pull Requests
+We welcome both pull requests and issues on GitHub. Bug fixes are encouraged.
 
-Keep the comma on car power while it builds the first time (about 10-15 minutes). Then:
+Pull requests should be against the most current `master` branch.
 
-| Step | Where |
-|---|---|
-| Turn on **Show Advanced Controls**, set **Max Offroad Time** to 5 min | Settings → Device |
-| Enable sunnylink, pair it, back up your settings | Settings → sunnylink |
-| Pick a driving model (start with the default) | Settings → Models, or the sunnylink app |
+## 📊 User Data
 
-> **Experimental:** not yet road-tested on this branch. Check the [first-drive list](docs/TESLA_HW1_FORK_BUILD.md#check-on-the-first-hw1-drive-from-the-nov-25-2026-car-code-review) before relying on it.
+By default, sunnypilot uploads the driving data to comma servers. You can also access your data through [comma connect](https://connect.comma.ai/).
 
-<details>
-<summary>Install over SSH instead</summary>
+sunnypilot is open source software. The user is free to disable data collection if they wish to do so.
 
-Generate an SSH key (`ssh-keygen -t ed25519`), add it to GitHub, then on the device go to **Settings > Developer > SSH Keys** and enter your GitHub username. SSH into the device (`ssh comma@<device-ip>`) and run:
+sunnypilot logs the road-facing camera, CAN, GPS, IMU, magnetometer, thermal sensors, crashes, and operating system logs.
+The driver-facing camera and microphone are only logged if you explicitly opt-in in settings.
 
-```bash
-cd /data && rm -rf openpilot
-git clone --depth 1 --shallow-submodules --recurse-submodules -b sunnypilot-nov-2026 https://github.com/mobilefoodexperts/openpilot.git openpilot
-cd openpilot
-op setup
-op build -j2 2>&1 | tee /data/build.log
-sudo reboot
-```
-If AGNOS versions differ, `op fork <N>` updates the OS automatically before reboot. No `fork` after swap? Run `/data/forks/mobilefoodexperts_openpilot/tools/op.sh fork list`.
-</details>
+By using this software, you understand that use of this software or its related services will generate certain types of user data, which may be logged and stored at the sole discretion of comma. By accepting this agreement, you grant an irrevocable, perpetual, worldwide right to comma for the use of this data.
 
-## How it fits together
+## Licensing
 
-<p align="center">
-  <img src="docs/assets/tesla-hw1/how-it-works.svg" alt="Tesla HW1 car, harness, comma running sunnypilot, optional Chestnut, sunnylink app" width="100%">
-</p>
+sunnypilot is released under the [MIT License](LICENSE). This repository includes original work as well as significant portions of code derived from [openpilot by comma.ai](https://github.com/commaai/openpilot), which is also released under the MIT license with additional disclaimers.
 
-| You need | |
-|---|---|
-| **Car** | Tesla Model S / X with Autopilot HW1 (Model S 2015, Model X 2016 tested on the original fork). HW2 may work, untested. Pre-AP not supported. |
-| **Device** | comma 4 or comma 3X |
-| **Harness** | [xnor harness](https://xnor.shop) |
-| **Optional** | Chestnut external GPU for the big models |
+The original openpilot license notice, including comma.ai’s indemnification and alpha software disclaimer, is reproduced below as required:
 
-## What's in this build
+> openpilot is released under the MIT license. Some parts of the software are released under other licenses as specified.
+>
+> Any user of this software shall indemnify and hold harmless Comma.ai, Inc. and its directors, officers, employees, agents, stockholders, affiliates, subcontractors and customers from and against all allegations, claims, actions, suits, demands, damages, liabilities, obligations, losses, settlements, judgments, costs and expenses (including without limitation attorneys’ fees and costs) which arise out of, relate to or result from any use of this software by user.
+>
+> **THIS IS ALPHA QUALITY SOFTWARE FOR RESEARCH PURPOSES ONLY. THIS IS NOT A PRODUCT.
+> YOU ARE RESPONSIBLE FOR COMPLYING WITH LOCAL LAWS AND REGULATIONS.
+> NO WARRANTY EXPRESSED OR IMPLIED.**
 
-| | |
-|---|---|
-| **Driving models** | sunnypilot's current lists (`driving_models_v25`, `driving_models_chestnut_v28`, selector 21). New models appear automatically. |
-| **sunnylink** | Unchanged from sunnypilot: pairing, settings, backup, switching models from the app. |
-| **Tesla HW1 car code** | [`mobilefoodexperts/opendbc`](https://github.com/mobilefoodexperts/opendbc/tree/sunnypilot-nov-2026): HW1 platforms and `teslaLegacy` panda safety, merged with sunnypilot's opendbc. |
-| **Chestnut** | sunnypilot's big-model support. The original fork's Chestnut add-ons are being ported on [`sunnypilot-nov-2026-chestnut`](https://github.com/mobilefoodexperts/openpilot/tree/sunnypilot-nov-2026-chestnut). |
-| **PitStop** | Local web UI on the comma (port 8082); changes only allowed while the car is off. |
-| **`op fork`** | Switch between forks from the command line. |
-| **Prebuilt** | A `-prebuilt` branch for faster installs is built on a comma; see the build guide. |
+For full license terms, please see the [`LICENSE`](LICENSE) file.
 
-Rules for future builds, how this branch is updated to newer sunnypilot, and lessons from the sunnypilot forum: **[docs/TESLA_HW1_FORK_BUILD.md](docs/TESLA_HW1_FORK_BUILD.md)**.
+## 💰 Support sunnypilot
+If you find any of the features useful, consider becoming a [sponsor on GitHub](https://github.com/sponsors/sunnyhaibin) to support future feature development and improvements.
 
-## Credits
 
-A fork of [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot), itself a fork of [commaai/openpilot](https://github.com/commaai/openpilot). The Tesla HW1 work comes from [P6g9YHK6/SunnyPilot-TeslaHW1](https://github.com/P6g9YHK6/SunnyPilot-TeslaHW1), based on [xnor](https://github.com/xnor-tech/openpilot) and the successor of [Tinkla (Unity)](https://github.com/BogGyver/openpilot). Tesla, Model S and Model X are trademarks of Tesla, Inc.; this project is not affiliated with Tesla or comma.ai. The banner photo is the maintainer's own 2016 Model X (HW1).
+By becoming a sponsor, you will gain access to exclusive content, early access to new features, and the opportunity to directly influence the project's development.
 
-## Upstream Updates
-| Upstream | Branch | Last Commit |
-|----------|--------|-------------|
-| [sunnypilot/sunnypilot](https://github.com/sunnypilot/sunnypilot) | `master` | `6732fcc52` (2026-11-25) |
-| [sunnypilot/opendbc](https://github.com/sunnypilot/opendbc) | `master` | `b928e4a2` (2026-11-25) |
-| [xnor-tech/openpilot](https://github.com/xnor-tech/openpilot) | `xnor-dev` | `eae878da2` (2026-04-25) |
-| [xnor-tech/opendbc](https://github.com/xnor-tech/opendbc) | `master-xnor` | `78039539` (2026-04-25) |
-| [xnor-tech/panda](https://github.com/xnor-tech/panda) | `master-xnor` | `56920ec6` (2026-04-11) |
-
-## Tesla Documentation
-| File | Purpose |
-|------|---------|
-| [`imports_to_maintain.md`](https://github.com/mobilefoodexperts/opendbc/blob/sunnypilot-nov-2026/opendbc/car/tesla/imports_to_maintain.md) | Tracks all HW1 changes from xnor-tech/StarPilot that must be preserved across upstream merges, with diff commands and merge checklist |
-| [`todo_HW1.md`](https://github.com/mobilefoodexperts/opendbc/blob/sunnypilot-nov-2026/opendbc/car/tesla/todo_HW1.md) | Comprehensive improvement TODO list for Tesla HW1 (AP1) (Model S/X 2014-16) covering missing signals, safety, longitudinal/lateral control, UI, and more |
-
-## Roadmap (from the original fork)
-- **Support for Tesla Legacy:** Yes
-- **`op fork`:** Yes
-- **Bridge Toggle:** Yes
-- **Planned:**
-  - [ ] Feature parity with other openpilot-supported cars
-  - [ ] HW2/AP2 support
-  - [ ] Pre-AP support
-  - [ ] Local web UI independent from SunnyLink
-  - [ ] Prototype replacement of Tesla app
 
 <h3>GitHub Sponsor</h3>
 
-## Other Documentation
-- [commaai/openpilot wiki - Tesla](https://github.com/commaai/openpilot/wiki/Tesla) — Official commaai documentation on Tesla hardware compatibility, flashing, and general openpilot/Tesla usage. Useful reference for HW1/HW2 support setup and troubleshooting.
-- [CARS.md](https://github.com/commaai/openpilot/blob/master/docs/CARS.md) — Official list of supported vehicles and their feature coverage in openpilot.
+<a href="https://github.com/sponsors/sunnyhaibin">
+  <img src="https://user-images.githubusercontent.com/47793918/244135584-9800acbd-69fd-4b2b-bec9-e5fa2d85c817.png" alt="Become a Sponsor" width="300" style="max-width: 100%; height: auto;">
+</a>
+<br>
+
+<h3>PayPal</h3>
+
+<a href="https://paypal.me/sunnyhaibin0850" target="_blank">
+<img src="https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif" alt="PayPal this" title="PayPal - The safer, easier way to pay online!" border="0" />
+</a>
+<br></br>
+
+Your continuous love and support are greatly appreciated! Enjoy 🥰
+
+<span>-</span> Jason, Founder of sunnypilot
