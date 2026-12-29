@@ -8,8 +8,8 @@ Install `mobilefoodexperts/tesla`: that name never changes and only moves when a
 `sunnypilot-dec-2026` moves along with it for people who installed it under that name. Everything newer stays on its own branch until it has driven
 well. Today both are 0.1.3.
 
-`mobilefoodexperts/tesla-test` is for testers. It gets a version earlier than `tesla`, but only after that version has run on our own car. Today it
-is the same as `tesla`.
+`mobilefoodexperts/tesla-test` is the newest version, for people who want it early. Since Dec 29, 2026 that is 0.1.79, which has not been driven on
+the road yet.
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|

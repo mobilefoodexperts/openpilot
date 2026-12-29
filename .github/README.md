@@ -7,20 +7,39 @@
 </p>
 
 > [!WARNING]
-> **Alpha, for development and testing only.** The version you install below is 0.1.3 (Dec 27, 2026). It passed the Tesla safety tests. Our road miles are on the original project's version it is based on, and on newer test builds.
+> **Alpha, for development and testing only.** There are two versions to install: the newest, 0.1.79, which has not been driven on the road yet, and 0.1.3, which passed the Tesla safety tests. Our road miles are on the original project's version they are based on, and on test builds up to 0.1.75.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
 
+## Key features
+
+<p align="center">
+  <img src="../docs/assets/tesla-hw1/browser-app.jpg" alt="Split screen: the live road picture with the planned path on the left, a 3D map with the route and a Model X on the right" width="85%">
+  <br><sub>The real page with a made-up drive. The road and the map are from two different towns.</sub>
+</p>
+
+New in the newest version, 0.1.79:
+
+- **The road on your Tesla's screen.** The comma's live picture with its planned path, your speed, the speed limit and the car ahead, in the Tesla's own browser.
+- **Road and map side by side.** A split screen, or only one of them.
+- **A 3D map or satellite photos** (US), with your route, the next turn and a Model X that shows where you are.
+- **Go to.** Pick a destination on the Tesla's screen. The comma says "Left Turn Ahead" before each corner, and has offline maps for when there is no internet.
+- **A report after each drive:** how each corner and stop went. One tap on "That was bad" keeps the recording of that moment.
+- **One pull of the stalk** starts cruise and steering together.
+
+The live picture comes in two ways. The **Tesla view** comes with the software, straight from the comma over its own Wi-Fi. The **browser app**, in the picture above, works over the car's own internet and has the split screen and the 3D and satellite maps. Each owner runs their own copy in a free Cloudflare account, so nothing goes through us, and the comma sends nothing until you link it on the comma's own screen. The app is not published here yet. Both pictures are a little late: look when it is safe, never drive by them.
+
 ## Install
 
-On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter:
+On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter one of these:
 
-```
-mobilefoodexperts/tesla
-```
+| Enter | Version | For whom |
+|---|---|---|
+| `mobilefoodexperts/tesla-test` | **0.1.79**, the newest, with everything above | You want the newest and are ready to help test it. It has **not been driven on the road yet**. Read the known problems below first. |
+| `mobilefoodexperts/tesla` | **0.1.3** (Dec 27, 2026) | You want the older version without the new features. It has trouble with turns too. |
 
-That name always gives you the released version. `mobilefoodexperts/sunnypilot-dec-2026` is the same version under its older name.
+Each name keeps getting its own updates. `mobilefoodexperts/sunnypilot-dec-2026` is the older name for `mobilefoodexperts/tesla`.
 
 Keep the comma on car power while it builds the first time. After that it updates itself from this branch: it downloads new versions while the car is off and starts them at the next restart. **Disable Updates** in the Software settings turns that off.
 
@@ -30,31 +49,19 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
   <img src="../docs/assets/tesla-hw1/how-it-works.svg" alt="Tesla HW1 car, harness, comma running sunnypilot, optional Chestnut, sunnylink app" width="100%">
 </p>
 
-## Being tested now: 0.1.79 (Dec 28, 2026)
+## What is new in 0.1.79 (Dec 28, 2026)
 
-**Not for owners yet.** It is made for our own 2016 Model X, on the [`tesla-next`](https://github.com/mobilefoodexperts/openpilot/tree/tesla-next) branch, and has not been driven yet. The newest one we have driven is 0.1.75. The first build that drives well becomes 0.2 and moves to `mobilefoodexperts/tesla`.
+Install it as `mobilefoodexperts/tesla-test`. It is made on and for our own 2016 Model X with Autopilot 1; nobody has driven it on another car, and we have not driven it yet either. The newest one we have driven is 0.1.75. The first build that drives well becomes 0.2.
+
+**First drive:** quiet streets, daylight, both hands on the wheel, and a foot near the brake in every corner.
 
 **New in the car software**
 - **Right turns** (0.1.79): while the blinker is on, the driving model is told "turn" again every 5 seconds. In all three of our bad right turns that came in the middle of the corner, and the model took it for one more turn. Now it is not repeated while the car is turning in.
 - **Check corners on the map** (0.1.78): right after a corner the car does not start another turn to the same side where the map has no street. Tried on recordings of 179 drives, not on the road yet.
-- **Drive reports and "That was bad"** (0.1.73): how each corner and stop went, and one tap keeps the recording of a bad moment.
 - **Pause when parked** (0.1.73): after 3 minutes in Park the comma stops recording, also with the car on. The brake starts it again.
 - **Stops** (0.1.71): below 15 mph, the extra gas of the "aggressive" and "standard" personalities no longer works against the model's last bit of braking.
-- **Go to:** pick a destination on the Tesla's screen. The comma says "Left Turn Ahead" before each corner, and uses offline maps when there is no internet.
-- **One pull of the stalk** starts cruise and steering together.
 - **Smarter turns** (below 20 mph only) and **Stronger turns** (off by default) are still being worked on.
 - **Finish the stop** is locked since 0.1.77: it can not tell a stop sign from a red light that turns green. On 0.1.74 to 0.1.76, do not turn it on.
-
-**On the Tesla's own screen, in its browser**
-- **Tesla view:** the comma's road picture, straight from the comma over its own Wi-Fi.
-- **The browser app:** the same over the car's own internet, with the live picture and the map side by side. The map is 3D or made of satellite photos (US), and a Model X shows where you are. The live picture is 1 to 2 seconds old: to look at, never to drive by.
-
-<p align="center">
-  <img src="../docs/assets/tesla-hw1/browser-app.jpg" alt="The browser app: the live road picture with the planned path on the left, a 3D map with the route and a Model X on the right" width="80%">
-  <br><sub>The real page with a made-up drive. The road and the map are from two different towns.</sub>
-</p>
-
-The browser app is a small web page that each owner runs in their own free Cloudflare account, so nothing goes through us. The software does not come with it, and the comma sends nothing until the owner links it on the comma's own screen (from 0.1.75 on).
 
 **How the turns went on our car on Dec 28:**
 
