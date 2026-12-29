@@ -62,6 +62,13 @@ def test_never_while_the_car_is_on_or_without_a_link(logs, tmp_path):
   assert logs.step(NOW) == EVERY and logs.out == []
 
 
+def test_a_mailbox_only_for_reports(logs, tmp_path):
+  (tmp_path / "car_hub.json").write_text(json.dumps({"url": "https://hub.dev/", "key": KEY, "logs": False}))
+  logs.reports.append({"name": "a", "minutes": 9.})
+  assert [logs.step(NOW), logs.step(NOW)] == [0.5, EVERY]
+  assert len(logs.told) == 1 and logs.out == []
+
+
 def test_what_stays_home(logs, tmp_path):
   logs.sent = logs.waiting(NOW)
   add(tmp_path, "000000ad--0123456789--0", age=13 * 3600.)

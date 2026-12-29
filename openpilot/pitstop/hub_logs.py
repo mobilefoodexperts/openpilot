@@ -12,7 +12,7 @@ import urllib.request
 
 from openpilot.common.hardware.hw import Paths
 
-from .car_hub import CarHub, ask
+from .car_hub import HUB_FILE, CarHub, ask
 
 logger = logging.getLogger("pitstop")
 
@@ -78,7 +78,7 @@ class HubLogs:
         return EVERY * 2
       self.remember(self.report_name(report))
       return 0.5
-    names = self.waiting(now)
+    names = self.waiting(now) if self.wants_logs() else []
     if not names:
       return EVERY
     self.spent = [(t, n) for t, n in self.spent if now - t < 24 * 3600]
@@ -97,6 +97,13 @@ class HubLogs:
       return EVERY * 2
     self.remember(names[0])
     return 0.5
+
+  def wants_logs(self) -> bool:
+    """A mailbox that takes only the reports says "logs": false in the link file, so nothing is sent for nothing."""
+    try:
+      return json.loads(self.hub._read(HUB_FILE)).get("logs", True) is not False
+    except (ValueError, AttributeError):
+      return False
 
   @staticmethod
   def report_name(report: dict) -> str:
