@@ -11,6 +11,7 @@ from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
+from openpilot.common.realtime import DT_CTRL
 from openpilot.selfdrive.selfdrived.events import ET
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
@@ -25,6 +26,13 @@ SafetyModel = structs.CarParams.SafetyModel
 SET_SPEED_BUTTONS = (ButtonType.accelCruise, ButtonType.resumeCruise, ButtonType.decelCruise, ButtonType.setCruise)
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
+# HW1: how long a pull waits for a power steering that still refuses. Under 2 s: the panda takes its permission back on the third
+# heartbeat (1 Hz) without steering.
+JOIN_FRAMES = int(1.5 / DT_CTRL)
+# HW1: after Park or Reverse steering comes back by itself, but only once the car rolls: never turn the wheel of a parked car
+ROLLING = 1.5  # m/s
+DRIVER_FRAMES = int(0.5 / DT_CTRL)  # a pedal or the stalk this shortly before cruise ended means the driver ended it
+
 
 class ModularAssistiveDrivingSystem:
   def __init__(self, selfdrive):
@@ -36,6 +44,9 @@ class ModularAssistiveDrivingSystem:
     self.active = False
     self.available = False
     self.lateral_mismatch_counter = 0
+    self.join_frames = 0
+    self.driver_frames = 0
+    self.gear_pause = False  # HW1: steering paused by Park or Reverse
     self.allow_always = False
     self.no_main_cruise = False
     self.selfdrive = selfdrive
@@ -50,8 +61,9 @@ class ModularAssistiveDrivingSystem:
     if self.CP.brand == "tesla":
       self.allow_always = True
 
-    # Tesla HW1 cruise stalk: a pull with cruise off is cruise only, a pull with cruise on or the side button turns
-    # steering on (never off), pushing away turns everything off and a firm wheel turn only ends steering
+    # Tesla HW1 cruise stalk: one pull starts cruise and steering (cruise only with Unified Engagement Mode off). A pull
+    # with cruise on or the side button turns steering on (never off), pushing away turns everything off and a firm wheel
+    # turn only ends steering
     self.stalk_switching = self.CP.brand == "tesla" and bool(self.CP_SP.flags & TeslaFlagsSP.MADS_STALK)
 
     if self.CP.brand in MADS_NO_ACC_MAIN_BUTTON:
@@ -81,15 +93,14 @@ class ModularAssistiveDrivingSystem:
     if self.events_sp.contains_in_list(GEARS_ALLOW_PAUSED_SILENT):
       return False
 
+    if self.gear_pause and CS.vEgo < ROLLING:
+      return False
+
     return True
 
   def block_unified_engagement_mode(self) -> bool:
     # UEM disabled
     if not self.unified_engagement_mode:
-      return True
-
-    # engaging cruise never brings steering with it, the stalk asks for steering on its own
-    if self.stalk_switching:
       return True
 
     if self.enabled:
@@ -103,7 +114,7 @@ class ModularAssistiveDrivingSystem:
   def remove_steering_faults_while_off(self) -> None:
     # HW1 stalk scheme, cruise only: the wheel turn that ends steering makes EPAS inhibit for a moment. That fault is
     # about steering, which is off, so it must neither alert nor soft disable cruise.
-    if self.stalk_switching and (not self.enabled or self.events_sp.has(EventNameSP.lkasDisable)):
+    if self.enabled_toggle and self.stalk_switching and (not self.enabled or self.events_sp.has(EventNameSP.lkasDisable)):
       self.events.remove(EventName.steerTempUnavailable)
       self.events.remove(EventName.steerTempUnavailableSilent)
 
@@ -132,6 +143,20 @@ class ModularAssistiveDrivingSystem:
     elif any(not ps.controlsAllowedLateral for ps in self.selfdrive.sm['pandaStates']
              if ps.safetyModel not in IGNORED_SAFETY_MODES):
       self.lateral_mismatch_counter += 1
+
+  def join_steering(self, CS: structs.CarState) -> None:
+    """HW1: one pull asked for cruise and steering, but the power steering was not ready. Add steering as soon as it is, or say so."""
+    if self.join_frames == 0:
+      return
+    self.join_frames -= 1
+    if self.enabled or not self.selfdrive.enabled:  # already steering, or cruise is off again
+      self.join_frames = 0
+    elif self.events_sp.has(EventNameSP.lkasDisable) or self.join_frames == 0:  # the driver turned the wheel firmly again, or it took too long
+      self.join_frames = 0
+      self.events_sp.add(EventNameSP.cruiseOnly)
+    elif not CS.steerFaultTemporary:
+      self.join_frames = 0
+      self.events_sp.add(EventNameSP.lkasEnable)
 
   def update_events(self, CS: structs.CarState):
     if not self.selfdrive.enabled and self.enabled:
@@ -176,9 +201,17 @@ class ModularAssistiveDrivingSystem:
       if self.pedal_pressed_non_gas_pressed(CS):
         self.events_sp.add(EventNameSP.pedalPressedAlertOnly)
 
-      if self.block_unified_engagement_mode():
+      # HW1: right after a firm wheel turn the power steering still refuses. Start cruise first then, and steering when it is ready:
+      # with both on, that fault would end cruise as well.
+      blocked = self.block_unified_engagement_mode()
+      refused = self.stalk_switching and CS.steerFaultTemporary
+      # HW1: cruise itself was refused (belt, door...). The pull is over then: steering must not start by itself once that clears.
+      no_cruise = self.stalk_switching and not self.selfdrive.enabled
+      if blocked or refused or no_cruise:
         self.events.remove(EventName.pcmEnable)
         self.events.remove(EventName.buttonEnable)
+      if refused and not blocked and not no_cruise:
+        self.join_frames = JOIN_FRAMES
     else:
       if self.main_enabled_toggle:
         if CS.cruiseState.available and not self.selfdrive.CS_prev.cruiseState.available:
@@ -203,6 +236,8 @@ class ModularAssistiveDrivingSystem:
         else:
           self.events_sp.add(EventNameSP.lkasEnable)
 
+    self.join_steering(CS)
+
     if not CS.cruiseState.available and not self.no_main_cruise:
       self.events.remove(EventName.buttonEnable)
       if self.selfdrive.CS_prev.cruiseState.available:
@@ -220,7 +255,7 @@ class ModularAssistiveDrivingSystem:
 
     if self.should_silent_lkas_enable(CS):
       if self.state_machine.state == State.paused:
-        self.events_sp.add(EventNameSP.silentLkasEnable)
+        self.events_sp.add(EventNameSP.lkasEnable if self.gear_pause else EventNameSP.silentLkasEnable)  # with the engage sound
 
     if self.lateral_mismatch_counter >= 200:
       self.events_sp.add(EventNameSP.controlsMismatchLateral)
@@ -241,11 +276,25 @@ class ModularAssistiveDrivingSystem:
     if not self.CP.passive and self.selfdrive.initialized:
       enabled_prev = self.enabled
       self.enabled, self.active = self.state_machine.update()
+      if self.state_machine.state != State.paused:
+        self.gear_pause = False
+      elif self.stalk_switching and (self.events_sp.has(EventNameSP.silentWrongGear) or self.events_sp.has(EventNameSP.silentReverseGear)):
+        self.gear_pause = True
 
       # HW1 stalk scheme: steering joins while cruise is already engaged, so the usual engage sound (played only
       # when openpilot isn't engaged yet) never comes. Play it for steering joining.
       if self.stalk_switching and self.enabled and not enabled_prev and self.selfdrive.enabled:
-        self.selfdrive.state_machine.current_alert_types.append(ET.ENABLE)
+        alert_types = self.selfdrive.state_machine.current_alert_types
+        if ET.ENABLE not in alert_types:  # one pull started both: the sound is already on its way
+          alert_types.append(ET.ENABLE)
+
+    # HW1: the car ended cruise by itself while steering stays on. Nothing else tells the driver: MADS takes the disengage sound away
+    if CS.brakePressed or CS.gearShifter != GearShifter.drive or any(be.pressed for be in CS.buttonEvents):
+      self.driver_frames = DRIVER_FRAMES
+    else:
+      self.driver_frames = max(self.driver_frames - 1, 0)
+    if self.stalk_switching and self.active and self.selfdrive.enabled_prev and not self.selfdrive.enabled and self.driver_frames == 0:
+      self.events_sp.add(EventNameSP.cruiseEndedByCar)
 
     # Copy of previous SelfdriveD states for MADS events handling
     self.selfdrive.enabled_prev = self.selfdrive.enabled

@@ -16,6 +16,7 @@ from openpilot.common.params import Params
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.markdown import parse_markdown
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.common.tesla_version import with_tesla_version
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.common.hardware import AGNOS, HARDWARE
 from openpilot.common.version import SP_BRANCH_MIGRATIONS
@@ -241,7 +242,9 @@ class Updater:
       hash_mismatch = self.get_commit_hash(BASEDIR) != self.branches[self.target_branch]
       branch_mismatch = self.get_branch(BASEDIR) != self.target_branch
       on_target_branch = self.get_branch(FINALIZED) == self.target_branch
-      return ((hash_mismatch or branch_mismatch) and on_target_branch)
+      # the copy from the last download can be the version that already runs, when only a check has seen a newer one
+      new_copy = self.get_commit_hash(FINALIZED) != self.get_commit_hash(BASEDIR)
+      return ((hash_mismatch or branch_mismatch) and on_target_branch and new_copy)
     return False
 
   @property
@@ -294,7 +297,7 @@ class Updater:
         branch = self.get_branch(basedir)
         commit = self.get_commit_hash(basedir)[:7]
         with open(os.path.join(basedir, "openpilot", "sunnypilot", "common", "version.h")) as f:
-          version = f.read().split('"')[1]
+          version = with_tesla_version(f.read().split('"')[1], basedir)
 
         commit_unix_ts = run(["git", "show", "-s", "--format=%ct", "HEAD"], basedir).rstrip()
         dt = datetime.datetime.fromtimestamp(int(commit_unix_ts))

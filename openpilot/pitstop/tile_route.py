@@ -21,6 +21,7 @@ JOIN_BONUS = 4.        # and for moving onto a road that joins it
 MIN_RUN_M = 40.        # a road matched for less than this is noise (a crossing, a bridge over the route)
 HEADING_SPAN_M = 30.   # the direction before and after a junction is measured over this length
 MIN_SIDE_SAMPLES = 3
+UTURN_SPAN_M = (20., 50.)  # before and after it, past the median
 RING_MAX_M = 600.      # one way roads closing into a loop this short are a roundabout
 RING_HOPS = 10
 MAX_EXIT = 5           # a higher exit count is more likely a miscount than a real roundabout, leave it out
@@ -280,6 +281,11 @@ def build_route(points: list, store: TileStore, minutes_to_arrival: float | None
     return bearing(samples[i0][:2], samples[i1][:2])
 
   span = int(HEADING_SPAN_M / SAMPLE_M)
+  near, far = (int(m / SAMPLE_M) for m in UTURN_SPAN_M)
+
+  def turns_back(i):
+    return abs(angle_diff(heading_at(i - far, i - near), heading_at(i + near, i + far))) > 150.
+
   steps = [{"start": 0, "road": runs[0][0], "forward": runs[0][1], "type": "depart", "modifier": ""}]
   k = 1
   while k < len(runs):
@@ -336,6 +342,8 @@ def build_route(points: list, store: TileStore, minutes_to_arrival: float | None
       modifier = modifier_for(angle)
       if kind in ("off ramp", "on ramp", "fork", "merge") and modifier == "straight":
         modifier = "slight right" if angle >= 0 else "slight left"
+      if kind == "turn" and same_label and angle < 0 and turns_back(start):
+        modifier = "uturn"  # to the other side of a divided street: not a left turn, the driver makes it
       steps.append({"start": start, "road": run[0], "forward": run[1], "type": kind, "modifier": modifier})
     k += 1
 

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive report</title>
+<style>
+  body { margin: 0; background: #0b0d10; color: #fff; font: 18px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 18px 18px 60px; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 28px; margin: 0; flex: 1; } h2 { font-size: 21px; margin: 30px 0 8px; } h3 { font-size: 17px; margin: 16px 0 2px; }
+  a.btn { color: #fff; background: #2a313a; border-radius: 10px; padding: 11px 18px; text-decoration: none; }
+  .note { color: #c4cad3; font-size: 16px; } .warn { color: #ffb02e; }
+  details { border-bottom: 1px solid #2a313a; padding: 14px 0; } summary { cursor: pointer; min-height: 48px; }
+  summary b { font-size: 19px; } summary .note { display: block; }
+  .bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #39424d; margin: 8px 0 4px; }
+  .both { background: #1f9d55; } .steering { background: #4a9cff; } .cruise { background: #ffb02e; }
+  .key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 5px 0 12px; } .key i:first-child { margin-left: 0; }
+  table { width: 100%; border-collapse: collapse; } td, th { padding: 9px 6px; border-bottom: 1px solid #2a313a; text-align: left; vertical-align: top; font-size: 16px; }
+</style>
+</head>
+<body><main>
+<header><h1>Drive report</h1><a class="btn" href="/tesla">Tesla view</a><a class="btn" href="/">PitStop</a></header>
+<p id="msg" class="note" role="status">Loading...</p>
+<p class="note key"><i class="both"></i>Cruise and steering <i class="steering"></i>Steering only <i class="cruise"></i>Cruise only <i style="background:#39424d"></i>You drive</p>
+<div id="versions"></div>
+<h2>Drives</h2>
+<div id="list"></div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+let metric = false;
+const dist = m => metric ? (m / 1000).toFixed(1) + ' km' : (m / 1609.344).toFixed(1) + ' mi';
+const speed = v => metric ? Math.round(v * 3.6) + ' km/h' : Math.round(v * 2.236936) + ' mph';
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const pct = (d, k) => d.moving > 0 ? Math.round(100 * d[k] / d.moving) : 0;
+const KIND = { both: 'Cruise and steering ended', cruise: 'Cruise ended', steering: 'Steering ended' };
+
+function bar(d) {
+  const b = el('div', undefined, 'bar');
+  for (const k of ['both', 'steering', 'cruise']) { const i = el('div', undefined, k); i.style.width = (d.moving > 0 ? 100 * d[k] / d.moving : 0) + '%'; b.append(i); }
+  return b;
+}
+
+function table(rows) {
+  const t = el('table');
+  for (const r of rows) { const tr = t.insertRow(); for (const x of r) tr.insertCell().textContent = x; }
+  return t;
+}
+
+function drive(d) {
+  const box = el('details'), s = el('summary');
+  s.append(el('b', d.started ? new Date(d.started * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Time unknown'),
+    el('span', `${Math.round(d.minutes)} min, ${dist(d.meters)}, top speed ${speed(d.top_speed)}, version ${d.version || 'unknown'}`, 'note'), bar(d),
+    el('span', `Steering ${pct(d, 'both') + pct(d, 'steering')}% of the moving time, cruise ${pct(d, 'both') + pct(d, 'cruise')}%`, 'note'));
+  box.append(s);
+  if (d.takeovers.length) box.append(el('h3', 'Asked you to take over', 'warn'), table(d.takeovers.map(e => [clock(e.t), e.why, speed(e.v)])));
+  if (d.refused.length) box.append(el('h3', 'Would not start'), table(d.refused.map(e => [clock(e.t), e.why, speed(e.v)])));
+  box.append(el('h3', 'What ended it'), d.ended.length ? table(d.ended.map(e => [clock(e.t), KIND[e.kind], e.why, speed(e.v)])) : el('p', 'Nothing: it was never ended while moving.', 'note'));
+  return box;
+}
+
+function versions(drives) {
+  const by = new Map();
+  for (const d of drives) {
+    const v = by.get(d.version) || { n: 0, moving: 0, meters: 0, both: 0, cruise: 0, steering: 0, takeovers: 0 };
+    v.n++; for (const k of ['moving', 'meters', 'both', 'cruise', 'steering']) v[k] += d[k];
+    v.takeovers += d.takeovers.length; by.set(d.version, v);
+  }
+  const head = el('tr'); for (const x of ['Version', 'Drives', 'Distance', 'Steering', 'Cruise', 'Take over']) head.append(el('th', x));
+  const t = table([...by].map(([name, v]) => [name || 'unknown', v.n, dist(v.meters), pct(v, 'both') + pct(v, 'steering') + '%', pct(v, 'both') + pct(v, 'cruise') + '%', v.takeovers]));
+  t.prepend(head); $('versions').append(el('h2', 'By version'), t);
+}
+
+(async () => {
+  try {
+    const r = await fetch('/api/drives');
+    if (!r.ok) throw new Error(String(r.status));
+    const { drives, metric: m } = await r.json();
+    metric = m;
+    $('msg').textContent = drives.length ? 'How each drive went. Saved on the comma only.' : 'No drives yet. A drive shows up here about a minute after you set off.';
+    if (drives.length) versions(drives);
+    for (const d of drives) $('list').append(drive(d));
+    if ($('list').firstChild) $('list').firstChild.open = true;
+  } catch (e) { $('msg').textContent = 'No connection to the comma.'; }
+})();
+</script>
+</body>
+</html>

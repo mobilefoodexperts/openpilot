@@ -9,6 +9,7 @@ from aiohttp import web
 
 from openpilot.common.hardware.hw import Paths
 from openpilot.common.params import Params
+from openpilot.sunnypilot.mapd.around_me import low_space
 
 from .constants import PITSTOP_DATA_DIR
 from .base import PitStopBase
@@ -91,7 +92,8 @@ class OsmMixin(PitStopBase):
       requested = False
     # pending covers the time before mapd picks it up, a wait for wifi, and a restart after a stall
     pending = self.params.get_bool("OsmDownloadPending") or self.params.get_bool("OsmDbUpdatesCheck")
-    downloading = requested or pending
+    around_km = self.params.get("OsmAroundKm") or 0
+    downloading = requested or pending or around_km > 0
     country = self.params.get("OsmLocationName") or ""
     state = self.params.get("OsmStateName") or ""
     country_title = self.params.get("OsmLocationTitle") or ""
@@ -111,7 +113,9 @@ class OsmMixin(PitStopBase):
       "state": state, "state_title": state_title,
       "size_bytes": self._get_map_size(),
       "downloading": downloading, "progress": download_progress,
-      "waiting_for_wifi": pending and not requested and self.params.get_bool("NetworkMetered"),
+      "around_km": around_km, "low_space": around_km > 0 and low_space(Paths.mapd_root()),
+      "waiting_for_parked": around_km > 0 and not self.params.get_bool("IsOffroad"),
+      "waiting_for_wifi": (pending or around_km > 0) and not requested and self.params.get_bool("NetworkMetered"),
       "last_checked": last_checked,
     })
 
@@ -181,13 +185,32 @@ class OsmMixin(PitStopBase):
     logger.info("[OSM] download triggered")
     return web.json_response({"status": "ok"})
 
+  async def handle_osm_around(self, request):
+    """Maps within {"km"} of the car's last position, or {"km": 0} to stop waiting for them."""
+    try:
+      km = int((await request.json())["km"])
+    except (ValueError, TypeError, KeyError):
+      raise web.HTTPBadRequest(text="km must be a number") from None
+    if not 0 <= km <= 800:
+      raise web.HTTPBadRequest(text="km must be 0 to 800")
+    if km == 0:
+      self.params.remove("OsmAroundKm")
+    elif low_space(Paths.mapd_root()):
+      raise web.HTTPConflict(text="Not enough free space on the comma for maps.")
+    elif not self.params.get("LastGPSPositionFused"):
+      raise web.HTTPConflict(text="The comma doesn't know where it is yet. Drive a little with GPS first.")
+    else:
+      self.params.remove("OSMDownloadProgress")
+      self.params.put("OsmAroundKm", km)
+    return web.json_response({"status": "ok", "km": km})
+
   async def handle_osm_delete(self, request):
     offline_path = os.path.join(Paths.mapd_root(), "offline") if Paths.mapd_root() else None
     if offline_path and os.path.isdir(offline_path):
       # can be gigabytes of tiles
       await asyncio.get_running_loop().run_in_executor(None, lambda: shutil.rmtree(offline_path, ignore_errors=True))
     for param in ("OsmDownloadedDate", "OsmLocal", "OsmLocationName", "OsmLocationTitle", "OsmStateName", "OsmStateTitle",
-                  "OsmDownloadPending"):
+                  "OsmDownloadPending", "OsmAroundKm"):
       self.params.remove(param)
     logger.info("[OSM] maps deleted")
     return web.json_response({"status": "ok"})

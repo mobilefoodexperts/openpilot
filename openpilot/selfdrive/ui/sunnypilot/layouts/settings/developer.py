@@ -58,7 +58,20 @@ class DeveloperLayoutSP(DeveloperLayout):
                                                    "Accessible at http://<device-ip>/ from any browser on your local network."),
                                                 param="PitStopEnabled")
 
+    self.pitstop_lock_toggle = toggle_item_sp(tr("Lock PitStop"),
+                                              lambda: tr("Ask each browser once for a 6-digit code before it can open PitStop.") + "<br>" + tr("Code:") + " " +
+                                                      (ui_state.params.get("PitStopCode") or tr("open PitStop once, then reopen this page")),
+                                              param="PitStopLock")
+
+    self.enable_riview_toggle = toggle_item_sp(tr("Phone App (RiView)"),
+                                               tr("Only for the RiView app. The Tesla view in PitStop works without it. " +
+                                                  "Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
+                                                  "Anyone on that Wi-Fi can watch, see where you are, and set the navigation destination. " +
+                                                  "Takes effect the next time the car is turned on."),
+                                               param="OpviewEnabled", enabled=ui_state.is_offroad)
+
     self.items: list = [self.show_advanced_controls, self.enable_github_runner_toggle, self.enable_copyparty_toggle, self.enable_pitstop_toggle,
+                         self.pitstop_lock_toggle, self.enable_riview_toggle,
                          self.prebuilt_toggle, self.error_log_btn,]
 
   @staticmethod

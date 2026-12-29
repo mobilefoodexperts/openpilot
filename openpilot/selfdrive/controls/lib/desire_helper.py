@@ -1,8 +1,11 @@
+import time
+
 from openpilot.cereal import log, custom
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.auto_lane_change import AutoLaneChangeController, AutoLaneChangeMode
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController
+from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -32,12 +35,15 @@ class DesireHelper:
     self.lane_turn_direction = TurnDirection.none
     self.turn_frames = 0
     self.turn_repulse = 98
+    self.since_told = 0  # frames since the model was told about the turn
+    self.too_late = False
+    self.route_turn = RouteTurn()
 
   @staticmethod
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, model=None, curvature=None):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     v_ego = carstate.vEgo
@@ -53,7 +59,15 @@ class DesireHelper:
                                                left_blinker=carstate.leftBlinker, right_blinker=carstate.rightBlinker, v_ego=v_ego)
     self.lane_turn_direction = self.lane_turn_controller.get_turn_direction()
 
-    if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
+    # this blinker is for a turn, or there is no lane on that side: never start a lane change. One that is already moving finishes
+    if model is not None:
+      self.route_turn.sides.update(model)
+    self.route_turn.update(carstate.leftBlinker, carstate.rightBlinker, v_ego, time.monotonic(),
+                           getattr(carstate, "gasPressed", False))
+    if self.route_turn.too_early:  # the car slows down first, the model turns in as soon as it is told
+      self.lane_turn_direction = TurnDirection.none
+    held = self.route_turn.hold and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
+    if not lateral_active or held or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
       self.lane_change_direction = LaneChangeDirection.none
       self.lane_change_timer = 0.0
@@ -102,11 +116,18 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
+    remind = self.lane_turn_controller.remind(v_ego, self.since_told, curvature)
     if self.lane_turn_direction != TurnDirection.none:
+      if self.turn_frames == 0:  # the command comes back in the middle of a turn: that would read as one more turn
+        self.too_late = self.lane_turn_controller.comes_back
       self.turn_frames += 1
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
+      self.since_told += 1
+      # the model reacts to the desire coming on: off for one frame tells it again
+      if (self.since_told >= self.turn_repulse and not self.lane_turn_controller.well_in_the_turn) or remind:
+        self.since_told = 0
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.since_told and not self.too_late else log.Desire.none
     else:
-      self.turn_frames = 0
+      self.turn_frames = self.since_told = 0
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:

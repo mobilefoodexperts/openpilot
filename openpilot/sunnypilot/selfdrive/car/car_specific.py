@@ -10,6 +10,7 @@ from opendbc.car import structs
 
 from opendbc.car.chrysler.values import RAM_DT
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+from openpilot.common.params import Params
 from openpilot.selfdrive.selfdrived.events import Events
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
@@ -24,6 +25,7 @@ class CarSpecificEventsSP:
     self.CP_SP = CP_SP
 
     self.low_speed_alert = False
+    self.mads = Params().get_bool("Mads")  # only changes with the car off
 
   def update(self, CS: structs.CarState, events: Events):
     events_sp = EventsSP()
@@ -45,7 +47,8 @@ class CarSpecificEventsSP:
 
     elif self.CP.brand == 'tesla':
       # HW1 cruise stalk: a firm wheel turn only ends steering, cruise stays (the panda does the same)
-      if self.CP_SP.flags & TeslaFlagsSP.MADS_STALK and events.has(EventName.steerDisengage):
+      # with MADS off nothing handles steering alone, so the turn ends everything
+      if self.mads and self.CP_SP.flags & TeslaFlagsSP.MADS_STALK and events.has(EventName.steerDisengage):
         events.remove(EventName.steerDisengage)
         events_sp.add(EventNameSP.lkasDisable)
 

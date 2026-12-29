@@ -193,11 +193,71 @@ class TestStoreAndClient(TempDirCase):
     self.assertEqual("R", self.store.load()["refresh_token"])
 
 
+class TestTessie(TempDirCase):
+  VIN = "5YJXCBE20GF000001"
+
+  def client(self, **more):
+    self.http = FakeHttp({("GET", "/vehicles"): {"results": [{"vin": self.VIN, "is_active": True, "last_state": {"state": "online", "display_name": "X"}}]},
+                          ("GET", f"/{self.VIN}/status"): {"status": "awake"},
+                          ("GET", f"/{self.VIN}/state"): {"state": "online", "drive_state": drive_state()}, **more})
+    return TeslaClient(self.store, self.http)
+
+  def link(self, client, token="a" * 32):
+    server = Server(FakeParams({"IsOffroad": False}), self.store, client)
+    request = make_mocked_request("POST", "/api/tesla/link")
+    request.json = mock.AsyncMock(return_value={"action": "tessie", "token": token})
+    response = asyncio.run(server.handle_tesla_link(request))
+    return server, response.status, json.loads(response.body)
+
+  def test_link_and_follow_the_address(self):
+    server, status, answer = self.link(self.client())
+    self.assertEqual((200, True, "tessie", "000001"), (status, answer["linked"], answer["through"], answer["vehicle"]["id"]))
+    self.assertNotIn(self.VIN, json.dumps(answer))
+    self.assertNotIn("a" * 32, json.dumps(answer))
+    client, car = server._tesla, answer["vehicle"]["id"]
+    self.assertEqual("online", client.car_state(car))
+    self.assertEqual("adopted", server.tesla_follow_step(client.drive_state(car)))
+    self.assertEqual({"latitude": 46.53, "longitude": 6.58}, server.params.values["NavDestination"])
+    server._tesla_route_job(car, server._tesla_trip)
+    self.assertNotIn("NavRouteOverride", server.params.values)
+    self.assertEqual({"GET"}, {c[0] for c in self.http.calls})  # it only reads
+    self.assertEqual({"a" * 32}, {c[4] for c in self.http.calls})
+
+  def test_sends_no_commands(self):
+    server, _, answer = self.link(self.client())
+    n = len(self.http.calls)
+    for call in (lambda: server._tesla.wake(answer["vehicle"]["id"]), lambda: server._tesla.navigation_request(answer["vehicle"]["id"], "1,2")):
+      self.assertRaises(TeslaError, call)
+    self.assertEqual(n, len(self.http.calls))
+
+  def test_a_wrong_token_is_not_kept(self):
+    self.store.update(refresh_token="old", auto_follow=False)
+    _, status, answer = self.link(TeslaClient(self.store, FakeHttp({("GET", "/vehicles"): TeslaError("no", 401)})))
+    self.assertEqual(422, status)
+    self.assertIn("Tessie refused", answer["error"])
+    self.assertEqual(("old", "", False), tuple(self.store.load()[k] for k in ("refresh_token", "tessie_token", "auto_follow")))
+    self.assertEqual(422, self.link(self.client(), token="short")[1])
+
+  def test_unlink_forgets_it(self):
+    server, _, _ = self.link(self.client())
+    request = make_mocked_request("DELETE", "/api/tesla/link")
+    self.assertFalse(json.loads(asyncio.run(server.handle_tesla_link(request)).body)["linked"])
+    self.assertEqual("", self.store.load()["tessie_token"])
+
+
 class TestFollow(TempDirCase):
   def setUp(self):
     super().setUp()
     self.params = FakeParams({"IsOffroad": False})
     self.server = Server(self.params, self.store, mock.MagicMock())
+
+  def test_asks_faster_until_the_car_has_a_trip(self):
+    interval, follow = self.server._tesla_interval, self.server._tesla_follow
+    self.assertEqual(30., interval(1000.))  # not in a drive
+    follow["since"] = 1000.
+    self.assertEqual([10., 10., 30.], [interval(t) for t in (1000., 1299., 1301.)])
+    self.server.tesla_follow_step(drive_state())
+    self.assertEqual(30., interval(1010.))
 
   def test_adopts_a_new_car_destination_once(self):
     self.assertEqual("adopted", self.server.tesla_follow_step(drive_state()))
@@ -302,6 +362,14 @@ class TestEndpoints(TempDirCase):
     self.client.drive_state.return_value = {"latitude": car_at[0], "longitude": car_at[1]}
     self.client.active_route.return_value = {"points": route, "marks": []}
     return self.call(self.server.handle_tesla_import, "POST", "/api/tesla/import", {})
+
+  def test_asks_for_the_route_at_once(self):
+    # Params writes in the background: right after the car's destination is taken, reading it back still gives the old one
+    self.server.params = mock.Mock(get=lambda key: None, get_bool=lambda key: False)
+    outcome = self.server.tesla_follow_step(drive_state())
+    self.assertEqual("adopted", outcome)
+    self.assertTrue(self.server.tesla_route_due(self.server._tesla_trip, outcome))
+    self.assertFalse(self.server.tesla_route_due(None, "empty"))
 
   def test_import_takes_the_end_of_the_cars_route(self):
     status, body = self.import_parked((46.51, 6.65), [[46.51, 6.65], [46.8, 6.7], [47.5, 6.8]])

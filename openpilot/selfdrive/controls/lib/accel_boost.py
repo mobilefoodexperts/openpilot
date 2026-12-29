@@ -5,6 +5,11 @@ from openpilot.common.realtime import DT_MDL
 
 PLAN_GATE = [-0.5, 1.0]  # m/s the plan runs ahead of holding the current speed: no boost at 0.5 behind, full boost at 1 ahead
 
+# At a stop sign the plan is "stop, then go", so its average runs ahead of the car and the bias cancelled the last bit of
+# braking: the car rolled on at 1 mph. No bias while the model brakes at low speed; from 15 mph nothing changes.
+BRAKE_GATE = [-0.1, 0.0]  # m/s^2 the model wants: no bias when it brakes, full bias when it does not
+BRAKE_GATE_SPEEDS = [4.5, 6.7]  # m/s (10, 15 mph): only the model's braking counts below, the bias as before above
+
 
 def get_accel_boost(personality=log.LongitudinalPersonality.standard):
   # extra accel on top of the model's in m/s^2, and the extra fraction of the model's accel when speeding up
@@ -34,6 +39,8 @@ class AccelBoost:
     plan_ahead = pos.x[-1] / pos.t[-1] - max(sm['carState'].vEgo, 1.0) if len(pos.x) else PLAN_GATE[0]
     self.plan_ahead_filter.update(plan_ahead)
     gate = np.interp(self.plan_ahead_filter.x, PLAN_GATE, [0.0, 1.0]) if curve_offset == 0.0 else 0.0  # clear road ahead, none while slowing for a curve
+    braking = np.interp(output_a_target_e2e, BRAKE_GATE, [1.0, 0.0]) * np.interp(sm['carState'].vEgo, BRAKE_GATE_SPEEDS, [1.0, 0.0])
+    bias *= 1.0 - braking
     self.bias_filter.x = min(self.bias_filter.x, bias * gate)  # drop at once when a slowdown shows up in the plan
     self.bias_filter.update(bias * gate)  # come back slowly once it clears
 

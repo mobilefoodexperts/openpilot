@@ -17,6 +17,8 @@ const CK_MONO = 'ui-monospace, "SF Mono", "DejaVu Sans Mono", Menlo, Consolas, m
 function ckMetric() { return CK.live ? CK.live.isMetric !== false : true; }
 function ckSpdF() { return ckMetric() ? 3.6 : 2.236936; }
 function ckSpdU() { return ckMetric() ? 'km/h' : 'mph'; }
+function ckDistF() { return ckMetric() ? 1 : 3.28084; }
+function ckDistU() { return ckMetric() ? 'm' : 'ft'; }
 function ckFlag(flags, name) {
   const i = CK.flagNames.indexOf(name);
   return i >= 0 && !!(flags & (1 << i));
@@ -112,7 +114,7 @@ const CK_CHARTS = [
     ['latAcc', 'Actual', CKC.white], ['latAccDes', 'Commanded', CKC.magenta]] },
   { id: 'torque', name: 'Driver torque', tab: 'TORQUE', unit: '', zero: true, series: [
     ['torque', 'Torque', CKC.amber, { fill: true }]] },
-  { id: 'lead', name: 'Lead distance', tab: 'LEAD', unit: 'm', min0: true, series: [
+  { id: 'lead', name: 'Lead distance', tab: 'LEAD', dist: true, min0: true, series: [
     ['leadD', 'Distance', CKC.white], ['leadV', 'Lead speed', CKC.cyan, { speed: true, axis: 'none' }]] },
 ];
 
@@ -496,8 +498,9 @@ function ckDrawTraffic(cv, dt) {
   ctx.fillStyle = fade; ctx.fillRect(cx - laneW * 1.5, 0, laneW * 3, 40);
 
   // distance scale
-  for (let d = dMax > 100 ? 50 : 20; d < dMax; d += dMax > 100 ? 50 : 20) {
-    const y = yOf(d);
+  const mark = ckMetric() ? (dMax > 100 ? 50 : 20) : (dMax > 100 ? 150 : 50);  // m, or feet
+  for (let d = mark; d < dMax * ckDistF(); d += mark) {
+    const y = yOf(d / ckDistF());
     ctx.fillStyle = '#4b5664'; ctx.fillRect(434, y - 1, 6, 2);
     ckText(ctx, `${d}`, 444, y, { size: 10, color: CKC.dim, align: 'left', weight: 500 });
   }
@@ -529,7 +532,7 @@ function ckDrawTraffic(cv, dt) {
     ckCar(ctx, cx, y - 31, 48, 62, lead.radar ? '#cfd7e2' : 'rgba(207,215,226,0.15)', col);
     const gap = v > 1 ? d / v : null;
     const dv = ckNum(lead.vRel) ? lead.vRel * ckSpdF() : null;
-    ckText(ctx, `${Math.round(d)} m`, 16, 62, { size: 30, align: 'left', weight: 700, color: col });
+    ckText(ctx, `${Math.round(d * ckDistF())} ${ckDistU()}`, 16, 62, { size: 30, align: 'left', weight: 700, color: col });
     ckText(ctx, gap === null ? '' : `${gap.toFixed(1)} s`, 16, 94, { size: 18, align: 'left', color: CKC.cyan });
     ckText(ctx, dv === null ? '' : `ΔV ${dv > 0 ? '+' : ''}${dv.toFixed(0)}`, 16, 118, { size: 12, align: 'left', color: closing ? col : CKC.dim, weight: 500 });
   } else {
@@ -587,7 +590,7 @@ function ckDrawChart(def, cv) {
     let x = D[s[0]][i];
     if (x === null || x === undefined) return null;
     if (s[3] && s[3].hideZero && x === 0) return null;
-    if (def.speed || (s[3] && s[3].speed)) x *= f;
+    if (def.speed || (s[3] && s[3].speed)) x *= f; else if (def.dist) x *= ckDistF();
     return x;
   };
   if (!D || !D.t || D.t.length < 2) {
@@ -701,7 +704,7 @@ function ckDrawChart(def, cv) {
     const el = document.getElementById(`ck-v-${def.id}-${s[0]}`);
     if (!el) continue;
     const v = valOf(s, idx);
-    const unit = def.speed || (s[3] && s[3].speed) ? ` ${ckSpdU()}` : def.unit ? ` ${def.unit}` : '';
+    const unit = def.speed || (s[3] && s[3].speed) ? ` ${ckSpdU()}` : def.dist ? ` ${ckDistU()}` : def.unit ? ` ${def.unit}` : '';
     el.textContent = v === null ? '—' : `${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}${unit}`;
   }
 }

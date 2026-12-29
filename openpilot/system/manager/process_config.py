@@ -66,11 +66,22 @@ def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
 def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
+def road_ahead(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and (params.get_bool("RouteTurns") or params.get_bool("CornerGuard"))
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
 def livestream(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool("IsLiveStreaming")
+
+def streaming(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # livestream, or the RiView app on the local network while driving
+  return livestream(started, params, CP) or (started and params.get_bool("OpviewEnabled"))
+
+def opview(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # the RiView web app is served on and offroad, so a phone can open it before the drive
+  return params.get_bool("OpviewEnabled")
 
 def use_bridge(started, params, CP: car.CarParams) -> bool:
   return params.get_bool("BridgeEnabled")
@@ -124,7 +135,7 @@ procs = [
 
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
   NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
-  NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, notcar)),
+  NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(streaming, notcar)),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
 
   NativeProcess("camerad", "openpilot/system/camerad", ["./camerad"], or_(driverview, livestream), enabled=not WEBCAM),
@@ -136,6 +147,7 @@ procs = [
 
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", and_(only_onroad, is_stock_model)),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
+  PythonProcess("roadaheadd", "openpilot.pitstop.road_ahead", road_ahead),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
@@ -169,7 +181,8 @@ procs = [
   PythonProcess("statsd", "openpilot.sunnypilot.system.statsd", always_run),
 
   # debug procs
-  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, or_(notcar, use_bridge))),
+  PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(streaming, or_(notcar, use_bridge))),
+  PythonProcess("opview_web", "openpilot.system.webrtc.opview_web", opview),
   PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),
 
   # sunnylink <3

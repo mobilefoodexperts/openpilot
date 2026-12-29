@@ -24,6 +24,7 @@ from enum import IntEnum
 
 if gui_app.sunnypilot_ui():
   from openpilot.selfdrive.ui.sunnypilot.mici.onroad.hud_renderer import HudRendererSP as HudRenderer
+  from openpilot.selfdrive.ui.sunnypilot.mici.onroad.eyes import Eyes
   from openpilot.selfdrive.ui.sunnypilot.ui_state import OnroadTimerStatus
 
 OpState = log.SelfdriveState.OpenpilotState
@@ -187,6 +188,7 @@ class AugmentedRoadView(CameraView):
     self._driver_state_renderer = DriverStateRenderer(background=False)
     self._status = StatusFade(0.1)
     self._confidence_ball = ConfidenceBall()
+    self._eyes = Eyes() if gui_app.sunnypilot_ui() else None
     self._offroad_label = UnifiedLabel("start the car", 46, FontWeight.DISPLAY,
                                        text_color=rl.Color(255, 255, 255, 255),
                                        alignment=TextAlignment.LEFT,
@@ -268,7 +270,12 @@ class AugmentedRoadView(CameraView):
     # Fade out bottom of overlays for looks
     rl.draw_texture_ex(self._fade_texture, rl.Vector2(self._content_rect.x, self._content_rect.y), 0.0, 1.0, rl.WHITE)
 
+    # the picture and lines above keep running underneath, so turning the eyes off or an alert shows the road at once
+    if self._eyes is not None and ui_state.onroad_eyes and alert_to_render is None:
+      self._eyes.render(self._content_rect)
+
     self._hud_renderer.set_can_draw_top_icons(alert_to_render is None)
+    self._hud_renderer.set_chip_inset(LEFT_COLUMN_WIDTH if show_navigation else 0)
     # critical alerts show a warning icon where the torque bar is
     self._hud_renderer.set_torque_bar_hidden(alert_to_render is not None and alert_to_render.status == log.SelfdriveState.AlertStatus.critical)
     showing = alert_to_render is not None and not not_animating_out
@@ -280,7 +287,8 @@ class AugmentedRoadView(CameraView):
     self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
 
-    self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out))
+    # also beside the map: it says when to take over
+    self._confidence_ball.set_hidden(alert_to_render is not None and not not_animating_out)
     self._confidence_ball.render(self._content_rect)
 
     # Draw fake rounded border

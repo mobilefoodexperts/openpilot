@@ -7,6 +7,7 @@ from openpilot.cereal import messaging
 from .base import PitStopBase
 from .car_body import sample_from_messages
 from .drive_recorder import flag_bits
+from .drive_report import sample as report_sample
 
 NAN = math.nan
 
@@ -20,6 +21,26 @@ def warn_once(what: str, exc: Exception) -> None:
   if key not in _warned:
     _warned.add(key)
     logger.warning(what, exc_info=exc)
+
+
+def target(v: float) -> float | None:
+  """A planner's speed in m/s, None for 255: it has nothing to say."""
+  return v if v < 255 else None
+
+
+def car_speeds(cs) -> dict[str, Any]:
+  """The car's own speeds in m/s from carState, None for what it doesn't report."""
+  if cs is None:
+    return {"ego": {"speed": None, "aEgo": None, "standstill": None}, "cruise": {"setSpeed": None, "clusterSpeed": None}, "wheels": None}
+
+  def cruise(kph: float) -> float | None:  # carState has the set speed in km/h, 0 or 255 when there is none
+    return kph / 3.6 if 0 < kph < 255 else None
+  wheels = {k: getattr(cs.wheelSpeeds, k) for k in ("fl", "fr", "rl", "rr")}
+  return {
+    "ego": {"speed": cs.vEgo, "aEgo": cs.aEgo, "standstill": bool(cs.standstill)},
+    "cruise": {"setSpeed": cruise(cs.vCruise), "clusterSpeed": cruise(cs.vCruiseCluster)},
+    "wheels": wheels if cs.standstill or any(wheels.values()) else None,
+  }
 
 
 class SubscriberMixin(PitStopBase):
@@ -99,6 +120,16 @@ class SubscriberMixin(PitStopBase):
           self._drive_recorder.new_drive()
           drive_t0 = now
         try:
+          if onroad and not onroad_prev:
+            self._drive_report.start(now)
+          elif onroad_prev and not onroad:
+            self._drive_report.stop(now)
+          if onroad and sm.alive['carState']:
+            here = self._nav_position
+            self._drive_report.add(now, **report_sample(sm), place=(here["latitude"], here["longitude"]) if here else None)
+        except Exception as e:
+          warn_once("drive report error", e)
+        try:
           if sm.updated['carStateSP']:
             self._car_body.update(sample_from_messages(sm['carStateSP'], sm['carState'] if sm.seen['carState'] else None))
           self._car_body.save(force=onroad_prev and not onroad)
@@ -128,8 +159,8 @@ class SubscriberMixin(PitStopBase):
           'status': str(sd.alertStatus).split('.')[-1], 'type': str(sd.alertType),
         } if sm.seen['selfdriveState'] else None
         # same as the device UI: MADS lateral-only counts as engaged
-        self._is_engaged = ((sm.seen['selfdriveState'] and bool(sd.enabled)) or
-                            (sm.seen['selfdriveStateSP'] and bool(sm['selfdriveStateSP'].mads.enabled)))
+        self._is_engaged = ((sm.alive['selfdriveState'] and bool(sd.enabled)) or
+                            (sm.alive['selfdriveStateSP'] and bool(sm['selfdriveStateSP'].mads.enabled)))
         processes = []
         if sm.seen['managerState']:
           for p in sm['managerState'].processes:
@@ -166,8 +197,8 @@ class SubscriberMixin(PitStopBase):
           self._calibration = {
             'status': str(lc.calStatus).split('.')[-1], 'percent': lc.calPerc,
             'valid_blocks': lc.validBlocks,
-            'pitch': lc.rpyCalib[0] if len(lc.rpyCalib) > 0 else None,
-            'roll': lc.rpyCalib[1] if len(lc.rpyCalib) > 1 else None,
+            'roll': lc.rpyCalib[0] if len(lc.rpyCalib) > 0 else None,
+            'pitch': lc.rpyCalib[1] if len(lc.rpyCalib) > 1 else None,
             'yaw': lc.rpyCalib[2] if len(lc.rpyCalib) > 2 else None,
           }
         try:
@@ -177,14 +208,13 @@ class SubscriberMixin(PitStopBase):
           ld = sm['lateralDelay'] if sm.seen['lateralDelay'] else None
           dms = sm['driverMonitoringState'] if sm.seen['driverMonitoringState'] else None
           sd2 = sm['selfdriveState'] if sm.seen['selfdriveState'] else None
-          cs = sm['controlsState'].deprecated if sm.seen['controlsState'] else None
+          car_now = sm['carState'] if sm.seen['carState'] and sm.alive['carState'] else None
           self._cockpit_data = {
             "liveParameters": {
               "angleOffsetDeg": lp.angleOffsetDeg if lp is not None else None,
               "stiffnessFactor": lp.stiffnessFactor if lp is not None else None,
               "steerRatio": lp.steerRatio if lp is not None else None,
               "roll": lp.roll if lp is not None else None,
-              "posenetSpeed": lp.posenetSpeed if lp is not None else None,
               "sensorValid": lp.sensorValid if lp is not None else None,
             },
             "livePose": {
@@ -223,22 +253,13 @@ class SubscriberMixin(PitStopBase):
               "state": str(sd2.state).split('.')[-1] if sd2 is not None else None,
             },
             "calibration": self._calibration,
-            "ego": {
-              "speed": cs.vEgo if cs is not None else None,
-              "aEgo": cs.aEgo if cs is not None else None,
-            },
-            "cruise": {
-              "setSpeed": cs.vCruise if cs is not None else None,
-              "clusterSpeed": cs.vCruiseCluster if cs is not None else None,
-            },
+            **car_speeds(car_now),
           }
         except Exception as e:
           warn_once("cockpit data error", e)
 
         try:
-          sds = sm['controlsState'].deprecated if sm.seen['controlsState'] else None
           lp2 = sm['longitudinalPlan'] if sm.seen['longitudinalPlan'] else None
-          lp_depr = lp2.deprecated if lp2 is not None else None
           radar = sm['radarState'] if sm.seen['radarState'] else None
           lpsp = sm['longitudinalPlanSP'] if sm.seen['longitudinalPlanSP'] else None
           mapsp = sm['liveMapDataSP'] if sm.seen['liveMapDataSP'] else None
@@ -248,40 +269,30 @@ class SubscriberMixin(PitStopBase):
           lead = None
           if radar is not None:
             ld = radar.leadOne
-            if ld is not None:
+            if ld.present:
               lead = {"vLead": ld.vLead, "vLeadK": ld.vLeadK, "vRel": ld.vRel, "dRel": ld.dRel}
 
           plan_sp = None
           if lpsp is not None:
-            plan_sp = {"vTarget": lpsp.vTarget}
+            plan_sp = {"vTarget": target(lpsp.vTarget)}
             if lpsp.smartCruiseControl is not None:
-              plan_sp["sccVisionVTarget"] = lpsp.smartCruiseControl.vision.vTarget
-              plan_sp["sccMapVTarget"] = lpsp.smartCruiseControl.map.vTarget
+              plan_sp["sccVisionVTarget"] = target(lpsp.smartCruiseControl.vision.vTarget)
+              plan_sp["sccMapVTarget"] = target(lpsp.smartCruiseControl.map.vTarget)
             if lpsp.speedLimit is not None:
-              plan_sp["speedLimitAssistVTarget"] = lpsp.speedLimit.assist.vTarget
+              plan_sp["speedLimitAssistVTarget"] = target(lpsp.speedLimit.assist.vTarget)
 
           slr = lpsp.speedLimit.resolver if lpsp is not None and lpsp.speedLimit is not None else None
 
           icbm_vtarget = None
           if sdsps is not None and sdsps.intelligentCruiseButtonManagement is not None:
-            icbm_vtarget = sdsps.intelligentCruiseButtonManagement.vTarget
+            icbm_vtarget = target(sdsps.intelligentCruiseButtonManagement.vTarget)
 
           self._speed_data = {
-            "ego": {
-              "speed": sds.vEgo if sds is not None else None,
-              "aEgo": sds.aEgo if sds is not None else None,
-              "standstill": sds.vEgo < 0.01 if sds is not None else None,
-            },
-            "cruise": {
-              "setSpeed": sds.vCruise if sds is not None else None,
-              "clusterSpeed": sds.vCruiseCluster if sds is not None else None,
-            },
+            **car_speeds(car_now),
+            "isMetric": is_metric,
             "lead": lead,
             "plan": {
-              "vTarget": lp_depr.vTarget if lp_depr is not None else None,
-              "vCruise": lp_depr.vCruise if lp_depr is not None else None,
-              "vMax": lp_depr.vMax if lp_depr is not None else None,
-              "vCurvature": lp_depr.vCurvature if lp_depr is not None else None,
+              "vTarget": lp2.speeds[0] if lp2 is not None and len(lp2.speeds) else None,
               "aTarget": lp2.aTarget if lp2 is not None else None,
             },
             "planSP": plan_sp,

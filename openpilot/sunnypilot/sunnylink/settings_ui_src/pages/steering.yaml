@@ -7,6 +7,27 @@ order: 1
 remote_configurable: true
 description: Lateral control, lane changes, and steering behavior
 sections:
+- id: lane_guard
+  title: Lane Guard
+  description: ''
+  items:
+  - key: LaneGuardEnabled
+    widget: toggle
+    title: Lane Guard (Alpha)
+    description: Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. Off while Blendful
+      is on.
+  - key: WideTurns
+    widget: toggle
+    title: Wider Turns (Alpha)
+    description: Takes tight turns a few inches wider, because the back wheels cut inside.
+  - key: RouteTurns
+    widget: toggle
+    title: Smarter Turns (Alpha)
+    description: "Below 20 mph only: before a corner the blinker makes the turn, at the right moment and at 15 mph or less. From 20 mph up it changes nothing."
+  - key: TurnPlanFollow
+    widget: toggle
+    title: Stronger Turns (Alpha)
+    description: Steers more into a turn you signaled for when the car turns too wide or gives up halfway. Below 18 mph. Not driven on a Tesla yet.
 - id: mads
   title: Modular Assistive Driving System (MADS)
   description: ''
@@ -14,8 +35,9 @@ sections:
   - key: Mads
     widget: toggle
     title: Enable Modular Assistive Driving System (MADS)
-    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement. On Tesla HW1, push
-      the cruise stalk away while cruise is not engaged to toggle lateral control.
+    description: Enable MADS. Disable toggle to revert back to stock sunnypilot engagement/disengagement. On Tesla HW1, one
+      pull of the cruise stalk starts cruise and steering, and pushing it away turns both off. Turn Unified Engagement Mode off
+      to start them with two separate pulls.
     enablement:
     - $ref: '#/macros/offroad'
   sub_panels:

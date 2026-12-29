@@ -10,6 +10,7 @@ class Position(NamedTuple):
   bearing: float | None  # degrees, None when unknown
   log_mono_time: int
   source: str
+  speed: float | None = None  # m/s, None when unknown
 
 
 def latest_gps_source(sm) -> str | None:
@@ -25,7 +26,7 @@ def latest_position(sm) -> Position | None:
   source = latest_gps_source(sm)
   if source is not None:
     gps = sm[source]
-    return Position(gps.latitude, gps.longitude, gps.bearingDeg, sm.logMonoTime[source], source)
+    return Position(gps.latitude, gps.longitude, gps.bearingDeg, sm.logMonoTime[source], source, getattr(gps, 'speed', None))
 
   if 'carStateSP' in sm.valid and sm.valid['carStateSP'] and 0 <= time.monotonic() - sm.recv_time['carStateSP'] < FRESH_SECONDS:
     car = sm['carStateSP']

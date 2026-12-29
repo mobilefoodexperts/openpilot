@@ -29,18 +29,56 @@ class DrivingLayoutMici(NavScroller):
                                        description="Enable to use sunnypilot driver assistance.\n" +
                                                    "Disable to use your car's stock driver assistance.")
 
+    always_set_speed = BigParamControl("always show set speed", "AlwaysShowSetSpeed", description="Keep your set speed on the driving screen.")
+    self._lane_guard = BigParamControl("lane guard (alpha)", "LaneGuardEnabled",
+                                       description="Nudges the car back when its body gets close to a lane line in a curve, or to the road edge. " +
+                                                   "Off while Blendful is on.")
+    wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
+                                 description="Takes tight turns a few inches wider, because the back wheels cut inside.")
+    route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
+                                  description="Below 20 mph only: before a corner the blinker makes the turn, at the right moment " +
+                                              "and at 15 mph or less. From 20 mph up it changes nothing.")
+    stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
+                                     description="Steers more into a turn you signaled for when the car turns too wide or gives up halfway. " +
+                                                 "Below 18 mph. Not driven on a Tesla yet.")
+    corner_guard = BigParamControl("check corners on the map", "CornerGuard",
+                                   description="Right after a corner the car does not start another turn to the same side when the map has no street there. " +
+                                               "Needs the downloaded maps. Below 20 mph.")
+    eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
+    self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
+                                             description="Gets you up to your set speed when the driving model holds back.")
+    self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
+                                          description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
       always_on_dm_toggle,
       ldw_toggle,
+      always_set_speed,
+      eyes,
+      self._lane_guard,
+      wide_turns,
+      route_turns,
+      stronger_turns,
+      corner_guard,
+      self._set_speed_assist,
+      self._follow_buffer,
       enable_openpilot,
     ])
 
     # Toggle lists
     self._refresh_toggles = (
       ("IsLdwEnabled", ldw_toggle),
+      ("AlwaysShowSetSpeed", always_set_speed),
+      ("LaneGuardEnabled", self._lane_guard),
+      ("WideTurns", wide_turns),
+      ("RouteTurns", route_turns),
+      ("TurnPlanFollow", stronger_turns),
+      ("CornerGuard", corner_guard),
+      ("OnroadEyes", eyes),
+      ("SetSpeedAssist", self._set_speed_assist),
+      ("FollowBufferReduced", self._follow_buffer),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
     )
@@ -73,6 +111,8 @@ class DrivingLayoutMici(NavScroller):
 
     if ui_state.CP is not None:
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)
+      self._set_speed_assist.set_visible(ui_state.has_longitudinal_control)
+      self._follow_buffer.set_visible(ui_state.has_longitudinal_control)
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:

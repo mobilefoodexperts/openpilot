@@ -1,12 +1,19 @@
+import secrets
 from collections.abc import Callable
+
+import raylib_nb as rl
+
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
+from openpilot.selfdrive.ui.mici.layouts.settings.drive_view import DriveViewPageMici
+from openpilot.selfdrive.ui.mici.layouts.settings.riview import RiViewPageMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
-from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton, BigConfirmationDialog
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
+from openpilot.sunnypilot.common import hub_link
 
 
 class AlphaLongConfirmPage(NavScroller):
@@ -75,6 +82,29 @@ class DeveloperLayoutMici(NavScroller):
                                           description="Stream to Cabana or PlotJuggler on a computer with openpilot/system/webrtc/bridge.py.")
     self._pitstop_toggle = BigToggle("PitStop (local web UI :80)", initial_state=ui_state.params.get_bool("PitStopEnabled"),
                                      toggle_callback=self._on_enable_pitstop, description="Local web UI for settings and diagnostics.")
+    # the owner's page on the internet: proposed on PitStop's /link, linked and unlinked only here
+    self._hub_btn = BigButton("browser app", "not linked")
+    self._hub_btn.set_click_callback(self._on_hub)
+    self._hub_btn.set_enabled(lambda: ui_state.is_offroad())
+    self._hub_read = float("-inf")
+    self._drive_view_btn = BigButton("tesla view on\nyour phone", "qr code")
+    self._drive_view_btn.set_click_callback(lambda: gui_app.push_widget(DriveViewPageMici()))
+    self._pitstop_lock_toggle = BigParamControl("lock pitstop", "PitStopLock",
+                                                description="Ask each browser once for a 6-digit code before it can open PitStop.")
+    self._pitstop_code_read = float("-inf")
+    self._pitstop_code_btn = BigButton("pitstop code", "", description="Type this code in the browser to open PitStop. Tap for a new code: " +
+                                                                    "every browser then has to sign in again.")
+    self._pitstop_code_btn.set_visible(lambda: ui_state.params.get_bool("PitStopLock"))
+    self._pitstop_code_btn.set_click_callback(self._on_new_pitstop_code)
+    self._parked_toggle = BigParamControl("pause when parked", "PauseWhenParked",
+                                          description="After 3 minutes in Park the comma stops recording, also with the car on. " +
+                                                      "It starts again when you press the brake.")
+    self._riview_toggle = BigParamControl("phone app\n(riview)", "OpviewEnabled",
+                                          description="Only for the RiView app. The Tesla view works without it. " +
+                                                      "Watch the road camera and driving path in the RiView app, on a phone or tablet on the same Wi-Fi. " +
+                                                      "Anyone on that Wi-Fi can watch, see where you are, and set the navigation destination.")
+    self._riview_btn = BigButton("phone app\nsetup", "riview")
+    self._riview_btn.set_click_callback(lambda: gui_app.push_widget(RiViewPageMici()))
     self._joystick_toggle = BigToggle("joystick debug\nmode", initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode, description="Control the car with a joystick for debugging.")
     self._long_maneuver_toggle = BigToggle("longitudinal maneuver mode", initial_state=ui_state.params.get_bool("LongitudinalManeuverMode"),
@@ -99,6 +129,13 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_keys_btn,
       self._bridge_toggle,
       self._pitstop_toggle,
+      self._drive_view_btn,
+      self._hub_btn,
+      self._pitstop_lock_toggle,
+      self._pitstop_code_btn,
+      self._parked_toggle,
+      self._riview_toggle,
+      self._riview_btn,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -113,6 +150,9 @@ class DeveloperLayoutMici(NavScroller):
       ("SshEnabled", self._ssh_toggle),
       ("BridgeEnabled", self._bridge_toggle),
       ("PitStopEnabled", self._pitstop_toggle),
+      ("PitStopLock", self._pitstop_lock_toggle),
+      ("PauseWhenParked", self._parked_toggle),
+      ("OpviewEnabled", self._riview_toggle),
       ("JoystickDebugMode", self._joystick_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
@@ -120,7 +160,7 @@ class DeveloperLayoutMici(NavScroller):
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
     )
-    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._joystick_toggle)
+    onroad_blocked_toggles = (self._adb_toggle, self._pitstop_toggle, self._riview_toggle, self._joystick_toggle)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._navigation_toggle)
     engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
 
@@ -143,9 +183,26 @@ class DeveloperLayoutMici(NavScroller):
 
     ui_state.add_offroad_transition_callback(self._update_toggles)
 
+  def _on_hub(self):
+    waiting, now = hub_link.pending(), hub_link.linked()
+    icon = gui_app.texture("icons_mici/setup/green_info.png", 64, 64)
+    if waiting is not None:
+      gui_app.push_widget(BigConfirmationDialog(f"slide to link\n{hub_link.host_of(waiting['url'])}", icon, lambda: hub_link.confirm(waiting), red=True))
+    elif now:
+      gui_app.push_widget(BigConfirmationDialog(f"slide to unlink\n{now}", icon, hub_link.unlink, red=True))
+    else:
+      gui_app.push_widget(BigDialog("not linked", "on your phone open the comma's address with /link at the end, and paste the line there"))
+
   def _update_state(self):
     super()._update_state()
+    if rl.get_time() - self._hub_read > 2.0:
+      self._hub_read = rl.get_time()
+      waiting = hub_link.pending()
+      self._hub_btn.set_value(f"tap to link {hub_link.host_of(waiting['url'])}" if waiting else hub_link.linked() or "not linked")
     self._ssh_fetcher.update()
+    if rl.get_time() - self._pitstop_code_read > 1.:
+      self._pitstop_code_read = rl.get_time()
+      self._pitstop_code_btn.set_value(ui_state.params.get("PitStopCode") or "open pitstop once")
 
   def show_event(self):
     super().show_event()
@@ -174,6 +231,10 @@ class DeveloperLayoutMici(NavScroller):
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+
+  @staticmethod
+  def _on_new_pitstop_code():
+    ui_state.params.put("PitStopCode", f"{secrets.randbelow(10 ** 6):06d}")
 
   def _on_enable_pitstop(self, state: bool):
     ui_state.params.put_bool("PitStopEnabled", state)

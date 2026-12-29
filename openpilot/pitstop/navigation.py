@@ -23,6 +23,7 @@ from openpilot.selfdrive.navigation.helpers import latest_position
 
 from .base import PitStopBase
 from .constants import PITSTOP_DATA_DIR
+from .nav_loops import NavLoopsMixin
 
 logger = logging.getLogger("pitstop")
 
@@ -88,7 +89,7 @@ def downsample(points: list, n: int) -> list:
   return [points[round(i * step)] for i in range(n)]
 
 
-class NavigationMixin(PitStopBase):
+class NavigationMixin(NavLoopsMixin, PitStopBase):
   _nav_position: dict | None = None
   _nav_instruction = None
   _nav_route: list = []
@@ -118,6 +119,11 @@ class NavigationMixin(PitStopBase):
 
         fresh = sm.valid['navInstruction'] and now - sm.recv_time['navInstruction'] < FRESH_SECONDS
         self._nav_instruction = sm['navInstruction'].to_dict() if fresh else None
+        try:
+          self.loop_step(self._nav_position, self._nav_instruction["distanceRemaining"] if self._nav_instruction else None)
+        except Exception:
+          logger.exception("[NAV] loop failed")
+          self._loop = None
         time.sleep(1.)
     except Exception:
       logger.exception("navigation monitor failed")
@@ -175,6 +181,25 @@ class NavigationMixin(PitStopBase):
     logger.info(f"[NAV] routing set to {choice}")
     return web.json_response({"success": 1, "routing_choice": choice, "routing": self._nav_routing(choice)})
 
+  def _nav_turns_missing(self) -> list[dict]:
+    """What keeps the car from making turns with the blinker, in the order to fix it. fix: the setting a tap can turn on.
+    Smarter turns is not among them: the turns work without it, and it is still being tested."""
+    out = []
+    for key, text in (("NavigationEnabled", "Navigation is off"),
+                      ("LaneTurnDesire", "Turns with the blinker are off"),
+                      ("AlphaLongitudinalEnabled", "The comma does not control the gas and brakes, so it can't slow down for a turn")):
+      if not self.params.get_bool(key):
+        # gas and brakes turn off the car's own emergency braking: that one is only switched on its own page
+        out.append({"text": text, "fix": key if key != "AlphaLongitudinalEnabled" else None})
+    position, tiles = self._nav_position, getattr(self, "_tiles", None)
+    if position is None:
+      out.append({"text": "No position yet. Drive in the open for a minute", "fix": None})
+    elif tiles is not None and not tiles.covered(position["latitude"], position["longitude"]):
+      out.append({"text": "No map on the comma for this area. Download it on Wi-Fi: PitStop, Maps", "fix": None})
+    if not self._nav_current_destination():
+      out.append({"text": "No destination set. The car then only knows about a turn once you signal", "fix": None})
+    return out
+
   async def handle_nav_status(self, request):
     destination = self._nav_current_destination()
     places = self._nav_load_places()
@@ -194,6 +219,8 @@ class NavigationMixin(PitStopBase):
                         and (destination or {}).get("source") == "tesla",
       "speed_limit": self._nav_speed_limit(),
       "offline_route": getattr(self, "_offline_route", None),
+      "turns_missing": self._nav_turns_missing(),
+      "loops": self.loop_status(),
       "places": {k: places[k] for k in ("home", "work", "favorites", "recents")},
     })
 
@@ -201,6 +228,7 @@ class NavigationMixin(PitStopBase):
 
   def _nav_apply_destination(self, place: dict, source: str = "pitstop") -> dict:
     """Navigate to place, the way athena does, and remember its name and who set it (pitstop or tesla)."""
+    self._loop = None
     place = {**place, "source": source}
     if source != "tesla":
       self.params.remove("NavRouteOverride")  # the car's route is for the car's destination only
@@ -223,6 +251,7 @@ class NavigationMixin(PitStopBase):
     return named if same_place(named, destination) else {**clean_place(destination), "source": "other"}
 
   def _nav_clear_destination(self, reason: str = "") -> None:
+    self._loop = None
     self.params.remove("NavDestination")
     self.params.remove("NavRouteOverride")
     logger.info("[NAV] destination cleared" + (f" ({reason})" if reason else ""))

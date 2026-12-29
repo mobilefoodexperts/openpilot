@@ -129,6 +129,7 @@ class Server(HandlerMixin):
     self.params = cast(Any, FakeParams(offroad))
     self._setting_gates = {}
     self._is_engaged = False
+    self._device_state = None
 
 
 STATE = {"exists": True, "active": False, "ssid": "weedle-abcd", "password": "swagswagcomma", "gateway": "192.168.43.1"}

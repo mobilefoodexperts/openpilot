@@ -1,7 +1,7 @@
 """
 PitStop's Tesla link: sign in, send a destination to the car, follow the car's destination while driving.
 
-Following reads the car's trip every 30 s while driving (60 s on a metered connection), only when the car is
+Following reads the car's trip every 10 s at the start of a drive, until there is one, then every 30 s. Only when the car is
 already online, so it never wakes the car. Parked or offroad, nothing is polled.
 """
 import asyncio
@@ -22,8 +22,9 @@ from .tesla_api import (REGIONS, TeslaClient, TeslaError, TeslaStore, authorize_
 
 logger = logging.getLogger("pitstop")
 
-FOLLOW_INTERVAL = 30.
-FOLLOW_INTERVAL_METERED = 60.
+FOLLOW_INTERVAL = 30.  # also on a phone's hotspot, a read is a few kB
+FOLLOW_INTERVAL_START = 10.  # until the car has a trip, for the first...
+FOLLOW_START = 300.  # s of a drive
 FOLLOW_BACKOFF = (60., 120., 300.)
 EMPTY_READS_TO_CLEAR = 2
 LOGIN_TTL = 900.                # a started sign in stays valid this long
@@ -68,7 +69,8 @@ class TeslaMixin(PitStopBase):
     data = self._tesla_store.load()
     vehicle = data.get("vehicle")
     return {
-      "linked": bool(data.get("refresh_token")),
+      "linked": bool(data.get("refresh_token") or data.get("tessie_token")),
+      "through": "tessie" if data.get("tessie_token") else "tesla",
       "region": data.get("region", "global"),
       "regions": list(REGIONS),
       "vehicle": vehicle,
@@ -129,6 +131,11 @@ class TeslaMixin(PitStopBase):
         if len(token) < 20:
           raise TeslaError("That does not look like a refresh token")
         await loop.run_in_executor(None, self._tesla.import_refresh_token, region, token)
+      elif action == "tessie":
+        token = str(body.get("token") or "").strip()
+        if len(token) < 16 or any(c.isspace() for c in token):
+          raise TeslaError("That does not look like a Tessie token")
+        await loop.run_in_executor(None, self._tesla.link_tessie, token)
       elif action == "select":
         cars = await loop.run_in_executor(None, self._tesla.products)
         chosen = next((c for c in cars if str(c["id"]) == str(body.get("vehicle_id"))), None)
@@ -142,7 +149,7 @@ class TeslaMixin(PitStopBase):
         self._tesla_wake.set()
         return web.json_response({"success": 1, **self._tesla_status()})
       else:
-        raise web.HTTPBadRequest(text="action must be start, finish, token, select or settings")
+        raise web.HTTPBadRequest(text="action must be start, finish, token, tessie, select or settings")
 
       # signed in: list the cars, pick the only one
       cars = await loop.run_in_executor(None, self._tesla.products)
@@ -278,11 +285,13 @@ class TeslaMixin(PitStopBase):
 
   def tesla_route_due(self, trip: dict | None, outcome: str) -> bool:
     """Fetch the car's route when we just took its destination, when it says the route changed, or now and then."""
+    if trip and outcome == "adopted":
+      return True  # not by the stored destination: Params writes in the background, it may not be there yet
     current = self._nav_current_destination()
     if not trip or not current or current.get("source") != "tesla" or not near(trip, current):
       return False
     follow = self._tesla_follow
-    if outcome == "adopted" or trip.get("last_route_update") != follow.get("route_update"):
+    if trip.get("last_route_update") != follow.get("route_update"):
       return True
     return time.monotonic() - follow.get("route_at", 0.) > ROUTE_REFRESH
 
@@ -445,12 +454,9 @@ class TeslaMixin(PitStopBase):
       result = {"success": 0, "error": str(e)}
     return web.json_response(result, status=200 if result.get("success") else 422)
 
-  def _tesla_metered(self) -> bool:
-    ds = getattr(self, "_device_state", None)
-    try:
-      return bool(ds.networkMetered) if ds is not None else False
-    except Exception:
-      return False
+  def _tesla_interval(self, now: float) -> float:
+    waiting = self._tesla_follow["last_car"] is None and now - self._tesla_follow.get("since", -FOLLOW_START) < FOLLOW_START
+    return FOLLOW_INTERVAL_START if waiting else FOLLOW_INTERVAL
 
   def _tesla_answer_route_request(self, vehicle_id) -> bool:
     """navd left the car's line and asks for its new route: the car reroutes by itself, fetch that now."""
@@ -480,9 +486,11 @@ class TeslaMixin(PitStopBase):
             follow.update(last_car=None, empty=0, failures=0, next=0.)
           follow["onroad"] = False
           continue
+        if not follow["onroad"]:
+          follow["since"] = time.monotonic()
         follow["onroad"] = True
         data = self._tesla_store.load()
-        if not data.get("refresh_token") or not data.get("vehicle"):
+        if not (data.get("refresh_token") or data.get("tessie_token")) or not data.get("vehicle"):
           continue
         self._tesla_answer_route_request(data["vehicle"]["id"])
         if not data.get("auto_follow", True):
@@ -499,7 +507,7 @@ class TeslaMixin(PitStopBase):
             self._tesla_route_job(vid, trip)
         follow["failures"] = 0
         self._tesla_error = None
-        follow["next"] = time.monotonic() + (FOLLOW_INTERVAL_METERED if self._tesla_metered() else FOLLOW_INTERVAL)
+        follow["next"] = time.monotonic() + self._tesla_interval(time.monotonic())
       except TeslaError as e:
         delay = FOLLOW_BACKOFF[min(follow["failures"], len(FOLLOW_BACKOFF) - 1)]
         follow["failures"] += 1

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link the browser app</title>
+<style>
+  body { margin: 0; background: #0b0d10; color: #fff; font: 18px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 18px 18px 60px; }
+  h1 { font-size: 28px; margin: 0 0 8px; } .note { color: #c4cad3; font-size: 16px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 130px; background: #171c22; color: #fff; border: 1px solid #39424d; border-radius: 10px; padding: 12px; font: 15px ui-monospace, monospace; }
+  button { min-height: 52px; margin-top: 12px; border: 0; border-radius: 10px; padding: 0 22px; background: #3e8bff; color: #fff; font: 600 18px system-ui, sans-serif; }
+  #msg { margin-top: 16px; font-size: 20px; }
+</style>
+</head>
+<body><main>
+<h1>Link the browser app</h1>
+<p id="now" class="note" role="status">Loading</p>
+<p>Paste the line the app's installer gave you. The car has to be off.</p>
+<form id="f"><textarea id="line" aria-label="The line from the installer" autocomplete="off" spellcheck="false"></textarea><button>Send to the comma</button></form>
+<p id="msg" role="status"></p>
+<p class="note">Nothing is linked until you say yes on the comma's own screen: Settings, Developer, "browser app". A linked page gets where the car is, its drives, and pictures from the road camera while the page is open. Only link your own.</p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+async function look() {
+  try { const s = await (await fetch('/api/hub/link')).json();
+    $('now').textContent = s.linked ? 'Linked now: ' + s.linked : 'Not linked to a page yet.';
+    if (s.pending) $('msg').textContent = 'Now on the comma: Settings, Developer, "browser app". Check that it says ' + s.pending + ', then slide to link.';
+    else if (waiting && s.linked === waiting) { $('msg').textContent = 'Linked.'; waiting = ''; }
+  } catch (e) { $('now').textContent = 'No connection to the comma'; }
+}
+let waiting = '';
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const r = await fetch('/api/hub/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ line: $('line').value }) }), d = await r.json();
+    if (!r.ok) { $('msg').textContent = d.error; return; }
+    waiting = d.pending; $('line').value = ''; look();
+  } catch (x) { $('msg').textContent = 'No connection to the comma'; }
+};
+look(); setInterval(look, 3000);
+</script>
+</body>
+</html>

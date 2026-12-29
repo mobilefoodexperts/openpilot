@@ -28,6 +28,8 @@ class ControlsExt(ModelStateBase):
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
     self.lat_active = False
+    self.turn_plan_follow = self.corner_guard_enabled = False
+    self.lane_guard_enabled = self.left_hand_traffic = self.wide_turns = False
     self._lead_frame = -1
     self._leads: tuple[dict, dict] = ({}, {})
     self._car_params: list[dict] = []  # settings the car code reads while driving (CarControlSP.params)
@@ -40,7 +42,7 @@ class ControlsExt(ModelStateBase):
     if self.CP.brand == 'tesla' and self.CP_SP.flags & TeslaFlagsSP.AUTO_HEIGHT:
       self.car_param_keys += ["TeslaAutoHeightPark", "TeslaAutoHeightDrive"]
 
-    self.sm_services_ext = ['radarState', 'selfdriveStateSP']
+    self.sm_services_ext = ['radarState', 'selfdriveStateSP', 'modelDataV2SP', 'roadAheadSP']
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):
@@ -51,6 +53,12 @@ class ControlsExt(ModelStateBase):
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
+      # Blendful also steers on top of the model: never both, two corrections would stack
+      self.lane_guard_enabled = self.params.get_bool("LaneGuardEnabled") and not self.params.get_bool("Blendful")
+      self.left_hand_traffic = self.params.get_bool("IsRhdDetected")
+      self.turn_plan_follow = self.params.get_bool("TurnPlanFollow")
+      self.corner_guard_enabled = self.params.get_bool("CornerGuard")
+      self.wide_turns = self.params.get_bool("WideTurns")
       self._car_params = [{'key': k, 'value': str(self.params.get(k)).encode(), 'type': 'int'} for k in self.car_param_keys]
 
       if self.CP.lateralTuning.which() == 'torque':

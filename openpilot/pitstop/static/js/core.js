@@ -8,6 +8,19 @@ function fmtSize(bytes) {
   return bytes + ' B';
 }
 
+/* ---------- Speeds, in the units chosen on the comma ---------- */
+let _speedMetric = true;
+function setSpeedUnits(metric) { if (typeof metric === 'boolean') _speedMetric = metric; }
+function fmtSpeed(v, digits = 1) {
+  if (v === null || v === undefined) return '—';
+  return (v * (_speedMetric ? 3.6 : 2.236936)).toFixed(digits) + (_speedMetric ? ' km/h' : ' mph');
+}
+
+function fmtDist(v) {
+  if (v === null || v === undefined) return '—';
+  return _speedMetric ? `${v.toFixed(0)} m` : `${(v * 3.28084).toFixed(0)} ft`;
+}
+
 /* ---------- Navigation ---------- */
 let currentPage = 'dashboard';
 let _webVersion = null;
@@ -255,6 +268,7 @@ async function api(path, opts = {}) {
     clearTimeout(timeout);
   }
   connOk();
+  if (res.status === 401) location.href = '/login';  // a new code was made on the comma
   if (res.status === 428) {
     // the car is on: show the server's warning, and only go on if the driver confirms
     const body = await res.json().catch(() => ({}));

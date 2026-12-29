@@ -1,15 +1,20 @@
 import asyncio
 import json
 import logging
+import time
 from typing import Any
 
 import capnp
 
+from opendbc.car.structs import car
 from openpilot.cereal import messaging
+from openpilot.common.params import Params
+from openpilot.system.webrtc import opview_slim
+from openpilot.system.webrtc.opview_nav import nav_destination
 
 
 class CerealOutgoingMessageProxy:
-  def __init__(self, services: list[str], enabled: bool = True, raw: bool = False):
+  def __init__(self, services: list[str], enabled: bool = True, raw: bool = False, viewer: bool = False):
     self.logger = logging.getLogger("webrtcd")
     self.services = list(services)
     self.raw = raw
@@ -19,6 +24,10 @@ class CerealOutgoingMessageProxy:
       self.sm = messaging.SubMaster(self.services)
     self.channels = []
     self._enabled = enabled
+    self.viewer = viewer  # RiView: slim each service (opview_slim.py) and also send the settings the app can't see
+    self.params = Params() if viewer else None
+    self._last_sent: dict[str, float] = {}
+    self._car: dict[str, Any] | None = None
 
   def add_channel(self, channel):
     self.channels.append(channel)
@@ -38,6 +47,35 @@ class CerealOutgoingMessageProxy:
 
     return msg_dict
 
+  def _send(self, service: str, data: Any, mono_time: int, valid: bool = True):
+    encoded_msg = json.dumps({"type": service, "logMonoTime": mono_time, "valid": valid, "data": data}).encode()
+    for channel in self.channels:
+      if channel.is_open():
+        channel.send(encoded_msg)
+
+  def _viewer_params(self) -> dict[str, Any]:
+    assert self.params is not None
+    if self._car is None and (cp_bytes := self.params.get("CarParamsPersistent")):  # carParams is only published every ~50 s
+      cp = messaging.log_from_bytes(cp_bytes, car.CarParams)
+      self._car = {"CarBrand": cp.brand, "CarFlags": cp.flags, "CarMaxLateralAccel": round(cp.maxLateralAccel, 3)}
+    return {
+      **(self._car or {"CarBrand": "", "CarFlags": 0}),
+      **{k: self.params.get_bool(k) for k in ("IsMetric", "RoadNameToggle", "TrueVEgoUI", "ShowTurnSignals", "BlindSpot", "NavigationEnabled")},
+      "LaneGuardEnabled": self.params.get_bool("LaneGuardEnabled"),
+      "SpeedLimitMode": int(self.params.get("SpeedLimitMode", return_default=True) or 0),
+      "NavDestination": nav_destination(self.params),
+    }
+
+  def update_viewer(self):
+    now = time.monotonic()
+    for service, updated in self.sm.updated.items():
+      if updated and now - self._last_sent.get(service, 0.) >= opview_slim.min_gap_s(service):
+        self._last_sent[service] = now
+        self._send(service, opview_slim.slim(service, self.sm[service]), self.sm.logMonoTime[service], self.sm.valid[service])
+    if now - self._last_sent.get("opviewParams", 0.) >= 1.:
+      self._last_sent["opviewParams"] = now
+      self._send("opviewParams", self._viewer_params(), time.monotonic_ns())
+
   def update_raw(self):
     for sock in self.socks:
       for dat in messaging.drain_sock_raw(sock):
@@ -52,6 +90,9 @@ class CerealOutgoingMessageProxy:
 
     # this is blocking in async context...
     self.sm.update(0)
+    if self.viewer:
+      self.update_viewer()
+      return
     for service, updated in self.sm.updated.items():
       if not updated:
         continue

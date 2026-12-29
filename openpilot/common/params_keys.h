@@ -156,8 +156,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Version", {PERSISTENT, STRING}},
 
     // pitstop params
+    {"OpviewEnabled", {PERSISTENT | BACKUP, BOOL}},  // RiView: live view for a phone or tablet on the local network
+    {"PitStopCode", {PERSISTENT, STRING}},  // the code a browser gives once to open PitStop, shown on the device
     {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
+    {"PitStopLock", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"TeslaWifi", {PERSISTENT, BOOL, "0"}},
+    {"PauseWhenParked", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},
 
     // --- sunnypilot params --- //
@@ -274,6 +279,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneTurnDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "19.0"}},
     {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FollowBufferReduced", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"LaneGuardEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"WideTurns", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"CornerGuard", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"RouteTurns", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"TurnPlanFollow", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FinishStop", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
     // mapd
@@ -283,6 +296,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT, "0.0"}},
     {"NextMapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_OSMUpdateRequired", {CLEAR_ON_MANAGER_START, JSON}},
+    {"OsmAroundKm", {PERSISTENT, INT}},  // maps within this distance of the last position are asked for and not in yet
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},  // mapd database update happens with device ON, reset on boot
     {"OSMDownloadBounds", {PERSISTENT, STRING}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},
@@ -297,6 +311,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
     {"RoadName", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    {"AlwaysShowSetSpeed", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"OnroadEyes", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RoadNameToggle", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     // Speed Limit

@@ -35,7 +35,10 @@ function _liveConnect() {
     const w = LIVE.watches[m.id];
     if (w) _liveDeliver(w, m.data, m.status);
   };
-  ws.onclose = () => { if (LIVE.ws === ws) _liveClosed(); };
+  ws.onclose = () => {
+    if (LIVE.ws === ws) _liveClosed();
+    fetch('/api/status').then(r => { if (r.status === 401) location.href = '/login'; }).catch(() => {});
+  };
   ws.onerror = () => {};
 }
 
