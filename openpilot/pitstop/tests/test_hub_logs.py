@@ -1,0 +1,75 @@
+import json
+import os
+import urllib.error
+
+import pytest
+
+from openpilot.pitstop.hub_logs import A_DAY, EVERY, FULL, MAX_BYTES, HubLogs
+from openpilot.pitstop.tests.test_navigation import FakeParams, Server
+
+KEY = "k" * 43
+OLD, NEW = "000000ab--0123456789", "000000ac--0123456789"
+NOW = 1_800_000_000.
+
+
+@pytest.fixture
+def logs(tmp_path):
+  (tmp_path / "car_hub.json").write_text(json.dumps({"url": "https://hub.dev/", "key": KEY}))
+  for name in (f"{OLD}--0", f"{NEW}--10", f"{NEW}--2", f"{NEW}--0"):
+    add(tmp_path, name)
+  out = []
+  h = HubLogs(Server(FakeParams({"IsOffroad": True})), lambda *a: out.append(a), str(tmp_path), str(tmp_path / "logs"))
+  h.out = out
+  return h
+
+
+def add(tmp_path, name, size=10, age=60., file="qlog.zst"):
+  folder = tmp_path / "logs" / name
+  folder.mkdir(parents=True, exist_ok=True)
+  (folder / file).write_bytes(b"x" * size)
+  os.utime(folder / file, (NOW - age, NOW - age))
+
+
+def test_the_last_drive_first_and_each_once(logs, tmp_path):
+  for _ in range(6):
+    logs.step(NOW)
+  assert [o[2] for o in logs.out] == [f"{NEW}--0", f"{NEW}--2", f"{NEW}--10", f"{OLD}--0"]
+  assert logs.out[0][:2] == ("https://hub.dev", KEY)
+  again = HubLogs(logs.server, logs.send, str(tmp_path), logs.logs)
+  assert again.step(NOW) == EVERY and len(logs.out) == 4
+
+
+def test_never_while_the_car_is_on_or_without_a_link(logs, tmp_path):
+  logs.server.params.values["IsOffroad"] = False
+  assert logs.step(NOW) == EVERY
+  logs.server.params.values["IsOffroad"] = True
+  (tmp_path / "car_hub.json").unlink()
+  assert logs.step(NOW) == EVERY and logs.out == []
+
+
+def test_what_stays_home(logs, tmp_path):
+  logs.sent = logs.waiting(NOW)
+  add(tmp_path, "000000ad--0123456789--0", age=13 * 3600.)
+  add(tmp_path, "000000ad--0123456789--1", size=MAX_BYTES + 1)
+  add(tmp_path, "000000ad--0123456789--2", size=0)
+  add(tmp_path, "000000ad--0123456789--3")
+  add(tmp_path, "000000ad--0123456789--3", file="rlog.lock")
+  add(tmp_path, "000000ad--0123456789--4", file="fcamera.hevc")
+  add(tmp_path, "boot")
+  assert logs.waiting(NOW) == []
+
+
+def test_tries_again_and_keeps_to_the_day(logs):
+  good = logs.send
+
+  def broken(*a):
+    raise urllib.error.URLError("no internet")
+  logs.send = broken
+  assert logs.step(NOW) > EVERY and logs.sent == []
+  logs.send = good
+  logs.spent = [(NOW, A_DAY)]
+  assert logs.step(NOW) == FULL and logs.out == []
+  assert logs.step(NOW + 25 * 3600.) == EVERY  # by then the logs are old
+  logs.spent = []
+  logs.step(NOW)
+  assert len(logs.sent) == 1

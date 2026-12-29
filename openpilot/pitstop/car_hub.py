@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.request
 
+from openpilot.common.local_network import wifi_address
+
 from .constants import PITSTOP_DATA_DIR
 from .hub_map import now_on, picture, route_id
 
@@ -77,6 +79,7 @@ class CarHub:
     loop, destination = self.server.loop_status(), self.server._nav_current_destination()
     return {"order": self.seen, "going": loop["active"] or (destination or {}).get("name"), "message": self.message, "lap": loop["lap"],
             "loops": loop["names"], "driving": not self.server.params.get_bool("IsOffroad"), "route": self.server._nav_instruction is not None,
+            "address": wifi_address(),  # for the live view, from a phone on the same Wi-Fi or hotspot
             "map": now_on(self.server._nav_route, self.server._nav_position, self.server._nav_instruction)}
 
   def step(self, now: float) -> float:
