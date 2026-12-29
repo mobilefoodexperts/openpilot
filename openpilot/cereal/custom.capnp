@@ -547,6 +547,7 @@ struct RoadAheadSP @0xc2243c65e0340384 {
   oneWay @5 :Bool;
   streetOff @6 :Float32;  # m from the car to the middle of the street it is on, -1 unknown
   streetPoints @7 :List(Float32);  # deg from the car's direction to the street's: here, 12 m on and 25 m on. Right is positive
+  stopSign @8 :Float32 = -1.0;  # m to the place of a stop sign we know, -1 none
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

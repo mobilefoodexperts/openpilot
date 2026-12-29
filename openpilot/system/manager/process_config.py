@@ -67,7 +67,7 @@ def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and params.get_bool("NavigationEnabled")
 
 def road_ahead(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started and (params.get_bool("RouteTurns") or params.get_bool("CornerGuard"))
+  return started and (params.get_bool("RouteTurns") or params.get_bool("CornerGuard") or params.get_bool("FinishStop"))
 
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started

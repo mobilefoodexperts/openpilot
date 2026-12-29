@@ -15,6 +15,7 @@ search for the name if a line does not fit. Speeds in the code are in meters per
 | After a corner: no second turn where the map has none | on | [corner_guard.py](../openpilot/sunnypilot/selfdrive/controls/lib/corner_guard.py) |
 | In a corner: no braking for what stands beside the way | on | `BESIDE_THE_WAY`, `ALWAYS_NEAR` in [radard.py](../openpilot/selfdrive/controls/radard.py) |
 | Blinker from 20 to 35 mph: a turn when there is no lane to change into | on, with Smarter turns | `only_a_turn`, `SURE_SPEED`, `SURE_DECEL` in [route_turn.py](../openpilot/sunnypilot/selfdrive/controls/lib/route_turn.py) |
+| The list of real stop signs, for Finish the stop | no list | [known_signs.py](../openpilot/pitstop/known_signs.py), `SIGN_BEFORE`, `SIGN_AFTER` in [finish_stop.py](../openpilot/sunnypilot/selfdrive/controls/lib/finish_stop.py) |
 | When a blinker means a turn and when a lane change | 20 mph | [lane_turn_desire.py](../openpilot/sunnypilot/selfdrive/controls/lib/lane_turn_desire.py), setting `LaneTurnValue` |
 | "Left Turn Ahead": how long before | 9 s, between 100 and 350 m | [turn_ahead.py:10](../openpilot/sunnypilot/selfdrive/controls/lib/turn_ahead.py#L10) |
 | Wider turns, lane guard | off | [wide_turns.py](../openpilot/selfdrive/controls/lib/wide_turns.py), [lane_guard.py](../openpilot/selfdrive/controls/lib/lane_guard.py) |

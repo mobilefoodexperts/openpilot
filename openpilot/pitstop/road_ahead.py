@@ -11,6 +11,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 
+from .known_signs import KnownSigns
 from .mapd_tiles import LINKS, Road, TileStore, bearing, meters
 
 LOOK_AHEAD = 200.  # m
@@ -222,6 +223,7 @@ def main():
   sm = messaging.SubMaster(["gpsLocation", "gpsLocationExternal"])
   pm = messaging.PubMaster(["roadAheadSP"])
   finder = RoadAheadFinder(TileStore(cache_tiles=4))
+  signs = KnownSigns()
   retry_at = 0.
   while True:
     sm.update(0)
@@ -235,6 +237,8 @@ def main():
       try:
         road = finder.look(gps.latitude, gps.longitude, gps.bearingDeg)
         shape = finder.shape(gps.latitude, gps.longitude, gps.bearingDeg)
+        signs.load()
+        sign = signs.ahead(gps.latitude, gps.longitude, gps.bearingDeg)
       except Exception:  # a damaged map square
         cloudlog.exception("road_ahead.look_failed")
         road, shape, retry_at = None, None, time.monotonic() + 60.
@@ -248,6 +252,7 @@ def main():
         msg.roadAheadSP.right = road.right[:3]
         msg.roadAheadSP.streetOff = shape[0] if shape else -1.
         msg.roadAheadSP.streetPoints = shape[1] if shape else []
+        msg.roadAheadSP.stopSign = sign
     pm.send("roadAheadSP", msg)
     rk.keep_time()
 

@@ -71,19 +71,39 @@ def test_a_car_that_does_not_stand_is_let_go():
   assert 0 < on * DT < 6.5
 
 
-def test_off_by_default_and_reset(monkeypatch):
+class Road(dict):
+  """roadAheadSP with a sign this far ahead"""
+  def __init__(self, distance):
+    super().__init__(roadAheadSP=NS(stopSign=distance))
+    self.updated = self.valid = {"roadAheadSP": True}
+
+  def update(self, _):
+    pass
+
+
+def test_only_with_the_switch_and_a_known_sign():
   sm = {"carState": NS(vEgo=1.5, steeringAngleDeg=0., leftBlinker=False, rightBlinker=False), "radarState": NS(leadOne=NS(present=False, dRel=0.)),
         "modelV2": NS(action=NS(desiredAcceleration=1.))}
-  Params().put_bool("FinishStop", False, block=True)
-  f = FinishStop()
-  f.braked, f.fast_t = True, 0.
-  assert f.update(sm, 1., False, True) == (1., False)
-  Params().put_bool("FinishStop", True, block=True)
-  f = FinishStop()
-  f.update(sm, 1., False, True)
-  f.braked, f.fast_t = True, 0.
-  assert f.update(sm, 1., False, True)[0] == ACCEL
-  assert f.update(sm, 1., False) == (1., False)  # a light that turned green, or anything else that is no known sign
-  f.braked, f.fast_t = True, 0.
-  assert f.update(sm, 1., True, True) == (1., False) and f.fast_t == -math.inf
+
+  def asks(switch, distance, off=False):
+    Params().put_bool("FinishStop", switch, block=True)
+    f = FinishStop()
+    f.road = Road(distance)
+    f.update(sm, 1., False)
+    f.braked, f.fast_t = True, 0.
+    return f.update(sm, 1., off)[0]
+  assert asks(True, 5.) == ACCEL
+  assert asks(False, 5.) == 1. and asks(True, -1.) == 1. and asks(True, 40.) == 1. and asks(True, 5., off=True) == 1.
   assert finish_stop.SPEED < 2.5
+
+
+def test_the_sign_stays_known_without_a_position():
+  f = FinishStop()
+  assert not f.sign_here(5., None) and not f.sign_here(5., 30.)
+  assert [f.sign_here(4., None) for _ in range(200)].count(True) > 90  # driven on: 30 m to -6 m
+  assert not f.sign_here(4., None)
+  f.sign_here(2., 10.)
+  assert f.sign_here(2., -1.)  # just past it, or a bad direction
+  f = FinishStop()
+  f.sign_here(5., 60.)
+  assert not f.sign_here(5., -1.) and f.sign_at == math.inf  # turned off before it
