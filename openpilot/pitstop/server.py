@@ -30,6 +30,7 @@ from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
 from .car_hub import CarHub
 from .hub_logs import HubLogs
+from .hub_view import HubView
 from .tesla_wifi import CHECK_EVERY, TeslaWifi
 from .onroad_warning import onroad_warning_middleware
 from .web_guard import web_guard_middleware
@@ -122,6 +123,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._tesla_wifi_loop,
       CarHub(self).run,
       HubLogs(self).run,
+      HubView(self).run,
     ):
       threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
 

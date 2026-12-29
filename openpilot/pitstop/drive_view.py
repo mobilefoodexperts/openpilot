@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import threading
+from functools import partial
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -157,6 +158,14 @@ def driving_state(sm) -> tuple[str, str]:
   return "off", "Ready"
 
 
+def confidence(sm) -> float | None:
+  """What the comma's own ball shows: 1 sure, 0 a driver would take over."""
+  if not sm.alive["modelV2"]:
+    return None
+  p = sm["modelV2"].meta.disengagePredictions
+  return finite((1. - max(p.brakeDisengageProbs, default=1.)) * (1. - max(p.steerOverrideProbs, default=1.)), 2)
+
+
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
@@ -173,7 +182,7 @@ def readouts(sm) -> dict[str, Any]:
     "blink": [bool(cs.leftBlinker), bool(cs.rightBlinker)],
     "bsm": [bool(cs.leftBlindspot), bool(cs.rightBlindspot)],
     "gas": bool(cs.gasPressed), "brake": bool(cs.brakePressed),
-    "mode": mode, "state": state,
+    "mode": mode, "state": state, "sure": confidence(sm),
     "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 and sm.alive["selfdriveState"] else None,
     "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present and sm.alive["radarState"] else None,
     "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
@@ -183,8 +192,8 @@ def readouts(sm) -> dict[str, Any]:
 class DriveFeed:
   """Everything here runs on one low-priority thread, shared by all open pages."""
 
-  def __init__(self, params):
-    self.params = params
+  def __init__(self, params, step: int = STEP, quality: int = 60):
+    self.params, self.step, self.quality = params, step, quality
     self.grabbers: dict[str, CameraGrabber] = {}
     self.sm: Any = None
     self.metric = False
@@ -226,7 +235,7 @@ class DriveFeed:
     cpu = time.thread_time()
     rest, jpg = self.resting(now), b""
     if not rest:
-      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=frame_to_jpeg, max_age=0.)).jpeg(STEP) or b""
+      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=partial(frame_to_jpeg, quality=self.quality), max_age=0.)).jpeg(self.step) or b""
     self.sm.update(0)  # after the picture, so the overlay belongs to it
 
     data = readouts(self.sm) | {"metric": self.metric, "rest": rest, "cam": name, "more": details(self.sm)}

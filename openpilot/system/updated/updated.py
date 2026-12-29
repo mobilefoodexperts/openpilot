@@ -242,7 +242,9 @@ class Updater:
       hash_mismatch = self.get_commit_hash(BASEDIR) != self.branches[self.target_branch]
       branch_mismatch = self.get_branch(BASEDIR) != self.target_branch
       on_target_branch = self.get_branch(FINALIZED) == self.target_branch
-      return ((hash_mismatch or branch_mismatch) and on_target_branch)
+      # the copy from the last download can be the version that already runs, when only a check has seen a newer one
+      new_copy = self.get_commit_hash(FINALIZED) != self.get_commit_hash(BASEDIR)
+      return ((hash_mismatch or branch_mismatch) and on_target_branch and new_copy)
     return False
 
   @property

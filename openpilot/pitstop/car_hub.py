@@ -48,6 +48,7 @@ class CarHub:
     self.failures = 0
     self.drawn: str | None = None  # the route the page has, "" none. None: not known, after a start
     self.seen = self._read(SEEN_FILE).strip()
+    server.hub_watched = float("-inf")  # when the page was last open for pictures (hub_view.py)
 
   def _read(self, name: str) -> str:
     try:
@@ -90,6 +91,8 @@ class CarHub:
     url, key = link
     try:
       answer = self.ask(url + "/order", key)
+      if answer.get("view"):
+        self.server.hub_watched = now
       order = answer.get("order")
       if isinstance(order, dict) and order.get("id") and order["id"] != self.seen:
         fresh = answer.get("now", 0) - order.get("at", 0) < OLD * 1000
