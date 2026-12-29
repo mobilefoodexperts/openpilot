@@ -7,7 +7,7 @@
 </p>
 
 > [!WARNING]
-> **Alpha, for development and testing only.** There are two versions to install: the newest, 0.1.79, which nobody has run on a comma or driven yet, and 0.1.3, which passed the Tesla safety tests. Our road miles are on the original project's version they are based on, and on test builds up to 0.1.75.
+> **Alpha, for development and testing only.** There are two versions to install: the newest, 0.1.79, which nobody has run on a comma or driven yet, and 0.1.3, which passed the Tesla safety tests. Our road miles are on the original project's version they are based on, and on test builds up to 0.1.77.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
@@ -51,7 +51,7 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
 
 ## What is new in 0.1.79 (Dec 28, 2026)
 
-Install it as `mobilefoodexperts/tesla-test`. It is made on and for our own 2016 Model X with Autopilot 1; nobody has run it on a comma in any car yet, ours included. The newest one we have driven is 0.1.75. The first build that drives well becomes 0.2.
+Install it as `mobilefoodexperts/tesla-test`. It is made on and for our own 2016 Model X with Autopilot 1; nobody has run it on a comma in any car yet, ours included. The newest one we have driven is 0.1.77. The first build that drives well becomes 0.2.
 
 **First drive:** quiet streets, daylight, both hands on the wheel, and a foot near the brake in every corner.
 
@@ -72,12 +72,13 @@ Install it as `mobilefoodexperts/tesla-test`. It is made on and for our own 2016
 | 0.1.59 | the same 4 | 2, and it began three turns too late |
 | 0.1.69 | 24, on three neighborhood drives | 12, and 2 more with help |
 | 0.1.75 | one night drive of 4.7 miles | 1, and 1 more with help. The driver made the others. It came to three full stops by itself |
+| 0.1.77 | 8, on one drive of 3.4 miles | 1. The driver made the other 7. It came to one full stop by itself |
 
 These are few corners and not all the same ones, so this does not prove one version better than another.
 
 **Known problems, not fixed yet**
 - After some right turns, at night on streets without lines, the model steers on toward the right curb and the driver has to pull left. 0.1.78 and 0.1.79 are made to stop that, not proven on the road yet.
-- It sometimes brakes in a turn for something the radar reports and the camera does not see.
+- It sometimes brakes in a turn for something the radar reports and the camera does not see. This is still in 0.1.79. The next version is made to stop it.
 - It does not stop at every stop sign. On 0.1.59 it rolled through one at 3 mph. **Always be ready to brake.** (We first also listed a missed stop on 0.1.71. On the video that was a red light that turned green, and the car was right.)
 
 **The code:** [where each part is and which numbers control it](https://github.com/mobilefoodexperts/openpilot/blob/tesla-next/docs/WHERE_THINGS_ARE.md).
