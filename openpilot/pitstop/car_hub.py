@@ -52,6 +52,7 @@ class CarHub:
     self.drawn: str | None = None  # the route the page has, "" none. None: not known, after a start
     self.seen = self._read(SEEN_FILE).strip()
     server.hub_watched = float("-inf")  # when the page was last open for pictures (hub_view.py)
+    server.hub_want = None  # the drive whose video the page wants (hub_logs.py)
 
   def _read(self, name: str) -> str:
     try:
@@ -115,6 +116,7 @@ class CarHub:
       if answer.get("view"):
         self.server.hub_watched = now
       self.mark(answer)
+      self.server.hub_want = answer.get("want")
       order = answer.get("order")
       if isinstance(order, dict) and order.get("id") and order["id"] != self.seen:
         fresh = answer.get("now", 0) - order.get("at", 0) < OLD * 1000

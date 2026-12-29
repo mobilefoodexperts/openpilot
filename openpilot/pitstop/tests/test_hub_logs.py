@@ -62,6 +62,25 @@ def test_never_while_the_car_is_on_or_without_a_link(logs, tmp_path):
   assert logs.step(NOW) == EVERY and logs.out == []
 
 
+def test_the_video_of_a_drive_only_when_asked(logs, tmp_path):
+  logs.sent = logs.waiting(NOW)
+  for n in (0, 2, 10):
+    add(tmp_path, f"{NEW}--{n}", file="qcamera.ts")
+  add(tmp_path, f"{OLD}--0", file="qcamera.ts")
+  assert logs.step(NOW) == EVERY and logs.out == []
+  have = {f"{NEW}--2"}
+  logs.tell = lambda url, key, body: {"have": url.rpartition("=")[2] in have}
+  logs.server.hub_want = {"route": NEW, "at": 1}
+  for _ in range(5):
+    logs.step(NOW)
+  assert [o[2:] for o in logs.out] == [(f"{NEW}--0", b"x" * 10, "video"), (f"{NEW}--10", b"x" * 10, "video")]
+  logs.server.hub_want = {"route": "../../etc", "at": 2}
+  assert logs.video() is None
+  logs.server.hub_want = {"route": NEW, "at": 3}
+  logs.server.params.values["IsOffroad"] = False
+  assert logs.step(NOW) == EVERY and len(logs.out) == 2
+
+
 def test_a_mailbox_only_for_reports(logs, tmp_path):
   (tmp_path / "car_hub.json").write_text(json.dumps({"url": "https://hub.dev/", "key": KEY, "logs": False}))
   logs.reports.append({"name": "a", "minutes": 9.})

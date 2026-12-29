@@ -21,6 +21,7 @@ SAVE_EVERY = 60.      # s
 MIN_MOVING = 30.      # s, shorter is not a drive
 MOVING = 1.           # m/s
 WINDOW = 1.           # s, a pedal this shortly before counts as the cause, and cruise and steering ending together are one event
+PLACE_EVERY, MAX_PLACES = 15., 4000  # m, points of where the car went
 CLOCK_VALID = 1735689600  # 2025: before the comma has the time, its clock starts in the past
 
 DISABLING = ("immediateDisable", "softDisable", "userDisable")
@@ -62,11 +63,14 @@ class DriveReport:
     self.first_t = self.last_t = self.saved_t = t
     self.data = {"name": None, "version": self.version, "started": None, "minutes": 0., "meters": 0.,
                  "moving": 0., "both": 0., "cruise": 0., "steering": 0., "top_speed": 0., "ended": [], "refused": [], "takeovers": [],
-                 "turns": [], "stops": [], "braking": [], "marks": []}
+                 "turns": [], "stops": [], "braking": [], "marks": [],
+                 "spans": [], "path": [], "video": None}
+    self.named_t = -math.inf
     self.moments = DriveMoments(self._event)
 
   def add(self, t: float, v: float, cruise: bool, steering: bool, gear: str | None = None, pressed: tuple[str, ...] = (),
-          alert: tuple[str, str, str] = ("", "", ""), yaw: float = 0., accel: float = 0.) -> None:
+          alert: tuple[str, str, str] = ("", "", ""), yaw: float = 0., accel: float = 0.,
+          place: tuple[float, float] | None = None) -> None:
     """pressed: any of brake, gas, wheel, door, belt. alert: (type like 'doorOpen/noEntry', text, status)."""
     d = self.data
     if d is None:
@@ -82,6 +86,7 @@ class DriveReport:
         d["both" if cruise and steering else "cruise" if cruise else "steering"] += dt
     for k in pressed:
       self.seen[k] = t
+    self._where(t, cruise, steering, pressed, place)
     self.moments.add(t, v, yaw, accel, cruise, steering, "wheel" in pressed, "brake" in pressed, "gas" in pressed)
 
     # alerts, once each time one comes up
@@ -109,6 +114,24 @@ class DriveReport:
   def _event(self, which: str, t: float, v: float, **more) -> None:
     if len(self.data[which]) < MAX_EVENTS:
       self.data[which].append({"t": round(t - self.first_t, 1), "v": round(v, 1), **more})
+
+  def _where(self, t: float, cruise: bool, steering: bool, pressed: tuple[str, ...], place) -> None:
+    """For looking at the drive afterwards: who drove when (a new span at each change), where, and when its video starts."""
+    d, at = self.data, round(t - self.first_t, 1)
+    who = "you" if not (cruise or steering) else "both" if "wheel" in pressed or "gas" in pressed else "car" if cruise and steering else "part"
+    if (not d["spans"] or d["spans"][-1][1] != who) and len(d["spans"]) < 1000:
+      if d["spans"] and at - d["spans"][-1][0] < .5:  # a flicker
+        d["spans"].pop()
+      if not d["spans"] or d["spans"][-1][1] != who:
+        d["spans"].append([at, who])
+    if place is not None and len(d["path"]) < MAX_PLACES:
+      last = d["path"][-1] if d["path"] else None
+      if last is None or math.hypot(place[0] - last[1], (place[1] - last[2]) * math.cos(math.radians(place[0]))) * 111195. > PLACE_EVERY:
+        d["path"].append([at, round(place[0], 5), round(place[1], 5)])
+    if d["video"] is None and t - self.named_t > 1.:
+      self.named_t = t
+      if self.route():  # the recording has started
+        d["video"] = at
 
   def mark(self, ago: float) -> None:
     """The driver called this moment bad, ago seconds back."""
