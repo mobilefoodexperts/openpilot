@@ -71,7 +71,7 @@ It is made on and for our own 2016 Model X with Autopilot 1, and nobody has driv
 - **Check corners on the map** (0.1.78): right after a corner the car does not start another turn to the same side where the map has no street. Tried on recordings of 179 drives, not on the road yet.
 - **Pause when parked** (0.1.73): after 3 minutes in Park the comma stops recording, also with the car on. The brake starts it again.
 - **Stops** (0.1.71): below 15 mph, the extra gas of the "aggressive" and "standard" personalities no longer works against the model's last bit of braking.
-- **Smarter turns** and **Stronger turns** (off by default) are still being worked on.
+- **Steering through a corner is off on a new install.** It is the switch Use Lane Turn Desires (comma 3X: Settings, Models. comma 4: search for "turn" in PitStop). Leave it off until you know the car. **Smarter turns** is on, but it only slows the car down, with your route or downloaded maps, when the software handles speed. **Stronger turns** is off.
 - **Finish the stop** is locked since 0.1.77: it can not tell a stop sign from a red light that turns green. On 0.1.74 to 0.1.76, do not turn it on.
 
 **How the turns went on our car on Dec 28 and 29:**
@@ -119,7 +119,7 @@ Now based on [P6g9YHK6's](https://github.com/P6g9YHK6/openpilot) Dec 24 version 
 - **Blind spots on the Model S with HW1** are read from the parking sensors. We added the Model X with HW1, but do not trust it: on our own Model X the sensors showed something beside the car about 60% of the time, and the next version drops it. The newer cars have no blind-spot reading. Always look before a lane change.
 - **The car's own Autopark** is let through.
 - **Auto Height** for air suspension (optional).
-- **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. It has no password, so use it on your own Wi-Fi or the comma's hotspot.
+- **PitStop,** the web page on the comma: live cockpit, navigation, offline maps and a new models page. Use it on your own Wi-Fi or the comma's hotspot. To keep others on that Wi-Fi out, turn on "lock pitstop" (Settings, Developer, from the new versions on).
 
 **What we add**
 - The brake is read by the same rule as the safety code.
