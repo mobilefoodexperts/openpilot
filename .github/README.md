@@ -30,27 +30,37 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
   <img src="../docs/assets/tesla-hw1/how-it-works.svg" alt="Tesla HW1 car, harness, comma running sunnypilot, optional Chestnut, sunnylink app" width="100%">
 </p>
 
-## Being tested now: 0.1.69 (Dec 28, 2026)
+## Being tested now: 0.1.73 (Dec 28, 2026)
 
-**Not for owners yet.** It is on our own 2016 Model X, on the [`tesla-next`](https://github.com/mobilefoodexperts/openpilot/tree/tesla-next) branch. The first build that drives well becomes 0.2 and moves to `mobilefoodexperts/tesla`.
+**Not for owners yet.** It is made for our own 2016 Model X, on the [`tesla-next`](https://github.com/mobilefoodexperts/openpilot/tree/tesla-next) branch, and has not been driven yet. The newest one we have driven is 0.1.71. The first build that drives well becomes 0.2 and moves to `mobilefoodexperts/tesla`.
 
 - **Tesla view:** the comma's road picture on the Tesla's own screen, in its browser.
 - **Go to:** pick a destination there. The comma says "Left Turn Ahead" before each corner, and uses offline maps when there is no internet.
 - **One pull of the stalk** starts cruise and steering together.
+- **Stops:** below 15 mph, the extra gas of the "aggressive" and "standard" personalities no longer works against the model's last bit of braking (0.1.71).
+- **Pause when parked:** after 3 minutes in Park the comma stops recording, also with the car on. The brake starts it again (0.1.73).
 - **Turns:** after a corner, the driving model is not told to turn a second time. On the original version that once steered our car toward a curb.
 - **Smarter turns** (below 20 mph only) and **Stronger turns** (off by default) are still being worked on.
-- **Phone hotspot and the Tesla's Wi-Fi at the same time**, off by default.
 
-**How the turns went on our car, the same four left turns on Dec 28:**
+Some parts (picking a place over the internet, live pictures, drive reports) use a small private web page of our own. The software does not come with it, and without it nothing is sent there.
 
-| Version | Finished by itself |
-|---|---|
-| Original project's version | 1 of 4 |
-| 0.1.58 | 2 of 4, and it began two turns too early |
-| 0.1.59 | 2 of 4, and it began three turns too late |
-| 0.1.69 | Not measured yet |
+**How the turns went on our car on Dec 28:**
 
-Every build, with what changed and how it drove: [Tesla versions](https://github.com/mobilefoodexperts/openpilot/blob/tesla-next/docs/TESLA_VERSIONS.md).
+| Version | Corners | Finished by itself |
+|---|---|---|
+| Original project's version | 4 | 1 |
+| 0.1.58 | the same 4 | 2, and it began two turns too early |
+| 0.1.59 | the same 4 | 2, and it began three turns too late |
+| 0.1.69 | 24, on three neighborhood drives | 12, and 2 more with help |
+
+These are few corners and not all the same ones, so this does not prove one version better than another.
+
+**Known problems, not fixed yet**
+- After some right turns it keeps steering right, and the driver has to pull left.
+- It sometimes brakes in a turn for something the radar reports and the camera does not see.
+- It does not stop at every stop sign. On the first drive with 0.1.71 it stopped fully once and once slowed to 3 mph and drove on. **Always be ready to brake.**
+
+**All builds:** [what changed in each and how it drove](../docs/TESLA_VERSIONS.md), and [the code of each one](https://github.com/mobilefoodexperts/openpilot/tags) (tags `tesla-v0.1.4` and up).
 
 ## What changed on Dec 27, 2026 (0.1.3)
 
