@@ -7,7 +7,7 @@
 </p>
 
 > [!WARNING]
-> **Alpha, for development and testing only.** You install 0.1.81 (Dec 29, 2026). It has started on our own comma and has **not been driven on the road yet**. Our road miles are on the original project's version it is based on, and on test builds up to 0.1.77.
+> **Alpha, for development and testing only.** The newest version, 0.1.81 (Dec 29, 2026), has been driven once, for 4.6 miles at night on our own 2016 Model X: 12 of 22 corners by itself. That is one drive, not a safety test.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
@@ -19,7 +19,7 @@
   <br><sub>The real page with a made-up drive. The road and the map are from two different towns.</sub>
 </p>
 
-In the version you install, 0.1.81:
+In the newest version, 0.1.81:
 
 - **The road on your Tesla's screen.** The comma's live picture with its planned path, your speed, the speed limit and the car ahead, in the Tesla's own browser.
 - **Road and map side by side.** A split screen, or only one of them.
@@ -35,14 +35,16 @@ The live picture comes in two ways. The **Tesla view** comes with the software, 
 On the comma: **Settings → Software → Uninstall**, then on the setup screen choose **Custom Software** and enter:
 
 ```
-mobilefoodexperts/tesla
+mobilefoodexperts/sunnypilot-dec-2026
 ```
 
-That gives you **0.1.81**, with everything above. `mobilefoodexperts/tesla-test` and `mobilefoodexperts/sunnypilot-dec-2026` give you the same version today.
+That gives you **0.1.81**, with everything above. Your comma then gets newer versions by itself.
 
-**If it does not start or you do not like it,** the version before, 0.1.3 (Dec 27, 2026), is `mobilefoodexperts/tesla-old`. It has none of the new features, and it has trouble with turns too.
-
-**Already on one of these names?** Your comma gets 0.1.81 by itself. To stay on 0.1.3, install `mobilefoodexperts/tesla-old`, or turn on **Disable Updates** in the Software settings before it updates.
+| Other names | Today |
+|---|---|
+| `mobilefoodexperts/tesla` | 0.1.3 (Dec 27, 2026), without the new features. It moves to the newest version soon, and commas on it then update by themselves |
+| `mobilefoodexperts/tesla-test` | 0.1.79 |
+| `mobilefoodexperts/tesla-old` | 0.1.3, and it stays there. Use it to go back |
 
 Keep the comma on car power while it builds the first time. After that it updates itself from this branch: it downloads new versions while the car is off and starts them at the next restart. **Disable Updates** in the Software settings turns that off.
 
@@ -54,7 +56,7 @@ You need a Model S or X with Autopilot HW1, a comma 4 or comma 3X, and the [xnor
 
 ## What is new in 0.1.81 (Dec 29, 2026)
 
-It is made on and for our own 2016 Model X with Autopilot 1. It starts on our comma; nobody has driven it yet, on our car or another one. The newest one we have driven is 0.1.77. The first build that drives well becomes 0.2.
+It is made on and for our own 2016 Model X with Autopilot 1, and nobody has driven it on another car yet. The first build that drives well again and again becomes 0.2.
 
 **First drive:** quiet streets, daylight, both hands on the wheel, and a foot near the brake in every corner.
 
@@ -68,7 +70,7 @@ It is made on and for our own 2016 Model X with Autopilot 1. It starts on our co
 - **Smarter turns** and **Stronger turns** (off by default) are still being worked on.
 - **Finish the stop** is locked since 0.1.77: it can not tell a stop sign from a red light that turns green. On 0.1.74 to 0.1.76, do not turn it on.
 
-**How the turns went on our car on Dec 28:**
+**How the turns went on our car on Dec 28 and 29:**
 
 | Version | Corners | Finished by itself |
 |---|---|---|
@@ -78,11 +80,12 @@ It is made on and for our own 2016 Model X with Autopilot 1. It starts on our co
 | 0.1.69 | 24, on three neighborhood drives | 12, and 2 more with help |
 | 0.1.75 | one night drive of 4.7 miles | 1, and 1 more with help. The driver made the others. It came to three full stops by itself |
 | 0.1.77 | 8, on one drive of 3.4 miles | 1. The driver made the other 7. It came to one full stop by itself |
+| 0.1.81 | 22, on one night drive of 4.6 miles (Dec 29) | 12, and 1 more with help. The driver made the other 9. It came to five full stops by itself |
 
 These are few corners and not all the same ones, so this does not prove one version better than another.
 
 **Known problems, not fixed yet**
-- After some right turns, at night on streets without lines, the model steers on toward the right curb and the driver has to pull left. 0.1.78 and 0.1.79 are made to stop that, not proven on the road yet.
+- After some right turns, at night on streets without lines, the model steers on toward the right curb and the driver has to pull left. On the one drive with 0.1.81 it did not happen after any right corner.
 - It sometimes brakes in a turn for something the radar reports and the camera does not see. 0.1.80 is made to stop that, not proven on the road yet.
 - It does not stop at every stop sign. On 0.1.59 it rolled through one at 3 mph. **Always be ready to brake.** (We first also listed a missed stop on 0.1.71. On the video that was a red light that turned green, and the car was right.)
 
