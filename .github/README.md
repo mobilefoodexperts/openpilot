@@ -7,10 +7,18 @@
 </p>
 
 > [!WARNING]
-> **Alpha, for development and testing only.** The newest version, 0.1.81 (Dec 29, 2026), has been driven once, for 4.6 miles at night on our own 2016 Model X: 12 of 22 corners by itself. That is one drive, not a safety test. Read the [known problems](#known-problems) before you install it.
+> **Alpha, for development and testing only.** One car has driven it so far, our own 2016 Model X. The numbers are below. Read the [known problems](#known-problems) before you install it.
 
 > [!CAUTION]
 > This is driver assistance, not self-driving, and alpha quality software for research. Keep your hands on the wheel and your eyes on the road: you are responsible for the car at all times and for following local laws. No warranty.
+
+## Driven so far
+
+| Drives | Miles | Hours of driving | Miles with the comma on |
+|---|---|---|---|
+| **129** | **595** | **21.4** | **198** |
+
+All versions together, Nov 25 to Dec 29, 2026, one 2016 Model X with Autopilot 1, counted from the comma's own logs. 11 drives and 29 miles were on our own versions, one of them on 0.1.81: 12 of 22 corners by itself, the best one so far. The others were on the original project's software, which ours is made from. This is not a safety test.
 
 ## Key features
 
