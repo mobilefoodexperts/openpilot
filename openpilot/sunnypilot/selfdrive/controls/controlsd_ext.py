@@ -28,7 +28,7 @@ class ControlsExt(ModelStateBase):
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
     self.lat_active = False
-    self.turn_plan_follow = self.corner_guard_enabled = self.late_turn_enabled = False
+    self.turn_plan_follow = self.corner_guard_enabled = self.late_turn_enabled = self.turn_rails_enabled = False
     self.lane_guard_enabled = self.left_hand_traffic = self.wide_turns = False
     self._lead_frame = -1
     self._leads: tuple[dict, dict] = ({}, {})
@@ -58,7 +58,9 @@ class ControlsExt(ModelStateBase):
       self.left_hand_traffic = self.params.get_bool("IsRhdDetected")
       self.turn_plan_follow = self.params.get_bool("TurnPlanFollow")
       self.corner_guard_enabled = self.params.get_bool("CornerGuard")
-      self.late_turn_enabled = self.params.get_bool("LateTurnHelp")
+      # one mechanism at a time adds steering in a turn
+      self.turn_rails_enabled = self.params.get_bool("TurnRails") and not self.turn_plan_follow
+      self.late_turn_enabled = self.params.get_bool("LateTurnHelp") and not self.turn_rails_enabled
       self.wide_turns = self.params.get_bool("WideTurns")
       self._car_params = [{'key': k, 'value': str(self.params.get(k)).encode(), 'type': 'int'} for k in self.car_param_keys]
 

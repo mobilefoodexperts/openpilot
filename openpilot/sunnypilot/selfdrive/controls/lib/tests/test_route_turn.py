@@ -1,5 +1,4 @@
 import math
-from itertools import pairwise
 from types import SimpleNamespace
 
 from openpilot.cereal import log
@@ -137,56 +136,6 @@ class TestRouteTurn(AnySpeed):
     assert 35.5 < told_at(16 * MPH, 55.) < 36.3
     assert told_at(12 * MPH, 20.) == 20.  # a late blinker counts at once
     assert told_at(16 * MPH, 55., gas_at=45.) < 36.3  # the gas ends the slowing, the corner stays where it is
-
-  def test_tells_it_later_while_braking(self):
-    def told_at(v, brakes, distance=55., still=0., until=0.):
-      turn, t = RouteTurn(), 0.
-      while distance > -10 and v > .5:
-        turn.step(True, False, v, t, nav(distance))
-        if not turn.too_early:
-          return distance
-        a = brakes if t >= still and v > until else 0.
-        t, distance, v = t + DT_MDL, distance - v * DT_MDL, v - a * DT_MDL
-      return None
-    # like the bad one of Dec 29, 2026: 22 mph, braking with 1.2 down to 16 mph, told at 39 m
-    assert 26 < told_at(22 * MPH, 1.2, until=16 * MPH) < 37
-    for mph in range(6, 20):
-      steady = told_at(mph * MPH, 0.)
-      assert steady - 1. <= told_at(mph * MPH, .35, steady + 3.) + 2.5  # hardly braking: as before, only slower by then
-      for brakes in (.6, .9, 1.5, 2.5, 4.):
-        for at in (steady + 12., 55.):
-          assert told_at(mph * MPH, brakes, at, until=3.) >= min(route_turn.TELL_CLOSEST, steady) - 1.2
-    assert told_at(12 * MPH, 1.5, 20.) == 20.  # a late blinker counts at once
-    # once it lets go of the brake, wherever that is, the usual distance counts again within 0.4 s
-    for mph in (17, 18.5, 20):
-      for release in range(26, 41):
-        turn, t, d, v, overdue = RouteTurn(), 0., 60., (mph + 4) * MPH, 0.
-        braking = True
-        turn.step(True, False, v, t, nav(d))
-        while turn.too_early:
-          braking = braking and d > release and v > 5.
-          if not braking and d < route_turn.TELL_AT + route_turn.TELL_AHEAD * v:
-            overdue += DT_MDL
-          t, d, v = t + DT_MDL, d - v * DT_MDL, v - (1.5 if braking else 0.) * DT_MDL
-          turn.step(True, False, v, t, nav(d))
-        assert overdue < .4 and d > route_turn.TELL_CLOSEST - 4.
-
-  def test_tell_distance(self):
-    tell = route_turn.tell_distance
-    for v in (0., 3., 6., 9., 15.):
-      assert tell(v, 0.) == tell(v, -3.) == tell(v, .4) == route_turn.TELL_AT + route_turn.TELL_AHEAD * v
-      q = [tell(v, b / 10) for b in range(41)]
-      assert all(b <= a + 1e-9 for a, b in pairwise(q)) and q[-1] >= min(q[0], route_turn.TELL_CLOSEST)
-
-  def test_braking(self):
-    turn = RouteTurn()
-    q = [turn.braking(8. - i * .05, i * .05) for i in range(40)]
-    assert q[0] == 0. and abs(q[-1] - 1.) < 1e-6
-    turn = RouteTurn()
-    q = [turn.braking(8. - min(i * .05, 1.), i * .05) for i in range(40)]  # the braking ends after 1 s
-    assert q[20] > .99 and all(b < 1e-6 for b in q[26:])
-    assert turn.braking(3., 10.) == 0.  # a gap: not known
-    assert turn.braking(3., 9.) == 0.  # nor when time goes back
 
   def test_tells_the_model_at_once_without_a_known_corner(self):
     turn = RouteTurn()

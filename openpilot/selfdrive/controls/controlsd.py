@@ -28,6 +28,7 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.sunnypilot.selfdrive.controls.lib.corner_guard import CornerGuard
 from openpilot.sunnypilot.selfdrive.controls.lib.late_turn import LateTurn, right_edge
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_rails import TurnRails
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_gain import TURN_PLAN_FAR_LEAD, LaneTurnGain, plan_curvature
 
 State = log.SelfdriveState.OpenpilotState
@@ -63,6 +64,7 @@ class Controls(ControlsExt):
     self.lane_turn_gain = LaneTurnGain()
     self.corner_guard = CornerGuard()
     self.late_turn = LateTurn()
+    self.turn_rails = TurnRails()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -172,14 +174,21 @@ class Controls(ControlsExt):
       if self.sm.updated['roadAheadSP'] and self.sm.valid['roadAheadSP']:
         self.corner_guard.road_ahead(self.sm['roadAheadSP'], self.sm.frame * DT_CTRL)
         self.late_turn.road_ahead(self.sm['roadAheadSP'], self.sm.frame * DT_CTRL)
+        self.turn_rails.road_ahead(self.sm['roadAheadSP'], self.sm.frame * DT_CTRL)
       # a turn that starts too late for the street on the map: more of the model's own path. Before the check below, which has the last word
       if self.late_turn_enabled:
         if self.sm.updated['modelV2']:
           self.late_turn.model(model_v2.position.x, model_v2.position.y, CS.vEgo, right_edge(model_v2.roadEdges))
         model_curvature = self.late_turn.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker,
                                                 self.sm.frame * DT_CTRL, DT_CTRL, CC.latActive, CS.steeringTorque)
-      model_curvature = self.corner_guard.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker, self.sm.frame * DT_CTRL,
-                                                 DT_CTRL, CC.latActive and self.corner_guard_enabled)
+      if self.turn_rails_enabled:
+        if self.sm.updated['modelV2']:
+          self.turn_rails.model(right_edge(model_v2.roadEdges))
+        model_curvature = self.turn_rails.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker,
+                                                 self.sm.frame * DT_CTRL, DT_CTRL, CC.latActive, CS.steeringTorque)
+      guard = CC.latActive and self.corner_guard_enabled and not (self.turn_rails_enabled and self.turn_rails.holds)
+      model_curvature = self.corner_guard.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker,
+                                                 self.sm.frame * DT_CTRL, DT_CTRL, guard)
       new_desired_curvature = model_curvature + lane_guard_curvature if CC.latActive else self.curvature
     if not (CC.latActive and self.turn_plan_follow) or self.sm.valid['lateralManeuverPlan']:
       self.lane_turn_gain.reset()

@@ -40,6 +40,8 @@ class RoadAhead:
   one_way: bool = False
   left: list[float] = field(default_factory=list)  # m to the next streets on that side, nearest first
   right: list[float] = field(default_factory=list)
+  left_angles: list[float] = field(default_factory=list)  # deg from our street to each of them, minus is left
+  right_angles: list[float] = field(default_factory=list)
 
 
 def angle(a: float, b: float) -> float:
@@ -188,6 +190,8 @@ class RoadAheadFinder:
     lanes, name = lanes_our_way(road), road.label
     left: list[float] = []
     right: list[float] = []
+    left_angles: list[float] = []
+    right_angles: list[float] = []
     came = bearing(road.points[i - way], road.points[i]) if 0 <= i - way < len(road.points) else heading
     for _ in range(MAX_NODES):
       if gone > LOOK_AHEAD:
@@ -207,6 +211,7 @@ class RoadAheadFinder:
         side = left if off < 0 else right
         if STRAIGHT < size < TURN_MAX and r.cls not in LINKS and (not side or gone - side[-1] > SAME_CROSSING_M):
           side.append(gone)
+          (left_angles if off < 0 else right_angles).append(off)
       if not onward:
         break
       _, _, r, k, w = min(onward, key=lambda a: a[0] - (15. if a[2] is road or (a[2].label and a[2].label == name) else 0.))
@@ -215,7 +220,7 @@ class RoadAheadFinder:
       road, i, way = r, k + w, w
       gone += step
     # left on a two way road of unknown width may be the oncoming side
-    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, snap[0].oneway, left, right)
+    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, snap[0].oneway, left, right, left_angles, right_angles)
 
 
 def main():
@@ -250,6 +255,8 @@ def main():
         msg.roadAheadSP.oneWay = road.one_way
         msg.roadAheadSP.left = road.left[:3]
         msg.roadAheadSP.right = road.right[:3]
+        msg.roadAheadSP.leftAngles = road.left_angles[:3]
+        msg.roadAheadSP.rightAngles = road.right_angles[:3]
         msg.roadAheadSP.streetOff = shape[0] if shape else -1.
         msg.roadAheadSP.streetPoints = shape[1] if shape else []
         msg.roadAheadSP.stopSign = sign

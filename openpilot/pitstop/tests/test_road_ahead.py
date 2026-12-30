@@ -41,6 +41,11 @@ class TestRoadAhead:
     assert ahead.name == "Main" and ahead.lanes == 1
     assert near(ahead.left, [50]) and near(ahead.right, [50, 110])
 
+  def test_angles_of_the_side_streets(self):
+    ahead = look(MAIN, way((-100, 60), (0, 60), (100, 60)), way((0, 120), (80, 200)), x=1., y=10.)
+    assert [round(q) for q in ahead.left_angles] == [-90] and [round(q) for q in ahead.right_angles] == [90, 45]
+    assert len(ahead.left_angles) == len(ahead.left) and len(ahead.right_angles) == len(ahead.right)
+
   def test_the_other_way(self):
     ahead = look(MAIN, way((0, 120), (80, 120)), y=200., heading=180.)
     assert near(ahead.left, [80]) and ahead.right == []
