@@ -60,6 +60,9 @@ class DrivingLayoutMici(NavScroller):
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
                                           description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
 
+    # the turn guard rails do the job of these two. They only show up where somebody has them on, to switch them off
+    older = [w for w, name in ((stronger_turns, "TurnPlanFollow"), (late_turn, "LateTurnHelp")) if ui_state.params.get_bool(name)]
+
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
@@ -70,9 +73,8 @@ class DrivingLayoutMici(NavScroller):
       self._lane_guard,
       wide_turns,
       route_turns,
-      stronger_turns,
       corner_guard,
-      late_turn,
+      *older,
       turn_rails,
       corner_memory,
       self._set_speed_assist,
