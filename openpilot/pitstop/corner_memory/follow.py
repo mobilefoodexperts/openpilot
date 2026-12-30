@@ -100,6 +100,8 @@ class Follow:
 
   def _begin(self, x: float, y: float, h: float) -> None:
     n, off, turn = self.way.nearest(x, y, h)
+    if math.hypot(x - self.way.x[n], y - self.way.y[n]) > abs(off) + STEP:  # before its first or behind its last point
+      return
     if self.first == 0:
       bent = np.flatnonzero((self.way.h[n:] - self.way.h[n]) * self.side > BEND)
       if not len(bent):
@@ -130,8 +132,10 @@ class Follow:
     if self.pushed > HAND_TIME or not active:
       self._end("driver" if active else "off")
       self.share = 0.  # at once
-    if blocked and not self.over:
+    if blocked and (self.on or not self.over):
       self._end("blocked")
+    if blocked:
+      self.share = 0.  # at once, no slow handing back toward the thing in the way
     if not self.on and not self.over and blinker == self.side and v < SPEED:
       self._begin(x, y, h)
     want = model
@@ -140,10 +144,8 @@ class Follow:
     self.share = min(self.share + dt / BLEND, 1.) if self.on else max(self.share - dt / BLEND, 0.)
     if not self.on and self.share > 0. and self.asked:
       want = self.asked[-1][1]  # gives it back slowly
-    k = (1. - self.share) * model + self.share * want
-    if self.share > 0.:
-      most = min(MOST, SIDEWAYS / max(v, 1.) ** 2)
-      k = min(max(k, -most), most) if abs(model) <= most else k
+    most = min(MOST, SIDEWAYS / max(v, 1.) ** 2)
+    k = (1. - self.share) * model + self.share * min(max(want, -most), most)  # its own part is never over the limit
     self.asked.append((t, k))
     return k
 
@@ -152,7 +154,7 @@ class Follow:
     self.meant += max(model * self.side, 0.) * v * dt
     self.against = self.against + dt if model * self.side < -AGAINST and turned < WELL_IN else 0.
     self.n, off, turn = way.nearest(x, y, h, self.n)
-    if abs(off) > MOST_OFF or abs(turn) > MOST_HEADING:
+    if math.hypot(x - way.x[self.n], y - way.y[self.n]) > MOST_OFF or abs(turn) > MOST_HEADING:
       self._end("off the way")
     elif v > SPEED + 1.:
       self._end("fast")

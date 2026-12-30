@@ -51,3 +51,8 @@ def test_forgets_and_does_not_grow():
   for i in range(500):
     f.update([(i, 10., 0., -5.)], 0., 0., 0., 5., WAY, 100. + i * .05)
   assert len(f.points) < 15
+
+
+def test_one_missing_radar_picture_changes_nothing():
+  out = look(lambda t: [] if .59 < t < .76 else [(1, 8., 0., -5.)])
+  assert None not in out[8:]

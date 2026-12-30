@@ -119,4 +119,18 @@ def test_not_connected_to_the_car():
 def test_blocked_gives_the_corner_back():
   f = Follow(*corner(), 1)
   k = [f.update(30. + i * .05, 0., 0., .02, 5., 1, 100. + i * DT, DT, True, blocked=i > 60) for i in range(200)]
-  assert f.why == "blocked" and k[-1] == .02
+  assert f.why == "blocked" and all(q == .02 for q in k[61:])  # from the first moment on (Codex, Dec 30 2026)
+
+
+def test_its_part_stays_under_the_limit_whatever_the_model_asks():
+  """a model over the limit once switched the limit off: Codex, Dec 30 2026"""
+  f = Follow(*corner(radius=6.), 1)
+  f.on, f.share, f.first, f.last, f.n, f.meant = True, 1., 380, 520, 400, 1.
+  k = f.update(f.way.x[430], f.way.y[430], f.way.h[430], .08, 7.9, 1, 100., DT, True)
+  assert f.on and abs(k) <= follow.SIDEWAYS / 7.9 ** 2 + 1e-9
+
+
+@pytest.mark.parametrize("x", [-60., -5.])
+def test_does_not_start_before_the_first_point(x):
+  f = Follow(*corner(before=8.), 1)
+  assert f.update(x, 0., 0., .02, 5., 1, 100., DT, True) == .02 and not f.on
