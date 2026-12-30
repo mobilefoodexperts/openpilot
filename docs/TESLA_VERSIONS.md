@@ -10,6 +10,7 @@ Since Dec 29, 2026 `tesla`, `tesla-test` and `sunnypilot-dec-2026` give 0.1.81, 
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.92 | Dec 30, 2026 | `tesla-next` | 0.1.91, and the part that could steer a remembered corner (`corner_memory/follow.py`). It is **not connected to the car**, only tests and the simulator use it: 8 of 8 left turns inside the band of the owner's own drives, also with its place wrong by 0.4 m and 1.5 degrees. It cannot see parked cars, so a check for a free way has to come first. | No |
 | 0.1.91 | Dec 30, 2026 | `tesla-next` | 0.1.90, and the corner memory works out its place 18 m before the turn instead of 6 m. Measured on the parked device: 0.2 s a picture, 1.6 s to know a corner again. Still only watching, off by default. | No |
 | 0.1.90 | Dec 30, 2026 | `tesla-next` | 0.1.89 and the corner memory of 0.1.88 together. | No |
 | 0.1.89 | Dec 30, 2026 | `tesla-next`, `tesla-car` | 0.1.87 with two faults fixed, without the corner memory of 0.1.88. **Turn guard rails** could start a left turn while the model asked for none (82 degrees in a test at 13 mph); now they only add while the model asks for the turn itself, a plan alone is enough for the first 12 degrees, and only after the model asked for 25 degrees do they finish a turn it lets go of. **Off** until switched on. And slowing down to just under 20 mph with the blinker on no longer tells the model about a turn before its distance was looked at. | No |
