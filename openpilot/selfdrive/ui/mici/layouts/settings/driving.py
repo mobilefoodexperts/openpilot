@@ -47,9 +47,10 @@ class DrivingLayoutMici(NavScroller):
     late_turn = BigParamControl("help late turns (alpha)", "LateTurnHelp",
                                 description="Steers more into a turn you signaled for when the map says it starts too late. Your hands on the wheel end it. " +
                                             "Below 15 mph. Needs the downloaded maps. Not driven yet.")
-    turn_rails = BigParamControl("turn guard rails (alpha)", "TurnRails",
-                                 description="In a turn you signaled for, keeps the car from turning in too early, too wide or too far, by the map. " +
-                                             "Your hands on the wheel end it. Below 20 mph. Needs the downloaded maps. Not driven yet.")
+    turn_rails = BigParamControl("turn guard rails (alpha)", "TurnGuardRails",
+                                 description="In a left turn you signaled for, keeps the car from turning in too early, too wide or too far, by the map. " +
+                                             "Steering yourself ends it until the next blinker. Below 20 mph, needs the downloaded maps. " +
+                                             "On from the start, not road-tested.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
@@ -85,7 +86,7 @@ class DrivingLayoutMici(NavScroller):
       ("TurnPlanFollow", stronger_turns),
       ("CornerGuard", corner_guard),
       ("LateTurnHelp", late_turn),
-      ("TurnRails", turn_rails),
+      ("TurnGuardRails", turn_rails),
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),

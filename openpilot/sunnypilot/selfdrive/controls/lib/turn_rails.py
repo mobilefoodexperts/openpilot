@@ -32,6 +32,9 @@ RIGHT_FIRST = (100, 100, 100, 100, 100, 100, 100, 100, 99.5, 98.1, 96.8, 95.7, 9
 RIGHT_MIDDLE = (92.6, 92.5, 92.4, 92.3, 92, 91.7, 91.4, 91.1, 90.6, 90.3, 89.8, 89.3, 88.5, 87.3, 85.4, 83.1, 80, 76.1, 71.6, 66.4, 60.1, 53.2, 46.2, 39, 32.1,
   26.2, 21.1, 17, 13.7, 11.2, 8.8, 6.9, 5.1, 3.7, 2.4, 1.6, 1.1, 0.7, 0.4, 0.3, 0.2)
 
+# Left turns only. All it gained in the simulator was in left turns; of 4 right turns none got better and 2 got wider (Dec 30, 2026)
+RIGHT_TURNS = False
+
 LOOK = 1.  # s ahead
 DELAY = 0.22  # s until the wheel follows
 LATE = 2.  # m later than the middle corner, before the crossing. From 2 m behind it on: none, or the end of the turn gets wide
@@ -139,7 +142,7 @@ class TurnRails:
       self.side = side
       self.reset()
     self.holds = False
-    if not self.side:
+    if not self.side or (self.side > 0 and not RIGHT_TURNS):
       return asked
     v = max(v_ego, 0.)
     self.turned += self.side * car * v * dt

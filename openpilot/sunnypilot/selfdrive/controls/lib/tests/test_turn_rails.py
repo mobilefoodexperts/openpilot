@@ -11,6 +11,21 @@ from openpilot.sunnypilot.selfdrive.controls.lib.turn_rails import TurnRails
 DT = .01
 
 
+@pytest.fixture(autouse=True)
+def both_sides(monkeypatch):
+  """the mechanism works for both sides, the right one is switched off in it"""
+  monkeypatch.setattr(tr, "RIGHT_TURNS", True)
+
+
+def test_right_turns_are_left_alone(monkeypatch):
+  monkeypatch.setattr(tr, "RIGHT_TURNS", False)
+
+  def early(way, turned):
+    return .1 if way < 18. else 0.
+  assert all(k == a for _, _, a, k in drive(early, 1, seconds=8.))
+  assert any(k < a for _, _, a, k in drive(early, -1, seconds=8.))
+
+
 def drive(asks, side=1, v=5., start=35., angle=90., seconds=14., road=True, torque=0., blinker=None, active=None, edge=(6., 7.), streets=None, end=None):
   """A car that follows its steering 0.2 s late, on its way to a crossing. asks(way, turned) toward the turn. -> [(way, turned, asked, given)]"""
   h, t, way, turned, late, out = TurnRails(), 100., start, 0., [0.] * 20, []

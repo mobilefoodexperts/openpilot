@@ -18,7 +18,7 @@ class TestRouteTurnPlanner(OpenpilotTestCase):
       scc=SimpleNamespace(update=lambda *a: None, vision=idle, map=idle), sla=idle,
       resolver=SimpleNamespace(update=lambda *a: None, speed_limit_valid=False, speed_limit_last_valid=False, speed_limit=0.,
                                speed_limit_final_last=0., distance=0.),
-      turn_ahead=SimpleNamespace(saying=saying),
+      turn_ahead=SimpleNamespace(saying=saying), blinker_off=SimpleNamespace(saying=False),
       route_turn=SimpleNamespace(speed=lambda v: speed, lane_change_moves=lambda: None, decel_max=lambda: 2., active=active, hold=hold, turn_speed=6.7,
                                  direction=TurnDirection.turnLeft))
     planner.events_sp.add = planner.events_sp.names.append

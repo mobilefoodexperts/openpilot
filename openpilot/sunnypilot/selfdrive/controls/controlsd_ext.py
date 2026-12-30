@@ -59,7 +59,7 @@ class ControlsExt(ModelStateBase):
       self.turn_plan_follow = self.params.get_bool("TurnPlanFollow")
       self.corner_guard_enabled = self.params.get_bool("CornerGuard")
       # one mechanism at a time adds steering in a turn
-      self.turn_rails_enabled = self.params.get_bool("TurnRails") and not self.turn_plan_follow
+      self.turn_rails_enabled = self.params.get_bool("TurnGuardRails") and not self.turn_plan_follow
       self.late_turn_enabled = self.params.get_bool("LateTurnHelp") and not self.turn_rails_enabled
       self.wide_turns = self.params.get_bool("WideTurns")
       self._car_params = [{'key': k, 'value': str(self.params.get(k)).encode(), 'type': 'int'} for k in self.car_param_keys]

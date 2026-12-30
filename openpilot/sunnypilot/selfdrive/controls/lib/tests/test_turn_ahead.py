@@ -5,7 +5,7 @@ import pytest
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import TurnDirection
-from openpilot.sunnypilot.selfdrive.controls.lib.turn_ahead import TurnAhead
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_ahead import OFF_SAY, BlinkerOff, TurnAhead
 
 MPH = CV.MPH_TO_MS
 LEFT, RIGHT, NONE = TurnDirection.turnLeft, TurnDirection.turnRight, TurnDirection.none
@@ -65,3 +65,44 @@ def test_route_gone():
   ahead.step(False, False, 0., 2., nav)
   ahead.step(False, False, 0., 20.)  # navd is gone
   assert ahead.saying == NONE
+
+
+def blinker(off_at, mph=12., on_for=3., side=LEFT, street=None, curvature=0., active=True, hazard=False, again=None):
+  """Rolls up to a street, the blinker goes off this far before. Returns the seconds it says so"""
+  b, t, d, said = BlinkerOff(), 0., 80., 0.
+  v = mph * MPH
+  while d > -5.:
+    on = off_at < d < off_at + on_for * v or (again is not None and d < again)
+    k = curvature if d < off_at else 0.
+    b.step((on and side == LEFT) or hazard, (on and side == RIGHT) or hazard, v, t, {LEFT: [d] if street in (None, LEFT) and d > 0 else [],
+                                                                                 RIGHT: [d] if street in (None, RIGHT) and d > 0 else []}, k, active)
+    said += DT_MDL * b.saying
+    t, d = t + DT_MDL, d - v * DT_MDL
+  return said
+
+
+@pytest.mark.parametrize("side", [LEFT, RIGHT])
+def test_blinker_off_before_the_corner(side):
+  assert blinker(30., side=side) == pytest.approx(OFF_SAY, abs=.15)
+  assert blinker(12., side=side) > 0.
+
+
+@pytest.mark.parametrize("case", [
+  {"off_at": 3.}, {"off_at": 60.}, {"off_at": 30., "mph": 25.}, {"off_at": 30., "on_for": .8}, {"off_at": 30., "street": RIGHT},
+  {"off_at": 30., "active": False}, {"off_at": 30., "hazard": True}, {"off_at": 12., "curvature": .05},
+])
+def test_blinker_off_says_nothing(case):
+  assert blinker(**case) <= DT_MDL + 1e-9
+
+
+def test_signalling_again_ends_it():
+  assert blinker(40., again=35.) < 1.2
+
+
+def test_hazards_end_it():
+  b = BlinkerOff()
+  for i in range(60):
+    b.step(i < 40, False, 5., i * DT_MDL, {LEFT: [20.]}, 0., True)
+  assert b.saying
+  b.step(True, True, 5., 60 * DT_MDL, {LEFT: [20.]}, 0., True)
+  assert not b.saying

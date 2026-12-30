@@ -255,6 +255,15 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.PERMANENT: turn_ahead_alert("Right Turn Ahead"),
   },
 
+  # only words: without a blinker the car drives on straight
+  EventNameSP.turnBlinkerOff: {
+    ET.WARNING: Alert(
+      "Blinker Off, No Turn",
+      "Signal again to turn",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, .2),
+  },
+
   EventNameSP.laneChangeHeld: {
     ET.WARNING: Alert(
       "No Lane Change Here",

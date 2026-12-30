@@ -5,11 +5,43 @@ with Smarter turns off and with the driver steering.
 import math
 
 import openpilot.cereal.messaging as messaging
-from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import AFTER_TURN, IN_CROSSING, NAV_TIMEOUT, NONE, LEFT, TURN_MODIFIERS, TURN_TYPES
+from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import AFTER_TURN, IN_CROSSING, NAV_TIMEOUT, NONE, LEFT, RIGHT, TURN_MODIFIERS, TURN_TYPES
 
 AHEAD_TIME = 9.  # s before the turn, enough to slow down from 45 mph and signal
 AHEAD_MIN, AHEAD_MAX = 100., 350.  # m
 NEXT = 40.  # m, a bigger step up in the distance is the next maneuver
+
+# The blinker that goes off shortly before the corner: in 10 of 104 turns on our own drives, 10 to 70 m before. The car takes that for a change of
+# mind, as it must, and drives on straight. So it says that
+OFF_SPEED = 9.  # m/s, faster it was for a lane change
+OFF_ON_FOR = 1.5  # s it had been on
+OFF_NEAR, OFF_FAR = 8., 50.  # m to the street on that side
+OFF_WHEEL = 0.02  # 1/m, the car turns already
+OFF_SAY = 4.  # s
+
+
+class BlinkerOff:
+  """Words only: "Blinker Off, No Turn". Changes nothing."""
+  def __init__(self):
+    self.side = NONE
+    self.since = 0.
+    self.until = -math.inf
+
+  @property
+  def saying(self) -> bool:
+    return self.until > -math.inf
+
+  def step(self, left_blinker: bool, right_blinker: bool, v_ego: float, t: float, streets: dict, curvature: float, active: bool) -> None:
+    side = NONE if left_blinker == right_blinker else LEFT if left_blinker else RIGHT
+    if side != self.side:
+      if side == NONE and not (left_blinker and right_blinker) and active and v_ego < OFF_SPEED and t - self.since >= OFF_ON_FOR and \
+         abs(curvature) < OFF_WHEEL and any(OFF_NEAR <= d <= OFF_FAR for d in streets.get(self.side, ())):
+        self.until = t + OFF_SAY
+      else:
+        self.until = -math.inf
+      self.side, self.since = side, t
+    if t > self.until or not active or abs(curvature) > OFF_WHEEL or (left_blinker and right_blinker):
+      self.until = -math.inf
 
 
 class TurnAhead:

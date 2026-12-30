@@ -369,6 +369,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     routeTurnAheadLeft @32;
     routeTurnAheadRight @33;
     laneChangeHeld @34;
+    turnBlinkerOff @35;
   }
 }
 

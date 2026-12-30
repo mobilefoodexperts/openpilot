@@ -17,7 +17,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAle
 from openpilot.sunnypilot.selfdrive.controls.lib.follow_buffer import FollowBuffer
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LANE_CHANGE_SPEED_MIN
 from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn, TurnDirection
-from openpilot.sunnypilot.selfdrive.controls.lib.turn_ahead import TurnAhead
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_ahead import BlinkerOff, TurnAhead
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -59,6 +59,7 @@ class LongitudinalPlannerSP:
     self.follow_buffer = FollowBuffer()
     self.route_turn = RouteTurn()
     self.turn_ahead = TurnAhead()
+    self.blinker_off = BlinkerOff()
     self.turn_a_min = 0.  # how hard it may brake for the turn on the route
 
   # LongitudinalPlanner assigns this every frame: a release shorter than the debounce keeps the stop
@@ -118,6 +119,8 @@ class LongitudinalPlannerSP:
     if self.turn_ahead.saying != TurnDirection.none and not self.route_turn.active:  # words only, the plan is done
       left = self.turn_ahead.saying == TurnDirection.turnLeft
       self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
+    if self.blinker_off.saying:
+      self.events_sp.add(EventNameSP.turnBlinkerOff)
     if self.route_turn.hold and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
       self.events_sp.add(EventNameSP.laneChangeHeld)
     return self.output_v_target, self.output_a_target
@@ -137,6 +140,8 @@ class LongitudinalPlannerSP:
     self.route_turn.sides.update(sm['modelV2'])
     self.route_turn.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), CS.gasPressed)
     self.turn_ahead.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic())
+    self.blinker_off.step(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), self.route_turn.streets, sm['controlsState'].curvature,
+                          sm['carControl'].latActive)
 
     # full buffer while the lead brakes hard at speed or the last solve predicted a collision
     self.mpc.follow_buffer_removed = self.follow_buffer.update(self.mpc.x_sol[:, 1], sm['carState'].vEgo,
