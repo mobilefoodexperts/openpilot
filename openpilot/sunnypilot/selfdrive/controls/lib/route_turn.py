@@ -20,6 +20,7 @@ Which lane we are in comes from the camera (RoadSides). On our drives every real
 when it clearly is in the left lane, decided before the last LANE_CHANGE_ROOM: closer, a side street looks like another lane. Otherwise it only holds.
 """
 import math
+from collections import deque
 
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import custom
@@ -71,6 +72,24 @@ AFTER_TURN = 15.  # m past the middle
 # the curb. Told 56 to 76 ft before, it was 31 to 35 ft: too late, and then as much as 335 deg of wheel
 TELL_AT = 19.  # m to the middle of the crossing where the wheel should start to turn, the car cuts the corner by some of it. And
 TELL_AHEAD = 2.4  # s that the model needs until then
+
+# While it brakes the car covers less ground than that, and the model answers sooner. Told at 15 to 16 mph without braking, it asked for 45 deg of
+# wheel after 3.2 s, 11 to 18 m before the middle (14 turns). Told at 17 to 20 mph while braking (Dec 29, 2026, and one before), after 2.2 s or
+# less and 23 m before: it turned in toward the wrong side of the street. Told 27 to 32 m before while braking, at 13 mph, turns were good.
+BRAKING_AT = 15.  # m to the middle where 45 deg of wheel is right
+BRAKING_AHEAD = 2.3  # s
+BRAKING = (0.4, 0.8)  # m/s^2, counts from the first on, fully at the second
+BRAKING_MAX = 2.5
+BRAKING_OVER, BRAKING_NOW = 0.8, 0.3  # s, it has to brake over both: once the braking ends, the usual distance counts again
+TELL_CLOSEST = 26.  # m, braking never makes it wait longer (below 6.5 mph the usual distance is shorter). Told 17 to 23 m before was too late
+
+
+def tell_distance(v_ego: float, braking: float) -> float:
+  """m to the middle of the crossing where the model is told about the turn. braking: m/s^2, positive when it gets slower"""
+  usual = TELL_AT + TELL_AHEAD * v_ego
+  shorter = BRAKING_AT + BRAKING_AHEAD * v_ego - min(max(braking, 0.), BRAKING_MAX) * BRAKING_AHEAD ** 2 / 2
+  share = min(max((braking - BRAKING[0]) / (BRAKING[1] - BRAKING[0]), 0.), 1.)
+  return usual - share * max(usual - max(shorter, TELL_CLOSEST), 0.)
 
 NAV_TIMEOUT = 12.  # s, navd is silent while it asks for a new route. The distance goes on with the car
 MAP_TIMEOUT = 2.5  # s
@@ -166,6 +185,7 @@ class RouteTurn:
     self.for_next = False  # it came on in the crossing of the turn before
     self.turn_at = math.inf  # m to the turn it is for, also when the car no longer slows down for it. inf: not known
     self.told = False  # close enough once: that stays
+    self.speeds: deque[tuple[float, float]] = deque()  # s, m/s
     # slowing for it
     self.direction = NONE
     self.distance = math.inf
@@ -301,12 +321,25 @@ class RouteTurn:
 
     if self.direction != NONE and self.direction == blinker:
       self.turn_at = self.distance
-    if blinker != NONE and self.turn_at < TELL_AT + TELL_AHEAD * v_ego:
+    braking = self.braking(v_ego, t)
+    if blinker != NONE and self.turn_at < tell_distance(v_ego, braking):
       self.told = True
 
     # through the crossing without a blinker, or with the route already at the next maneuver
     if self.nav_direction != NONE and 0. <= self.nav_distance < IN_CROSSING and not self.declined and not self.passed:
       self.passing, self.passed = self.nav_distance, True
+
+  def braking(self, v_ego: float, t: float) -> float:
+    """How fast it gets slower, m/s^2: the least of the last BRAKING_OVER and BRAKING_NOW. 0 if not known. Call it every step"""
+    if self.speeds and not 0. <= t - self.speeds[-1][0] < 0.3:
+      self.speeds.clear()
+    self.speeds.append((t, v_ego))
+    while t - self.speeds[0][0] > BRAKING_OVER + 0.01:
+      self.speeds.popleft()
+    if t - self.speeds[0][0] < BRAKING_OVER / 2:
+      return 0.
+    now = next(s for s in reversed(self.speeds) if t - s[0] >= BRAKING_NOW - 0.01)
+    return min((v - v_ego) / (t - since) for since, v in (self.speeds[0], now))
 
   def only_a_turn(self, side, v_ego: float, t: float) -> bool:
     """No lane on that side to change into, and a street there that the car can slow down for gently. When in doubt, no."""
