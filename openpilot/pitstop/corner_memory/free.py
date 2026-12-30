@@ -19,7 +19,7 @@ AHEAD = 25.  # m along the way
 
 class FreeWay:
   def __init__(self):
-    self.points: dict[int, list[float]] = {}  # track -> x, y, last seen, s in the way
+    self.points: dict[int, list[float]] = {}  # track -> x, y, last seen, s in the way (minus: not in it)
 
   def update(self, tracks, x: float, y: float, h: float, v: float, way: np.ndarray, t: float) -> float | None:
     """tracks: (id, m ahead, m to the left, m/s away from the car). way: n x 2, from the car on. -> m along the way to the first standing thing in it"""
@@ -37,7 +37,7 @@ class FreeWay:
       old = self.points.get(name)
       gap = t - old[2] if old else math.inf
       inside = 0 < n < len(way) - 1 and off[n] < CLEAR and along[n] < AHEAD
-      since = (old[3] + gap if old and gap < FORGET else 0.) if inside else 0.
+      since = -1. if not inside else old[3] + gap if old and gap < FORGET and old[3] >= 0. else 0.
       self.points[name] = [px, py, t, since]
     self.points = {k: p for k, p in self.points.items() if t - p[2] < FORGET}
     # also what is not in this very picture: the radar drops things for a moment

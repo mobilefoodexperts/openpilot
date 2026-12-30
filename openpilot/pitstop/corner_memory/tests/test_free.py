@@ -56,3 +56,9 @@ def test_forgets_and_does_not_grow():
 def test_one_missing_radar_picture_changes_nothing():
   out = look(lambda t: [] if .59 < t < .76 else [(1, 8., 0., -5.)])
   assert None not in out[8:]
+
+
+def test_time_beside_the_way_does_not_count():
+  f = FreeWay()
+  assert f.update([(1, 8., 3., -5.)], 0., 0., 0., 5., WAY, 100.) is None
+  assert f.update([(1, 8., 0., -5.)], 0., 0., 0., 5., WAY, 100.31) is None

@@ -25,7 +25,7 @@ MOST_OFF, MOST_HEADING = 1.5, math.radians(20.)  # farther off the way: let go
 SPEED = 8.  # m/s
 MOST, SIDEWAYS = .17, 3.  # 1/m, m/s^2, comma's own limit
 CALM = 2.2  # m/s^2 sideways, for the speed it asks for
-AGAINST, AGAINST_TIME = .01, .3  # 1/m the other way by the model, s
+AGAINST, LATE_AGAINST, AGAINST_TIME = .01, .025, .3  # 1/m the other way by the model, the second from WELL_IN on, and s
 JUDGED, MEANT = math.radians(20.), math.radians(3.)  # this far around, the model must have asked for this much itself
 WELL_IN = math.radians(45.)  # until here the blinker must stay on
 HAND, HAND_TIME = 1., .15  # Nm, s
@@ -100,7 +100,7 @@ class Follow:
 
   def _begin(self, x: float, y: float, h: float) -> None:
     n, off, turn = self.way.nearest(x, y, h)
-    if math.hypot(x - self.way.x[n], y - self.way.y[n]) > abs(off) + STEP:  # before its first or behind its last point
+    if abs((x - self.way.x[n]) * math.cos(self.way.h[n]) + (y - self.way.y[n]) * math.sin(self.way.h[n])) > STEP:  # before its first or behind its last point
       return
     if self.first == 0:
       bent = np.flatnonzero((self.way.h[n:] - self.way.h[n]) * self.side > BEND)
@@ -124,7 +124,7 @@ class Follow:
     if not all(map(math.isfinite, (x, y, h, v, model))):
       self._end("no place")
       self.share = 0.
-      return model
+      return model if math.isfinite(model) else self.asked[-1][1] if self.asked else 0.
     if blinker and not self.was and self.over:
       self.reset()
     self.was = blinker
@@ -152,7 +152,8 @@ class Follow:
   def _steer(self, x: float, y: float, h: float, model: float, v: float, blinker: int, t: float, dt: float) -> float:
     way, turned = self.way, wrap(h - self.h0) * self.side
     self.meant += max(model * self.side, 0.) * v * dt
-    self.against = self.against + dt if model * self.side < -AGAINST and turned < WELL_IN else 0.
+    # late in the turn a model that straightens out is normal, a strong pull the other way is not
+    self.against = self.against + dt if model * self.side < -(AGAINST if turned < WELL_IN else LATE_AGAINST) else 0.
     self.n, off, turn = way.nearest(x, y, h, self.n)
     if math.hypot(x - way.x[self.n], y - way.y[self.n]) > MOST_OFF or abs(turn) > MOST_HEADING:
       self._end("off the way")

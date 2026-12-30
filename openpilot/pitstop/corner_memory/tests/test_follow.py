@@ -101,6 +101,7 @@ def test_never_over_the_limits_and_no_jumps():
 def test_odd_numbers_go_back_to_the_model():
   f = Follow(*corner(), 1)
   assert f.update(math.nan, 0., 0., .01, 5., 1, 100., DT, True) == .01 and f.over
+  assert f.update(0., 0., 0., math.nan, 5., 1, 100.1, DT, True) == 0.
 
 
 def test_a_tight_corner_wants_less_speed():
@@ -130,7 +131,13 @@ def test_its_part_stays_under_the_limit_whatever_the_model_asks():
   assert f.on and abs(k) <= follow.SIDEWAYS / 7.9 ** 2 + 1e-9
 
 
-@pytest.mark.parametrize("x", [-60., -5.])
-def test_does_not_start_before_the_first_point(x):
+@pytest.mark.parametrize("x,y", [(-60., 0.), (-5., 0.), (-.4, .9)])
+def test_does_not_start_before_the_first_point(x, y):
   f = Follow(*corner(before=8.), 1)
-  assert f.update(x, 0., 0., .02, 5., 1, 100., DT, True) == .02 and not f.on
+  assert f.update(x, y, 0., .02, 5., 1, 100., DT, True) == .02 and not f.on
+
+
+@pytest.mark.parametrize("deg", [30., 50.])
+def test_a_model_that_pulls_the_other_way_gets_the_wheel(deg):
+  f, _ = drive(lambda x, h: lazy(x, h) if h < math.radians(deg) else -.03)
+  assert f.why == "model against it"
