@@ -50,7 +50,7 @@ class DrivingLayoutMici(NavScroller):
     turn_rails = BigParamControl("turn guard rails (alpha)", "TurnGuardRails",
                                  description="In a left turn you signaled for, keeps the car from turning in too early, too wide or too far, by the map. " +
                                              "Steering yourself ends it until the next blinker. Below 20 mph, needs the downloaded maps. " +
-                                             "On from the start, not road-tested.")
+                                             "Not road-tested.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")

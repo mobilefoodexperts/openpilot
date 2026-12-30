@@ -1,6 +1,8 @@
 import math
 from types import SimpleNamespace
 
+import pytest
+
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
@@ -587,7 +589,8 @@ class TestTopSpeed(OpenpilotTestCase):
     for i in range(60):
       turn = car.run(.1, left=True, v=(19.8 if i % 2 else 20.2) * MPH)
       seen.append((turn.hold, turn.active, turn.too_early, turn.speed(9.) < math.inf))
-    assert set(seen) == {(False, False, False, False)}
+    # under 20 the command waits (too_early), or the model would be told again each time
+    assert set(seen) == {(False, False, False, False), (False, False, True, False)}
     car = Car(2, left=[100.], v=9.5, see=RIGHT_LANE, route=(100., "turn", "left"))
     assert not car.run(.2, left=True, v=19.5 * MPH).hold
     assert car.run(.2, left=True, v=18.5 * MPH).hold
@@ -679,3 +682,19 @@ class TestOnlyATurn(OpenpilotTestCase):
           continue
         assert log.Desire.laneChangeLeft not in desires and log.Desire.turnLeft in desires, (mph, blinker_at)
         assert at_turn < 19.5 and slowest > -1.6, (mph, blinker_at, at_turn, slowest)
+
+
+@pytest.mark.parametrize("mph,decel", [(25, .8), (30, 1.2), (35, 1.5), (28, .6)])
+def test_not_told_between_20_and_19(mph, decel):
+  """Slowing down for a corner with the blinker on: the command must not come for a moment before RouteTurn looks at the corner again."""
+  rt, dist, v, t, told = RouteTurn(), 300., mph * MPH, 1000., []
+  rt.enabled = True
+  while dist > 0.:
+    v = max(v - decel * DT_MDL, 15 * MPH) if dist < 110. else v
+    nav = SimpleNamespace(maneuverDistance=dist, maneuverType="turn", maneuverModifier="left")
+    rt.step(dist < 120., False, v, t, nav)
+    if dist < 120. and v < 20 * MPH and not rt.too_early:
+      told.append(dist)
+    dist, t = dist - v * DT_MDL, t + DT_MDL
+  assert 30. < told[0] < 40.
+  assert all(a - b < 1. for a, b in zip(told[:-1], told[1:], strict=True))  # and without a break

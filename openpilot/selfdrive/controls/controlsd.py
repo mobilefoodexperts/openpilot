@@ -183,7 +183,7 @@ class Controls(ControlsExt):
                                                 self.sm.frame * DT_CTRL, DT_CTRL, CC.latActive, CS.steeringTorque)
       if self.turn_rails_enabled:
         if self.sm.updated['modelV2']:
-          self.turn_rails.model(right_edge(model_v2.roadEdges))
+          self.turn_rails.model(right_edge(model_v2.roadEdges), model_v2.position.x, model_v2.position.y)
         model_curvature = self.turn_rails.update(model_curvature, self.curvature, CS.vEgo, CS.leftBlinker, CS.rightBlinker,
                                                  self.sm.frame * DT_CTRL, DT_CTRL, CC.latActive, CS.steeringTorque)
       guard = CC.latActive and self.corner_guard_enabled and not (self.turn_rails_enabled and self.turn_rails.holds)

@@ -141,6 +141,7 @@ class RouteTurn:
     self.fast = False
     self.signal = NONE  # the blinker, at any speed
     self.sure = False  # and it can only be for a turn
+    self.nearly = False  # under TOP_SPEED again, but not by TOP_SPEED_BACK yet
     # the route
     self.nav_t = -math.inf
     self.nav_direction = NONE
@@ -236,6 +237,7 @@ class RouteTurn:
     if v_ego > SURE_SPEED + 1.:
       self.sure = False
     self.fast = not self.sure and v_ego >= TOP_SPEED - (TOP_SPEED_BACK if self.fast else 0.)
+    self.nearly = self.fast and v_ego < TOP_SPEED
     blinker = NONE
     if left_blinker != right_blinker and not self.fast:
       blinker = LEFT if left_blinker else RIGHT
@@ -362,8 +364,9 @@ class RouteTurn:
 
   @property
   def too_early(self) -> bool:
-    """The blinker is on for a corner that is still too far away to tell the model about it."""
-    return self.blinker != NONE and not self.told and self.turn_at < math.inf
+    """The blinker is on for a corner that is still too far away to tell the model about it. Or where the corner is gets looked at only a moment
+    from now: told in between, the model turns in for it from 140 to 220 ft away."""
+    return self.nearly or (self.blinker != NONE and not self.told and self.turn_at < math.inf)
 
   @property
   def active(self) -> bool:
