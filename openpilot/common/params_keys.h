@@ -285,7 +285,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CornerGuard", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"LateTurnHelp", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"CornerMemory", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"TurnGuardRails", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"TurnGuardRails", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RouteTurns", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"TurnPlanFollow", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},

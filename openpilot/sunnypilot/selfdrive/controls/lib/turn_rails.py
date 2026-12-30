@@ -12,6 +12,9 @@ Those 14 were also used to build it. Not known: the lane. The map is off by a fe
 
 Nothing happens without a clear street on the map. The driver's hand on the wheel ends it until the next blinker. A blinker that goes off before the turn
 is well on its way ends it too. It never adds steering against a model that steers away, and less of it the nearer the right edge of the road is.
+It finishes a turn, it does not start one: until the model itself has asked for a good part of it, it adds only while the model asks for the turn too. A
+plan alone, a few car lengths ahead, is enough for the first degrees. A model that drives straight on may have a reason, and the blinker may be for the
+next street.
 
 Curvature: 1/m, positive to the right, as in controlsd.
 """
@@ -19,7 +22,7 @@ import math
 
 import numpy as np
 
-from openpilot.sunnypilot.selfdrive.controls.lib.late_turn import curb_room
+from openpilot.sunnypilot.selfdrive.controls.lib.late_turn import circle, curb_room
 
 # deg turned (of 90) at -20, -19, ... 20 m to the middle of the crossing along the old street
 WAY = tuple(range(-20, 21))
@@ -55,6 +58,11 @@ LASTS, BEHIND = 15., 25.  # s without the map in the turn, and m past the crossi
 WELL_IN = math.radians(45.)
 AFTER_ADD, AFTER_HOLD = 12., 30.  # m after the blinker went off
 HAND, HAND_TIME = 1., 0.15  # Nm, s
+GOES = (0.01, 0.03)  # 1/m toward the turn that the model asks for or plans: below the first nothing is added, from the second on all of it
+PLAN_AHEAD = (8., 12.)  # m, where its planned path is read
+PLAN_ALONE = math.radians(12.)  # this far the plan is enough; then the model has to ask for the turn itself
+PLAN_FRESH = 0.3  # s without a new picture from the model: no plan
+MEANT = math.radians(25.)  # the model itself asked for this much of the turn: a fact now, and when it lets go halfway it gets the help
 
 
 class TurnRails:
@@ -75,6 +83,10 @@ class TurnRails:
     self.let_go = False
     self.add = 0.  # 1/m toward the turn, minus: taken away
     self.room = 0.
+    self.plan = 0.  # 1/m, the turn in the model's planned path
+    self.plan_age = math.inf  # s
+    self.alone = 0.  # rad turned with help that only the plan earned
+    self.meant = 0.  # rad the model itself asked for, near the crossing
     self.holds = False  # it watches this turn now
 
   def road_ahead(self, road, t: float) -> None:
@@ -94,9 +106,18 @@ class TurnRails:
     self.way, self.angle, self.seen, self.jumps = streets[i], math.radians(abs(angles[i])), t, 0
     self.two = any(1. < abs(d - streets[i]) < TWO_STREETS for d in streets)
 
-  def model(self, right_edge: tuple[float, float] | None) -> None:
-    """Where the model sees the right edge of the road, 5 and 9 m ahead"""
+  def model(self, right_edge: tuple[float, float] | None, x=(), y=()) -> None:
+    """Where the model sees the right edge of the road, 5 and 9 m ahead, and its planned path"""
+    self.plan_age = 0.
+    self.plan = max((self.side * circle(x, y, d) for d in PLAN_AHEAD), default=0.)
     self.room = curb_room(*right_edge) if right_edge else curb_room(0., 0.)
+
+  def _goes(self, asked: float) -> float:
+    """How much the model is in this turn itself, 0 to 1"""
+    if self.meant > MEANT:
+      return 1.
+    plan = self.plan if self.plan_age < PLAN_FRESH and self.alone < PLAN_ALONE else 0.
+    return float(np.interp(max(asked, plan), GOES, (0., 1.)))
 
   def _wanted(self, asked: float, car: float, v: float, more: bool) -> float:
     """The nearest curvature to `asked` that keeps the rails, both toward the turn"""
@@ -132,7 +153,7 @@ class TurnRails:
         break
       k += (least(way) - h) / steers
     k = min(k, MOST, SIDEWAYS / v ** 2)
-    return asked + max(k - asked, 0.) * (self.room if self.side > 0 else 1.)
+    return asked + max(k - asked, 0.) * self._goes(asked) * (self.room if self.side > 0 else 1.)
 
   def update(self, asked: float, car: float, v_ego: float, left_blinker: bool, right_blinker: bool, t: float, dt: float, active: bool,
              torque: float = 0.) -> float:
@@ -146,6 +167,12 @@ class TurnRails:
       return asked
     v = max(v_ego, 0.)
     self.turned += self.side * car * v * dt
+    self.plan_age += dt
+    if self.way < NEAR:
+      ask = self.side * asked if math.isfinite(asked) else 0.
+      self.meant = max(self.meant + ask * v * dt, 0.)  # steering back takes it away again
+      if self.add > 0.:  # as far as the request itself does not earn the help
+        self.alone += max(self.side * car, 0.) * v * dt * (1. - float(np.interp(ask, GOES, (0., 1.))))
     self.way -= v * math.cos(self.turned) * dt
     if not side:
       self.after += max(v * dt, 1e-6)

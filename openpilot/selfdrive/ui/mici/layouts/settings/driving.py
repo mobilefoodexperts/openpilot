@@ -50,7 +50,7 @@ class DrivingLayoutMici(NavScroller):
     turn_rails = BigParamControl("turn guard rails (alpha)", "TurnGuardRails",
                                  description="In a left turn you signaled for, keeps the car from turning in too early, too wide or too far, by the map. " +
                                              "Steering yourself ends it until the next blinker. Below 20 mph, needs the downloaded maps. " +
-                                             "On from the start, not road-tested.")
+                                             "Not road-tested.")
     corner_memory = BigParamControl("remember corners (alpha)", "CornerMemory",
                                     description="Learns how you drive corners by hand and checks if it knows them again. It only watches and never steers. " +
                                                 "Stays on this device. Starts with the next drive.")
