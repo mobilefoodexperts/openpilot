@@ -311,3 +311,14 @@ def test_the_program_sends_nothing():
 
   from openpilot.pitstop.corner_memory import watcher
   assert "PubMaster" not in inspect.getsource(watcher) + inspect.getsource(memory)
+
+
+def test_a_crash_of_it_never_ends_the_steering():
+  """selfdrived ends the steering when a program is missing that is not on its list"""
+  import inspect
+
+  from openpilot.selfdrive.selfdrived import selfdrived
+  from openpilot.system.manager.process_config import managed_processes
+  assert "cornermemoryd" in managed_processes
+  line = next(q for q in inspect.getsource(selfdrived).splitlines() if "self.ignored_processes = {" in q)
+  assert "'cornermemoryd'" in line
