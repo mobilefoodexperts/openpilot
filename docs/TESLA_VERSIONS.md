@@ -10,6 +10,7 @@ Since Dec 29, 2026 `tesla`, `tesla-test` and `sunnypilot-dec-2026` give 0.1.81, 
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.97 | Dec 30, 2026 | `tesla-next` | 0.1.96, and the memory steering also listens to the turn the model plans, and decides in the first 4 degrees whether the model wants the turn. Before, it could give a turn back in the middle. Still **not connected to the car**. | No |
 | 0.1.96 | Dec 30, 2026 | `tesla-next` | 0.1.95 with four smaller faults fixed in the memory steering that Codex found on its second look. Still **not connected to the car**. | No |
 | 0.1.95 | Dec 30, 2026 | `tesla-next` | 0.1.94, and a list of places where the car waited for something flat on the road, such as a manhole cover (`flat_spots.py`). It only counts and is **not connected to the car**: letting the car ignore such a place was rejected, because a person standing on it could look the same. | No |
 | 0.1.94 | Dec 30, 2026 | `tesla-next` | 0.1.93 with four faults fixed in the memory steering that Codex found: it gives up at once when something stands in the way, its part is never over the steering limit, a radar picture that drops out does not make the way free, and it does not start before its first point. In the simulator it also slows for tight corners. Still **not connected to the car**. | No |

@@ -15,7 +15,7 @@ def corner(side=1, radius=11., before=40., after=40.):
   return np.cumsum(np.cos(h)) * .1, np.cumsum(np.sin(h)) * .1
 
 
-def drive(model, side=1, v=5., seconds=14., off=0., turn=0., blinker=None, torque=0., active=None, wrong=0., lesson=1):
+def drive(model, side=1, v=5., seconds=14., off=0., turn=0., blinker=None, torque=0., active=None, wrong=0., lesson=1, plan=None):
   """The car does what it is told 0.2 s late. model(x, turned) toward the turn. wrong: m the known place is beside the real one"""
   f = Follow(*corner(side * lesson), side * lesson)
   x, y, h, late, out = 10., off * side, turn * side, [0.] * 20, []
@@ -23,7 +23,8 @@ def drive(model, side=1, v=5., seconds=14., off=0., turn=0., blinker=None, torqu
     turned = h * side
     on = side if (blinker(turned) if blinker else turned < math.radians(75.)) else 0
     a = side * model(x, turned)
-    k = f.update(x, y + wrong, h, a, v, on, 100. + i * DT, DT, active(turned) if active else True, torque(turned) if callable(torque) else torque)
+    k = f.update(x, y + wrong, h, a, v, on, 100. + i * DT, DT, active(turned) if active else True, torque(turned) if callable(torque) else torque,
+                 plan=side * plan(x, turned) if plan else 0.)
     out.append((x, y * side, math.degrees(turned), side * a, side * k, f.share, f.why))
     late.append(k)
     h += v * late.pop(0) * DT
@@ -52,9 +53,9 @@ def test_drives_the_known_corner(side, v):
 @pytest.mark.parametrize("asks", [0., .003, -.02])
 def test_a_turn_the_model_never_wanted_is_given_up(asks):
   f, out = drive(lambda x, h: asks if x > 36. else 0., seconds=9.)
-  assert f.why in ("model never wanted it", "model against it")
+  assert f.why in ("model does not plan it", "model against it")
   gone = next(i for i, q in enumerate(out) if q[6])
-  assert out[gone][2] < 25. and all(abs(q[4] - q[3]) < 1e-9 for q in out[gone + int(follow.BLEND / DT) + 2:])
+  assert out[gone][2] < 6. and all(abs(q[4] - q[3]) < 1e-9 for q in out[gone + int(follow.BLEND / DT) + 2:])
 
 
 def test_no_blinker_no_steering():
@@ -141,3 +142,14 @@ def test_does_not_start_before_the_first_point(x, y):
 def test_a_model_that_pulls_the_other_way_gets_the_wheel(deg):
   f, _ = drive(lambda x, h: lazy(x, h) if h < math.radians(deg) else -.03)
   assert f.why == "model against it"
+
+
+def test_a_plan_is_enough_to_begin_and_to_go_on():
+  """it planned the turn long before it asked for it: given back at 20 deg, Dec 30 2026"""
+  f, out = drive(lambda x, h: 0. if h < math.radians(25.) else .04 if h < 1.3 else 0., plan=lambda x, h: .03 if x > 33. and h < 1.3 else 0.)
+  assert f.why == "done" and 85. < max(q[2] for q in out) < 95.
+
+
+def test_a_plan_that_goes_away_is_given_up():
+  f, out = drive(lambda x, h: 0., plan=lambda x, h: .03 if x > 33. and h < math.radians(10.) else 0., seconds=9.)
+  assert f.why == "model never wanted it" and max(q[2] for q in out) < 45.

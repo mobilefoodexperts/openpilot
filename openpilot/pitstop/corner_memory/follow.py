@@ -26,7 +26,9 @@ SPEED = 8.  # m/s
 MOST, SIDEWAYS = .17, 3.  # 1/m, m/s^2, comma's own limit
 CALM = 2.2  # m/s^2 sideways, for the speed it asks for
 AGAINST, LATE_AGAINST, AGAINST_TIME = .01, .025, .3  # 1/m the other way by the model, the second from WELL_IN on, and s
-JUDGED, MEANT = math.radians(20.), math.radians(3.)  # this far around, the model must have asked for this much itself
+PLANS = .01  # 1/m, a turn in the model's planned path, some meters ahead
+EARLY = math.radians(4.)  # until here the model must have planned or asked for the turn: before the wheel really turns, not in the middle of it
+JUDGED, MEANT = math.radians(20.), math.radians(3.)  # this far around, it must have asked for this much itself, or still plan it
 WELL_IN = math.radians(45.)  # until here the blinker must stay on
 HAND, HAND_TIME = 1., .15  # Nm, s
 AFTER = 5.  # m on after the bend
@@ -77,6 +79,7 @@ class Follow:
     self.on = self.over = False
     self.why = ""
     self.h0 = self.meant = self.pushed = self.against = 0.
+    self.wanted = False
     self.was = 0.
 
   def speed(self, v: float, braking: float = 1.) -> float:
@@ -119,8 +122,9 @@ class Follow:
       self.on, self.n, self.h0 = True, n, h
 
   def update(self, x: float, y: float, h: float, model: float, v: float, blinker: int, t: float, dt: float, active: bool, torque: float = 0.,
-             blocked: bool = False) -> float:
-    """The car's place on the way, what the model asks for, blinker 1 right -1 left, blocked: free.py sees something. -> the curvature to ask for"""
+             blocked: bool = False, plan: float = 0.) -> float:
+    """The car's place on the way, what the model asks for, blinker 1 right -1 left, blocked: free.py sees something, plan: the
+    curvature of the model's path a few meters ahead. -> the curvature to ask for"""
     if not all(map(math.isfinite, (x, y, h, v, model))):
       self._end("no place")
       self.share = 0.
@@ -140,7 +144,7 @@ class Follow:
       self._begin(x, y, h)
     want = model
     if self.on:
-      want = self._steer(x, y, h, model, v, blinker, t, dt)
+      want = self._steer(x, y, h, model, v, blinker, t, dt, plan)
     self.share = min(self.share + dt / BLEND, 1.) if self.on else max(self.share - dt / BLEND, 0.)
     if not self.on and self.share > 0. and self.asked:
       want = self.asked[-1][1]  # gives it back slowly
@@ -149,9 +153,11 @@ class Follow:
     self.asked.append((t, k))
     return k
 
-  def _steer(self, x: float, y: float, h: float, model: float, v: float, blinker: int, t: float, dt: float) -> float:
+  def _steer(self, x: float, y: float, h: float, model: float, v: float, blinker: int, t: float, dt: float, plan: float) -> float:
     way, turned = self.way, wrap(h - self.h0) * self.side
     self.meant += max(model * self.side, 0.) * v * dt
+    plans = max(plan, model) * self.side > PLANS if self.side > 0 else min(plan, model) < -PLANS
+    self.wanted |= plans
     # late in the turn a model that straightens out is normal, a strong pull the other way is not
     self.against = self.against + dt if model * self.side < -(AGAINST if turned < WELL_IN else LATE_AGAINST) else 0.
     self.n, off, turn = way.nearest(x, y, h, self.n)
@@ -163,7 +169,9 @@ class Follow:
       self._end("blinker")
     elif self.against > AGAINST_TIME:
       self._end("model against it")
-    elif turned > JUDGED and self.meant < MEANT:
+    elif turned > EARLY and not self.wanted:
+      self._end("model does not plan it")
+    elif turned > JUDGED and self.meant < MEANT and not plans:
       self._end("model never wanted it")
     elif self.n > self.last + AFTER / STEP or self.n >= len(way.x) - 15:
       self._end("done")
