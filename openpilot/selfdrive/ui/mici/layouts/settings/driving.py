@@ -51,6 +51,9 @@ class DrivingLayoutMici(NavScroller):
                                  description="In a left turn you signaled for, keeps the car from turning in too early, too wide or too far, by the map. " +
                                              "Steering yourself ends it until the next blinker. Below 20 mph, needs the downloaded maps. " +
                                              "On from the start, not road-tested.")
+    corner_memory = BigParamControl("remember corners (alpha)", "CornerMemory",
+                                    description="Learns how you drive corners by hand and checks if it knows them again. It only watches and never steers. " +
+                                                "Stays on this device. Starts with the next drive.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
@@ -71,6 +74,7 @@ class DrivingLayoutMici(NavScroller):
       corner_guard,
       late_turn,
       turn_rails,
+      corner_memory,
       self._set_speed_assist,
       self._follow_buffer,
       enable_openpilot,
@@ -87,6 +91,7 @@ class DrivingLayoutMici(NavScroller):
       ("CornerGuard", corner_guard),
       ("LateTurnHelp", late_turn),
       ("TurnGuardRails", turn_rails),
+      ("CornerMemory", corner_memory),
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),

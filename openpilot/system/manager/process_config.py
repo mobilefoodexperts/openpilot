@@ -70,6 +70,9 @@ def road_ahead(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and (params.get_bool("RouteTurns") or params.get_bool("CornerGuard") or params.get_bool("FinishStop") or
                       params.get_bool("LateTurnHelp") or params.get_bool("TurnGuardRails"))
 
+def corner_memory(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and params.get_bool("CornerMemory")
+
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -149,6 +152,7 @@ procs = [
   PythonProcess("modeld", "openpilot.selfdrive.modeld.modeld", and_(only_onroad, is_stock_model)),
   PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
   PythonProcess("roadaheadd", "openpilot.pitstop.road_ahead", road_ahead),
+  PythonProcess("cornermemoryd", "openpilot.pitstop.corner_memory.watcher", corner_memory),
   PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
