@@ -10,6 +10,7 @@ Since Dec 29, 2026 `tesla`, `tesla-test` and `sunnypilot-dec-2026` give 0.1.81, 
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.93 | Dec 30, 2026 | `tesla-next` | 0.1.92, and a check with the radar for something standing in the remembered way (`corner_memory/free.py`). Also **not connected to the car**. On 20 recorded pieces it said blocked 5 times where the way was free, and 58 times on the same way moved 2 m toward the parked cars. It cannot promise a free way, above all not for people. | No |
 | 0.1.92 | Dec 30, 2026 | `tesla-next` | 0.1.91, and the part that could steer a remembered corner (`corner_memory/follow.py`). It is **not connected to the car**, only tests and the simulator use it: 8 of 8 left turns inside the band of the owner's own drives, also with its place wrong by 0.4 m and 1.5 degrees. It cannot see parked cars, so a check for a free way has to come first. | No |
 | 0.1.91 | Dec 30, 2026 | `tesla-next` | 0.1.90, and the corner memory works out its place 18 m before the turn instead of 6 m. Measured on the parked device: 0.2 s a picture, 1.6 s to know a corner again. Still only watching, off by default. | No |
 | 0.1.90 | Dec 30, 2026 | `tesla-next` | 0.1.89 and the corner memory of 0.1.88 together. | No |

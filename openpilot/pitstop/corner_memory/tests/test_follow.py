@@ -111,5 +111,12 @@ def test_a_tight_corner_wants_less_speed():
 def test_not_connected_to_the_car():
   import pathlib
   root = pathlib.Path(follow.__file__).parents[2]
-  users = [p for d in ("selfdrive", "sunnypilot", "system") for p in (root / d).rglob("*.py") if "corner_memory.follow" in p.read_text(errors="ignore")]
+  files = [p for d in ("selfdrive", "sunnypilot", "system") for p in (root / d).rglob("*.py")]
+  users = [p for p in files if any(f"corner_memory.{m}" in p.read_text(errors="ignore") for m in ("follow", "free"))]
   assert users == []
+
+
+def test_blocked_gives_the_corner_back():
+  f = Follow(*corner(), 1)
+  k = [f.update(30. + i * .05, 0., 0., .02, 5., 1, 100. + i * DT, DT, True, blocked=i > 60) for i in range(200)]
+  assert f.why == "blocked" and k[-1] == .02

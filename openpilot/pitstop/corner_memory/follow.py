@@ -1,6 +1,6 @@
 """
 Steers a corner the way it was driven before. NOT CONNECTED TO THE CAR: nothing outside the tests and the simulator uses it (Dec 30, 2026).
-It cannot see parked cars or people, so it must not be connected before something checks that the way is free.
+free.py tells it about parked cars the radar sees. That is no promise that the way is free, above all not of people.
 
 It takes over from the driving model only for a corner with the blinker on, on a place that is known for sure, and only when the car already is on that
 way. It lets go, until the next blinker, when the driver's hand is on the wheel, the car is off the way, the model steers against it, or the model never
@@ -89,6 +89,12 @@ class Follow:
     there = CALM / np.maximum(k, 1e-4)
     return float(np.sqrt((there + 2. * braking * STEP * np.arange(len(k))).min()))
 
+  def ahead(self, meters: float = 30.) -> np.ndarray:
+    """The way from the car on, for free.py"""
+    n = self.n or 0
+    q = slice(n, n + int(meters / STEP), 5)
+    return np.c_[self.way.x[q], self.way.y[q]]
+
   def _end(self, why: str) -> None:
     self.on, self.over, self.why = False, True, why
 
@@ -110,8 +116,9 @@ class Follow:
     else:
       self.on, self.n, self.h0 = True, n, h
 
-  def update(self, x: float, y: float, h: float, model: float, v: float, blinker: int, t: float, dt: float, active: bool, torque: float = 0.) -> float:
-    """The car's place on the way, what the model asks for, blinker 1 right -1 left. -> the curvature to ask for"""
+  def update(self, x: float, y: float, h: float, model: float, v: float, blinker: int, t: float, dt: float, active: bool, torque: float = 0.,
+             blocked: bool = False) -> float:
+    """The car's place on the way, what the model asks for, blinker 1 right -1 left, blocked: free.py sees something. -> the curvature to ask for"""
     if not all(map(math.isfinite, (x, y, h, v, model))):
       self._end("no place")
       self.share = 0.
@@ -123,6 +130,8 @@ class Follow:
     if self.pushed > HAND_TIME or not active:
       self._end("driver" if active else "off")
       self.share = 0.  # at once
+    if blocked and not self.over:
+      self._end("blocked")
     if not self.on and not self.over and blinker == self.side and v < SPEED:
       self._begin(x, y, h)
     want = model
