@@ -356,3 +356,18 @@ def test_short_old_lessons_do_not_block_new_ones(known_street):
   assert m._known(begin, True, light) == 1
   q["way"] = q["way"][q["way"][:, 0] < begin[0] + 30.]
   assert m._known(begin, True, light) == 0
+
+
+def test_the_fast_votes_are_the_plain_ones():
+  rng = np.random.default_rng(1)
+  rays = rng.normal(size=(200, 3))
+  rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+  cams = np.c_[rng.uniform(-3, 3, (200, 2)), np.zeros(200)]
+  marks = cams + rays * rng.uniform(3, 90, (200, 1)) + rng.normal(0, .2, (200, 3))
+  tx, ty = rng.uniform(-2, 2, (2, 130))
+  got = place._votes(rays, marks, cams, 0., tx, ty, .03)
+  d = marks[None] - cams[None] - np.stack([tx, ty, 0 * tx], -1)[:, None]
+  far = np.linalg.norm(d, axis=2)
+  cos = (d * rays[None]).sum(2) / far
+  want = np.maximum(1 - np.maximum(2 - 2 * cos, 0.) / .03 ** 2, 0.) ** 2 * (far < place.FAR)
+  assert want.max() > .5 and np.abs(got - want).max() < 1e-3
