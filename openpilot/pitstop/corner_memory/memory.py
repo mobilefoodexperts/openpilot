@@ -15,11 +15,11 @@ from zipfile import BadZipFile
 
 import numpy as np
 
-from openpilot.pitstop.corner_memory import eyes, place
+from openpilot.pitstop.corner_memory import agree, eyes, place
 
 EVERY = 2.5  # m between pictures
 SLOW = 12.  # m/s, only up to here
-BACK, ON = 34., 14.  # m of a lesson before the corner and after it
+BACK, ON = 34., 40.  # m of a lesson before the corner and after it. agree.py needs the lane after the turn, and people come back to it late
 CORNER, IN = math.radians(60.), 26.  # rad turned within these meters is a corner
 BEGIN = math.radians(20.)  # from here on the turn counts as begun
 BASE = (2., 7.)  # m between two pictures that give a landmark its place
@@ -34,7 +34,7 @@ MOST_LESSONS = 400  # about 250 kB each
 DISK = 2e9  # bytes that stay free
 LIGHT_RATIO = 2.  # day is about 4 times as bright as night, and one is no lesson for the other
 MATCHES = 12  # each half of the pictures needs at least this many to have a say
-FORGET = 60.  # m after knowing a place without a corner
+FORGET = 130.  # m after knowing a place without a corner: from 18 m before it to ON meters after it
 MOST_NOTES = 2_000_000  # bytes, then a new file; one old one is kept
 
 
@@ -234,6 +234,8 @@ class CornerMemory:
     """How many lessons start at this corner, the same way"""
     n = 0
     for lesson in self.lessons:
+      if lesson["way"][-1, 0] - lesson["begin"][0] < ON:  # from before Dec 30, 2026: too short to learn the way from
+        continue
       a, b = sorted((light + 1., float(lesson["light"]) + 1.))
       if bool(lesson["by_hand"]) != by_hand or b > LIGHT_RATIO * a:
         continue
@@ -288,6 +290,19 @@ class CornerMemory:
       found = self.locate(lesson, a, t)
       if found is not None:
         self.waiting.append({"lesson": lesson, "at": found, "gone": now.gone})
+
+  def known_way(self, side: int, by_hand: bool = True) -> tuple[np.ndarray, int] | None:
+    """The way through the corner just recognized, in this drive's frame, and how many of the earlier drives agree on it. Nothing in the car uses it"""
+    ways = []
+    for q in self.waiting:
+      lesson = q["lesson"]
+      if float(lesson["side"]) != side or (by_hand and not bool(lesson["by_hand"])):
+        continue
+      (a, t), w = q["at"], lesson["way"]
+      c, s = math.cos(a), math.sin(a)
+      x, y = w[:, 1] - t[0], w[:, 2] - t[1]
+      ways.append(np.c_[c * x + s * y, -s * x + c * y])
+    return agree.combine(ways, side)
 
   def locate(self, lesson: dict, a: float, t: np.ndarray):
     """(turn, shift) into the lesson's frame, or None when it is not sure"""

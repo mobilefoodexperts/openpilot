@@ -92,7 +92,7 @@ def drive_a_block(m, rng, places, numbers, offset=(0., 0., 0.), wrong_place=Fals
   a, ox, oy = offset
   c, s = math.cos(a), math.sin(a)
   north = -a  # this drive's x axis against the street's
-  for _ in range(1100):
+  for _ in range(1300):
     before = m.gone
     m.drive(5., -.1 if 50. < before < 65.7 else 0., .02, True)
     x, y, h, gone = m.here()
@@ -322,3 +322,37 @@ def test_a_crash_of_it_never_ends_the_steering():
   assert "cornermemoryd" in managed_processes
   line = next(q for q in inspect.getsource(selfdrived).splitlines() if "self.ignored_processes = {" in q)
   assert "'cornermemoryd'" in line
+
+
+def test_two_lessons_give_the_way_in_this_drives_frame(known_street):
+  m, rng, places, numbers, _ = known_street
+  m.reset()
+  drive_a_block(m, rng, places, numbers)
+  assert len(m.lessons) == 2 and m.known_way(-1) is None
+  got = []
+  real = m._compare
+  m._compare = lambda *a: (got.append((m.known_way(-1), m.known_way(1), m.known_way(-1, False))), real(*a))
+  m.reset()
+  drive_a_block(m, rng, places, numbers, (.05, 1., .5))
+  (way, n), other, _ = got[0]
+  assert n == 2 and other is None
+  # the same street seen from a frame that is turned by .05 and moved: there the learned way starts 1 m behind and .5 m beside
+  x, y = way[0, 0], way[0, 1]
+  back = np.array([math.cos(.05) * x - math.sin(.05) * y + 1., math.sin(.05) * x + math.cos(.05) * y + .5])
+  assert abs(back[1]) < .3
+
+
+def test_a_lesson_is_long_enough_to_agree_with(known_street):
+  """14 m after the corner were not enough: nothing ever agreed, Dec 30 2026"""
+  from openpilot.pitstop.corner_memory import agree
+  m = known_street[0]
+  assert agree.cut(m.lessons[0]["way"][:, 1:3], -1) is not None
+
+
+def test_short_old_lessons_do_not_block_new_ones(known_street):
+  m = known_street[0]
+  q = m.lessons[0]
+  begin, light = q["begin"], float(q["light"])
+  assert m._known(begin, True, light) == 1
+  q["way"] = q["way"][q["way"][:, 0] < begin[0] + 30.]
+  assert m._known(begin, True, light) == 0
