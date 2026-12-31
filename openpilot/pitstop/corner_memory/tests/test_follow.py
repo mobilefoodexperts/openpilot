@@ -114,7 +114,7 @@ def test_not_connected_to_the_car():
   import pathlib
   root = pathlib.Path(follow.__file__).parents[2]
   files = [p for d in ("selfdrive", "sunnypilot", "system") for p in (root / d).rglob("*.py")]
-  users = [p for p in files if any(f"corner_memory.{m}" in p.read_text(errors="ignore") for m in ("follow", "free"))]
+  users = [p for p in files if any(f"corner_memory.{m}" in p.read_text(errors="ignore") for m in ("follow", "free", "agree"))]
   assert users == []
 
 
