@@ -35,13 +35,15 @@ class DesireHelper:
     self.lane_turn_direction = TurnDirection.none
     self.turn_frames = 0
     self.turn_repulse = 98
+    self.since_told = 0  # frames since the model was told about the turn
+    self.too_late = False
     self.route_turn = RouteTurn()
 
   @staticmethod
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
 
-  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, model=None):
+  def update(self, carstate, lateral_active, lane_change_prob, left_edge_detected=False, right_edge_detected=False, model=None, curvature=None):
     self.alc.update_params()
     self.lane_turn_controller.update_params()
     v_ego = carstate.vEgo
@@ -62,13 +64,16 @@ class DesireHelper:
       self.route_turn.sides.update(model)
     self.route_turn.update(carstate.leftBlinker, carstate.rightBlinker, v_ego, time.monotonic(),
                            getattr(carstate, "gasPressed", False))
-    held = self.route_turn.hold and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
+    if self.route_turn.too_early:  # the car slows down first, the model turns in as soon as it is told
+      self.lane_turn_direction = TurnDirection.none
+    held = self.route_turn.no_lane_change and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
     if not lateral_active or held or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
       self.lane_change_direction = LaneChangeDirection.none
       self.lane_change_timer = 0.0
     else:
-      if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed:
+      came_on = not self.prev_one_blinker or self.route_turn.curb_opened  # there is a lane after all: as if it came on now
+      if self.lane_change_state == LaneChangeState.off and one_blinker and came_on and not below_lane_change_speed:
         self.lane_change_state = LaneChangeState.preLaneChange
         self.lane_change_timer = 0.0
         # Initialize lane change direction to prevent UI alert flicker
@@ -112,11 +117,18 @@ class DesireHelper:
 
     self.prev_one_blinker = one_blinker and lateral_active
 
+    remind = self.lane_turn_controller.remind(v_ego, self.since_told, curvature)
     if self.lane_turn_direction != TurnDirection.none:
+      if self.turn_frames == 0:  # the command comes back in the middle of a turn: that would read as one more turn
+        self.too_late = self.lane_turn_controller.comes_back
       self.turn_frames += 1
-      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.turn_frames % self.turn_repulse else log.Desire.none
+      self.since_told += 1
+      # the model reacts to the desire coming on: off for one frame tells it again
+      if (self.since_told >= self.turn_repulse and not self.lane_turn_controller.well_in_the_turn) or remind:
+        self.since_told = 0
+      self.desire = TURN_DESIRES[self.lane_turn_direction] if self.since_told and not self.too_late else log.Desire.none
     else:
-      self.turn_frames = 0
+      self.turn_frames = self.since_told = 0
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:

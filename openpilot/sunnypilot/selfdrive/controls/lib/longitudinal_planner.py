@@ -17,6 +17,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAle
 from openpilot.sunnypilot.selfdrive.controls.lib.follow_buffer import FollowBuffer
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LANE_CHANGE_SPEED_MIN
 from openpilot.sunnypilot.selfdrive.controls.lib.route_turn import RouteTurn, TurnDirection
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_ahead import BlinkerOff, TurnAhead
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
@@ -57,6 +58,8 @@ class LongitudinalPlannerSP:
     self.mpc = mpc
     self.follow_buffer = FollowBuffer()
     self.route_turn = RouteTurn()
+    self.turn_ahead = TurnAhead()
+    self.blinker_off = BlinkerOff()
     self.turn_a_min = 0.  # how hard it may brake for the turn on the route
 
   # LongitudinalPlanner assigns this every frame: a release shorter than the debounce keeps the stop
@@ -100,6 +103,8 @@ class LongitudinalPlannerSP:
     # slow down for the turn on the route that the blinker is on for
     # modeld decides on lane changes by itself: never brake for a turn while the car changes lanes
     changing = sm['modelV2'].meta.laneChangeState in (LaneChangeState.laneChangeStarting, LaneChangeState.laneChangeFinishing)
+    if changing:
+      self.route_turn.lane_change_moves()
     turn_speed = self.route_turn.speed(v_ego) if long_enabled and self.openpilot_longitudinal and not changing else math.inf
     self.turn_a_min = 0.
     if turn_speed < self.output_v_target:
@@ -111,10 +116,12 @@ class LongitudinalPlannerSP:
         if v_ego > self.route_turn.turn_speed + 1.5:  # below it "Turning Left" takes over
           left = self.route_turn.direction == TurnDirection.turnLeft
           self.events_sp.add(EventNameSP.routeTurnLeft if left else EventNameSP.routeTurnRight)
-      elif self.route_turn.in_window:
-        left = self.route_turn.nav_direction == TurnDirection.turnLeft
-        self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
-    if self.route_turn.hold and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
+    if self.turn_ahead.saying != TurnDirection.none and not self.route_turn.active:  # words only, the plan is done
+      left = self.turn_ahead.saying == TurnDirection.turnLeft
+      self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
+    if self.blinker_off.saying:
+      self.events_sp.add(EventNameSP.turnBlinkerOff)
+    if self.route_turn.no_lane_change and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
       self.events_sp.add(EventNameSP.laneChangeHeld)
     return self.output_v_target, self.output_a_target
 
@@ -132,6 +139,9 @@ class LongitudinalPlannerSP:
     CS = sm['carState']
     self.route_turn.sides.update(sm['modelV2'])
     self.route_turn.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), CS.gasPressed)
+    self.turn_ahead.update(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic())
+    self.blinker_off.step(CS.leftBlinker, CS.rightBlinker, CS.vEgo, time.monotonic(), self.route_turn.streets, sm['controlsState'].curvature,
+                          sm['carControl'].latActive)
 
     # full buffer while the lead brakes hard at speed or the last solve predicted a collision
     self.mpc.follow_buffer_removed = self.follow_buffer.update(self.mpc.x_sol[:, 1], sm['carState'].vEgo,

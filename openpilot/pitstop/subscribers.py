@@ -125,7 +125,8 @@ class SubscriberMixin(PitStopBase):
           elif onroad_prev and not onroad:
             self._drive_report.stop(now)
           if onroad and sm.alive['carState']:
-            self._drive_report.add(now, **report_sample(sm))
+            here = self._nav_position
+            self._drive_report.add(now, **report_sample(sm), place=(here["latitude"], here["longitude"]) if here else None)
         except Exception as e:
           warn_once("drive report error", e)
         try:

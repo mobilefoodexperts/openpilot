@@ -36,13 +36,32 @@ class DrivingLayoutMici(NavScroller):
     wide_turns = BigParamControl("wider turns (alpha)", "WideTurns",
                                  description="Takes tight turns a few inches wider, because the back wheels cut inside.")
     route_turns = BigParamControl("smarter turns (alpha)", "RouteTurns",
-                                  description="Before a corner the blinker makes the turn instead of changing lanes. " +
-                                              "With a route set, the car also slows down for it by itself.")
+                                  description="Below 20 mph only: before a corner the blinker makes the turn, at the right moment " +
+                                              "and at 15 mph or less. From 20 mph up it changes nothing.")
+    stronger_turns = BigParamControl("stronger turns (alpha)", "TurnPlanFollow",
+                                     description="Steers more into a turn you signaled for when the car turns too wide or gives up halfway. " +
+                                                 "Below 18 mph. Not driven on a Tesla yet.")
+    corner_guard = BigParamControl("check corners on the map", "CornerGuard",
+                                   description="Right after a corner the car does not start another turn to the same side when the map has no street there. " +
+                                               "Needs the downloaded maps. Below 20 mph.")
+    late_turn = BigParamControl("help late turns (alpha)", "LateTurnHelp",
+                                description="Steers more into a turn you signaled for when the map says it starts too late. Your hands on the wheel end it. " +
+                                            "Below 15 mph. Needs the downloaded maps. Not driven yet.")
+    turn_rails = BigParamControl("turn guard rails (alpha)", "TurnGuardRails",
+                                 description="In a left turn you signaled for, keeps the car from turning in too early, too wide or too far, by the map. " +
+                                             "Steering yourself ends it until the next blinker. Below 20 mph, needs the downloaded maps. " +
+                                             "Not road-tested.")
+    corner_memory = BigParamControl("remember corners (alpha)", "CornerMemory",
+                                    description="Learns how you drive corners by hand and checks if it knows them again. It only watches and never steers. " +
+                                                "Stays on this device. Starts with the next drive.")
     eyes = BigParamControl("eyes", "OnroadEyes", description="Shows a pair of eyes instead of the road picture. Alerts and your set speed stay.")
     self._set_speed_assist = BigParamControl("set speed assist (alpha)", "SetSpeedAssist",
                                              description="Gets you up to your set speed when the driving model holds back.")
     self._follow_buffer = BigParamControl("closer following gap (alpha)", "FollowBufferReduced",
                                           description="Follows about 10 ft (3 m) closer. The full gap comes back when the car ahead brakes hard.")
+
+    # the turn guard rails do the job of these two. They only show up where somebody has them on, to switch them off
+    older = [w for w, name in ((stronger_turns, "TurnPlanFollow"), (late_turn, "LateTurnHelp")) if ui_state.params.get_bool(name)]
 
     self._scroller.add_widgets([
       self._personality_toggle,
@@ -54,6 +73,10 @@ class DrivingLayoutMici(NavScroller):
       self._lane_guard,
       wide_turns,
       route_turns,
+      corner_guard,
+      *older,
+      turn_rails,
+      corner_memory,
       self._set_speed_assist,
       self._follow_buffer,
       enable_openpilot,
@@ -66,6 +89,11 @@ class DrivingLayoutMici(NavScroller):
       ("LaneGuardEnabled", self._lane_guard),
       ("WideTurns", wide_turns),
       ("RouteTurns", route_turns),
+      ("TurnPlanFollow", stronger_turns),
+      ("CornerGuard", corner_guard),
+      ("LateTurnHelp", late_turn),
+      ("TurnGuardRails", turn_rails),
+      ("CornerMemory", corner_memory),
       ("OnroadEyes", eyes),
       ("SetSpeedAssist", self._set_speed_assist),
       ("FollowBufferReduced", self._follow_buffer),

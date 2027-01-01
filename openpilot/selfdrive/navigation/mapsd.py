@@ -9,12 +9,14 @@ from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.helpers import latest_position
+from openpilot.selfdrive.navigation.offline_renderer import OfflineRenderer
 from openpilot.selfdrive.navigation.pmtiles import PMTiles
 from openpilot.selfdrive.navigation.renderer import SIZE, MapRenderer
 from openpilot.selfdrive.navigation.route import RouteTracker
 from openpilot.selfdrive.navigation.tiles import RemoteTiles
 
 RETRY_SECONDS = 10
+HOSTED_RETRY = 1800.  # s with the maps on the device before the hosted one is tried again
 
 
 class MapsD:
@@ -24,6 +26,7 @@ class MapsD:
     self.route = np.empty((0, 2))
     self.prefetched = False
     self.retry_at = 0.0
+    self.hosted_at = 0.0
 
   def update(self, sm) -> tuple[np.ndarray, int]:
     """The map frame for the latest messages: black with a zero timestamp without a usable map, never stale."""
@@ -38,7 +41,7 @@ class MapsD:
     try:
       if self.tracker is not None and now >= self.retry_at:
         if self.renderer is None:
-          self.renderer = MapRenderer(PMTiles(RemoteTiles()))
+          self.renderer = self.new_renderer(now)
         if not self.prefetched:
           # TODO: fetch the tiles more intelligently on demand
           # Every tile the route can show is fetched up front, so each render below is a cache hit.
@@ -54,6 +57,19 @@ class MapsD:
       self.close()  # a changed archive needs a fresh reader
       self.retry_at = now + RETRY_SECONDS
     return np.zeros((SIZE, SIZE), dtype=np.uint8), 0
+
+  def new_renderer(self, now: float) -> MapRenderer:
+    if now >= self.hosted_at:
+      try:
+        return MapRenderer(PMTiles(RemoteTiles()))
+      except Exception:
+        offline = OfflineRenderer()
+        if not offline.covers(self.route):
+          raise
+        cloudlog.warning("mapsd: the hosted map does not answer, using the maps on the device")
+        self.hosted_at = now + HOSTED_RETRY
+        return offline
+    return OfflineRenderer()
 
   def close(self):
     if self.renderer is not None:

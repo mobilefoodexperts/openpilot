@@ -1,4 +1,4 @@
-Tesla 0.1.39 (2026-12-28)
+Tesla 0.1.70 (2026-12-28)
 ========================
 * One pull of the cruise stalk now starts cruise and steering together. To start them with two pulls, turn Unified Engagement Mode off (Steering > MADS Settings)
 * Tesla view: the road picture on the Tesla's own screen. Join the comma's hotspot and open 100.100.0.1/tesla
@@ -6,6 +6,7 @@ Tesla 0.1.39 (2026-12-28)
 * With a route set, the car slows down before a turn, and the blinker there makes the turn instead of changing lanes. You still signal, and you still watch for traffic
 * Without a route, the offline map does the same once you signal: a street close by is a turn, and with no lane going your way on that side the car never changes lanes. On a road with more lanes, blinker with your foot on the gas is a lane change
 * The camera tells which lane the car is in: a blinker toward the edge of the road or out of the left lane starts no lane change, also at driveways on the right
+* Stronger turns (off by default): steers more into a turn you signaled for, when the driving model turns too wide or gives up halfway
 * Go to: set the destination on the Tesla view with one tap (Home, Work, saved places, search), and see what is missing for the car to make turns
 * Go to can take the address and the route from the Tesla's own map (link the Tesla once, the comma needs internet)
 * A sound when it is time to signal for the next turn on the route

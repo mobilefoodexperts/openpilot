@@ -124,12 +124,13 @@ def test_sample_from_messages():
   sp.selfdriveStateSP.mads.available, sp.selfdriveStateSP.mads.active = True, True
   data = {"carState": msg("carState", vEgo=10., brakePressed=True, gearShifter="drive").carState,
           "selfdriveState": msg("selfdriveState", enabled=False, alertText1="Seat belt", alertType="x/noEntry").selfdriveState,
-          "selfdriveStateSP": sp.selfdriveStateSP}
+          "selfdriveStateSP": sp.selfdriveStateSP, "controlsState": msg("controlsState", curvature=.02).controlsState}
 
   class SM(dict):
-    alive = {"selfdriveState": True, "selfdriveStateSP": True}
+    alive = {"selfdriveState": True, "selfdriveStateSP": True, "controlsState": True}
   s = sample(SM(data))
   assert (s["cruise"], s["steering"], s["gear"], s["pressed"], s["alert"]) == (False, True, "drive", ("brake",), ("x/noEntry", "Seat belt", "normal"))
-  SM.alive = {"selfdriveState": False, "selfdriveStateSP": True}
+  assert abs(s["yaw"] - .2) < 1e-6
+  SM.alive = {"selfdriveState": False, "selfdriveStateSP": True, "controlsState": False}
   s = sample(SM(data))
   assert not s["steering"] and s["alert"] == ("", "", "")

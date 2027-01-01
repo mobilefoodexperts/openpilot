@@ -11,6 +11,8 @@ import threading
 import time
 from collections import OrderedDict, namedtuple
 
+from opendbc.car.structs import car
+
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from openpilot.cereal.services import SERVICE_LIST
@@ -26,6 +28,7 @@ from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PROD
 from openpilot.common.linux import LinuxSystemStats
 from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.system.parked_pause import ParkedPause
 from openpilot.sunnypilot.system.statsd import statlog
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
@@ -238,8 +241,10 @@ def hw_state_thread(end_event, hw_queue):
 def hardware_thread(end_event, hw_queue) -> None:
   system_stats = LinuxSystemStats() if sys.platform == "linux" else None
   pm = messaging.PubMaster(['deviceState'])
-  sm = messaging.SubMaster(["peripheralState", "gpsLocationExternal", "selfdriveState", "pandaStates", "chestnutState"], poll="pandaStates")
+  sm = messaging.SubMaster(["peripheralState", "gpsLocationExternal", "selfdriveState", "pandaStates", "chestnutState", "carState", "selfdriveStateSP"],
+                           poll="pandaStates")
 
+  parked_pause, can_sock = ParkedPause(), None
   count = 0
 
   onroad_conditions: dict[str, bool] = {
@@ -274,6 +279,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   pwrsave = False
   network_metered_prev: bool | None = None
   offroad_cycle_count = 0
+  pause_enabled = False
 
   params = Params()
   power_monitor = PowerMonitoring()
@@ -321,6 +327,20 @@ def hardware_thread(end_event, hw_queue) -> None:
       if onroad_conditions["ignition"]:
         onroad_conditions["ignition"] = False
         cloudlog.error("panda timed out onroad")
+
+    # parked with the car on: stop after a few minutes, start again when the brake is pressed or the car leaves Park
+    if parked_pause.listening != (can_sock is not None):
+      can_sock = messaging.sub_sock("can") if can_sock is None else None
+    can = messaging.drain_sock(can_sock) if can_sock is not None else []
+    cs = sm["carState"]
+    parked = started_ts is not None and sm.alive["carState"] and sm.alive["selfdriveState"] and sm.alive["selfdriveStateSP"] and \
+             cs.gearShifter == car.CarState.GearShifter.park and cs.standstill and not sm["selfdriveState"].enabled and \
+             not sm["selfdriveStateSP"].mads.active
+    pause_before = parked_pause.paused
+    onroad_conditions["not_parked_long"] = not parked_pause.update(time.monotonic(), onroad_conditions["ignition"], pause_enabled, parked,
+                                                                   [(c.address, bytes(c.dat), c.src) for m in can[-20:] for c in m.can])
+    if parked_pause.paused != pause_before:
+      cloudlog.event("parked pause", paused=parked_pause.paused, refused=parked_pause.refused)
 
     # Run at 2Hz, plus either edge of ignition
     ign_edge = (started_ts is not None) != all(onroad_conditions.values())
@@ -412,6 +432,7 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # user-forced status
     offroad_mode = params.get_bool("OffroadMode")
+    pause_enabled = params.get_bool("PauseWhenParked")
     startup_conditions["not_always_offroad"] = not offroad_mode
     onroad_conditions["not_always_offroad"] = not offroad_mode
 

@@ -28,6 +28,10 @@ from .drive_view import DriveViewMixin
 from .live import LiveMixin
 from .login import Login, login_middleware
 from .hotspot import restore_hotspot_gateway
+from .car_hub import CarHub
+from .hub_logs import HubLogs
+from .hub_view import HubView
+from .tesla_wifi import CHECK_EVERY, TeslaWifi
 from .onroad_warning import onroad_warning_middleware
 from .web_guard import web_guard_middleware
 from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
@@ -116,8 +120,18 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._tesla_loop,
       self._map_prebuild_loop,
       self._map_route_loop,
+      self._tesla_wifi_loop,
+      CarHub(self).run,
+      HubLogs(self).run,
+      HubView(self).run,
     ):
       threading.Thread(target=self._keep_running, args=(target,), daemon=True).start()
+
+  def _tesla_wifi_loop(self):
+    wifi = TeslaWifi(self.params)
+    while self._running:
+      wifi.step()
+      time.sleep(CHECK_EVERY)
 
   def _keep_running(self, target):
     """A loop that ends after an error would freeze what it last saw, so start it again."""
@@ -165,6 +179,9 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/features", self.handle_features_page)
     app.router.add_get("/api/drive/ws", self.handle_drive_ws)
     app.router.add_get("/report", self.handle_report_page)
+    app.router.add_get("/link", self.handle_link_page)
+    app.router.add_get("/api/hub/link", self.handle_hub_link)
+    app.router.add_post("/api/hub/link", self.handle_hub_propose)
     app.router.add_get("/api/drives", self.handle_drives)
 
     # Params
@@ -239,6 +256,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_post("/api/nav/destination", self.handle_nav_set_destination)
     app.router.add_delete("/api/nav/destination", self.handle_nav_clear_destination)
     app.router.add_get("/api/nav/search", self.handle_nav_search)
+    app.router.add_post("/api/nav/loops/{number}", self.handle_nav_loop)
     app.router.add_put("/api/nav/places/{slot}", self.handle_nav_place)
     app.router.add_delete("/api/nav/places/{slot}", self.handle_nav_place)
     app.router.add_post("/api/nav/favorites", self.handle_nav_favorites)

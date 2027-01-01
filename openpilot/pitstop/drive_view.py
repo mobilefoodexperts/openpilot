@@ -14,12 +14,15 @@ import logging
 import math
 import os
 import threading
+from functools import partial
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
 from aiohttp import WSMsgType, web
+
+from openpilot.sunnypilot.common import hub_link
 
 from .base import PitStopBase
 from .cameras import CAMERAS, CameraGrabber
@@ -74,6 +77,20 @@ def frame_to_jpeg(buf, step: int = STEP, quality: int = 60) -> bytes:
   planes = [y, uv[:y.shape[0], 0::step], uv[:y.shape[0], 1::step]]
   out = io.BytesIO()
   Image.merge("YCbCr", [Image.fromarray(np.ascontiguousarray(p)) for p in planes]).save(out, "JPEG", quality=quality)
+  return out.getvalue()
+
+
+def frame_to_clean_jpeg(buf, step: int = STEP, quality: int = 50) -> bytes:
+  """Like frame_to_jpeg, but every pixel is the average of the ones it stands for. Skipping them turns night noise and street lights into blocks,
+  and noise is also what a JPEG spends its bytes on."""
+  from PIL import Image
+  w, h, stride = buf.width, buf.height, buf.stride
+  data = np.asarray(buf.data, dtype=np.uint8)
+  y = data[:buf.uv_offset].reshape(-1, stride)[:h, :w]
+  uv = data[buf.uv_offset:buf.uv_offset + stride * (h // 2)].reshape(-1, stride)[:, :w]
+  planes = [Image.fromarray(np.ascontiguousarray(p)) for p in (y, uv[:, 0::2], uv[:, 1::2])]
+  out = io.BytesIO()
+  Image.merge("YCbCr", [planes[0].reduce(step)] + [p.reduce(step // 2) if step > 2 else p for p in planes[1:]]).save(out, "JPEG", quality=quality)
   return out.getvalue()
 
 
@@ -157,6 +174,14 @@ def driving_state(sm) -> tuple[str, str]:
   return "off", "Ready"
 
 
+def confidence(sm) -> float | None:
+  """What the comma's own ball shows: 1 sure, 0 a driver would take over."""
+  if not sm.alive["modelV2"]:
+    return None
+  p = sm["modelV2"].meta.disengagePredictions
+  return finite((1. - max(p.brakeDisengageProbs, default=1.)) * (1. - max(p.steerOverrideProbs, default=1.)), 2)
+
+
 def readouts(sm) -> dict[str, Any]:
   cs, ss, lead = sm["carState"], sm["selfdriveState"], sm["radarState"].leadOne
   resolver = sm["longitudinalPlanSP"].speedLimit.resolver
@@ -173,7 +198,7 @@ def readouts(sm) -> dict[str, Any]:
     "blink": [bool(cs.leftBlinker), bool(cs.rightBlinker)],
     "bsm": [bool(cs.leftBlindspot), bool(cs.rightBlindspot)],
     "gas": bool(cs.gasPressed), "brake": bool(cs.brakePressed),
-    "mode": mode, "state": state,
+    "mode": mode, "state": state, "sure": confidence(sm),
     "alert": [ss.alertText1, ss.alertText2, str(ss.alertStatus)] if ss.alertText1 and sm.alive["selfdriveState"] else None,
     "lead": [finite(lead.dRel), finite(lead.vRel, 2)] if lead.present and sm.alive["radarState"] else None,
     "nav": [nav.maneuverPrimaryText, finite(nav.maneuverDistance, 0), nav.maneuverModifier] if nav is not None else None,
@@ -183,8 +208,8 @@ def readouts(sm) -> dict[str, Any]:
 class DriveFeed:
   """Everything here runs on one low-priority thread, shared by all open pages."""
 
-  def __init__(self, params):
-    self.params = params
+  def __init__(self, params, step: int = STEP, quality: int = 60, encode=frame_to_jpeg):
+    self.params, self.step, self.encode = params, step, partial(encode, quality=quality)
     self.grabbers: dict[str, CameraGrabber] = {}
     self.sm: Any = None
     self.metric = False
@@ -226,7 +251,7 @@ class DriveFeed:
     cpu = time.thread_time()
     rest, jpg = self.resting(now), b""
     if not rest:
-      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=frame_to_jpeg, max_age=0.)).jpeg(STEP) or b""
+      jpg = self.grabbers.setdefault(name, CameraGrabber(CAMERAS[name], encode=self.encode, max_age=0.)).jpeg(self.step) or b""
     self.sm.update(0)  # after the picture, so the overlay belongs to it
 
     data = readouts(self.sm) | {"metric": self.metric, "rest": rest, "cam": name, "more": details(self.sm)}
@@ -263,6 +288,27 @@ class DriveViewMixin(PitStopBase):
 
   async def handle_report_page(self, request):
     return web.FileResponse(os.path.join(STATIC_DIR, "report.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_link_page(self, request):
+    return web.FileResponse(os.path.join(STATIC_DIR, "link.html"), headers={"Cache-Control": "no-cache"})
+
+  async def handle_hub_link(self, request):
+    """The page's name only, never the key."""
+    waiting = hub_link.pending()
+    data = {"linked": hub_link.linked(), "pending": hub_link.host_of(waiting["url"]) if waiting else ""}
+    return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+  async def handle_hub_propose(self, request):
+    if not self.params.get_bool("IsOffroad"):
+      return web.json_response({"error": "Turn the car off first"}, status=409)
+    try:
+      line = (await request.json())["line"]
+    except (ValueError, KeyError, TypeError):
+      line = ""
+    host = hub_link.propose(line)
+    if host is None:
+      return web.json_response({"error": "That is not a line from the installer. Copy all of it and paste it again."}, status=400)
+    return web.json_response({"pending": host})
 
   async def handle_drives(self, request):
     drives = await asyncio.get_running_loop().run_in_executor(None, self._drive_report.load)

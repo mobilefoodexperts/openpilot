@@ -199,7 +199,7 @@ def decode_active_route(reason: str) -> dict:
 class TeslaStore:
   """tesla.json: tokens, the chosen car and the link's settings. Written atomically, readable by root only."""
   DEFAULTS = {"region": "global", "access_token": "", "refresh_token": "", "expires_at": 0, "vehicle": None,
-              "auto_follow": True, "also_send": False}
+              "auto_follow": True, "also_send": False, "tessie_token": "", "tessie_vins": {}}
 
   def __init__(self, path: str | None = None):
     self.path = path or os.path.join(PITSTOP_DATA_DIR, TESLA_FILE)
@@ -284,6 +284,9 @@ def describe_status(status: int, text: str = "") -> str:
   return f"Tesla answered {status}" + (f": {text}" if text else "")
 
 
+TESSIE_API = "https://api.tessie.com"
+
+
 class TeslaClient:
   def __init__(self, store: TeslaStore, http=_http):
     self.store = store
@@ -291,7 +294,38 @@ class TeslaClient:
     self.refresh_lock = threading.Lock()
 
   def linked(self) -> bool:
-    return bool(self.store.load().get("refresh_token"))
+    data = self.store.load()
+    return bool(data.get("refresh_token") or data.get("tessie_token"))
+
+  # Tessie (tessie.com): a service Tesla has approved. The owner signs in there on Tesla's own page, and makes a token for this device. Tesla
+  # closed the sign in that apps like this one used in 2026. Only read here: no command is ever sent through it
+  def tessie(self, path: str) -> dict:
+    try:
+      return self.http("GET", TESSIE_API + path, token=self.store.load()["tessie_token"])
+    except TeslaError as e:
+      if e.status in (401, 403):
+        raise TeslaError("Tessie refused the token. Make a new one in Tessie's developer settings", e.status) from None
+      raise TeslaError(str(e).replace("Tesla", "Tessie"), e.status) from None
+
+  def link_tessie(self, token: str) -> list[dict]:
+    """Keeps the token only when it works."""
+    before = self.store.load()
+    self.store.update(tessie_token=token.strip(), refresh_token="", access_token="", expires_at=0, vehicle=None, tessie_vins={})
+    try:
+      return self.products()
+    except Exception:
+      self.store.save(before)
+      raise
+
+  def _tessie_vin(self, vehicle_id) -> str | None:
+    """The car's VIN when the link is through Tessie, None otherwise."""
+    data = self.store.load()
+    if not data.get("tessie_token"):
+      return None
+    vin = data["tessie_vins"].get(str(vehicle_id))
+    if not vin:
+      raise TeslaError("The chosen car is no longer on this Tessie account")
+    return vin
 
   # login
   def exchange_code(self, region: str, code: str, verifier: str) -> dict:
@@ -312,6 +346,7 @@ class TeslaClient:
     data = self.store.load()
     return self.store.update(
       region=region,
+      tessie_token="",
       access_token=tokens["access_token"],
       # Tesla may hand out a new refresh token; the old one can stop working, so keep the newest at once
       refresh_token=tokens.get("refresh_token") or data.get("refresh_token", ""),
@@ -344,15 +379,30 @@ class TeslaClient:
     return self.http(method, url, body=body, token=data["access_token"], timeout=timeout)
 
   def products(self) -> list[dict]:
+    if self.store.load().get("tessie_token"):
+      cars, vins = [], {}
+      for r in self.tessie("/vehicles").get("results") or []:
+        if vin := str(r.get("vin") or ""):
+          state = r.get("last_state") or {}
+          info = car_info({"vin": vin, "display_name": state.get("display_name") or (state.get("vehicle_state") or {}).get("vehicle_name")})
+          cars.append({**info, "id": info["vin_tail"], "state": state.get("state"), "send_supported": False})
+          vins[info["vin_tail"]] = vin
+      self.store.update(tessie_vins=vins)
+      return cars
     return [car_info(p) for p in (self.api("GET", "products").get("response") or []) if p.get("vin")]
 
   def car_state(self, vehicle_id) -> str | None:
+    if vin := self._tessie_vin(vehicle_id):
+      status = self.tessie(f"/{vin}/status").get("status")
+      return "online" if status in ("awake", "waiting_for_sleep") else status
     for car in self.products():
       if str(car["id"]) == str(vehicle_id):
         return car["state"]
     raise TeslaError("The chosen car is no longer on this Tesla account")
 
   def wake(self, vehicle_id, timeout: float = WAKE_TIMEOUT, on_wait=None) -> None:
+    if self._tessie_vin(vehicle_id):
+      raise TeslaError("The car is asleep. Open a door or start it", 408)
     self.api("POST", f"vehicles/{vehicle_id}/wake_up", body={})
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -364,10 +414,15 @@ class TeslaClient:
     raise TeslaError("The car did not wake up within a minute", 408)
 
   def drive_state(self, vehicle_id) -> dict:
+    if vin := self._tessie_vin(vehicle_id):
+      # older Model S and X do not stream, for them Tessie can ask the car itself. Others ignore this
+      return self.tessie(f"/{vin}/state?use_cache=false").get("drive_state") or {}
     data = self.api("GET", f"vehicles/{vehicle_id}/vehicle_data?endpoints=" + urllib.parse.quote("drive_state;location_data"))
     return (data.get("response") or {}).get("drive_state") or {}
 
   def navigation_request(self, vehicle_id, text: str) -> dict:
+    if self._tessie_vin(vehicle_id):
+      raise TeslaError("Places are not sent to the car through Tessie")
     data = self.api("POST", f"vehicles/{vehicle_id}/command/navigation_request", body={
       "type": "share_ext_content_raw", "locale": "en-US", "timestamp_ms": str(int(time.time() * 1000)),
       "value": {"android.intent.extra.TEXT": text},
@@ -378,6 +433,8 @@ class TeslaClient:
     return response
 
   def active_route(self, vehicle_id) -> dict | None:
+    if self._tessie_vin(vehicle_id):
+      return None  # only the address: the comma makes its own route there
     response = self.api("POST", f"vehicles/{vehicle_id}/command/get_active_route", body={}).get("response") or {}
     if not response.get("result") or not response.get("reason"):
       return None

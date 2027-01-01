@@ -27,6 +27,14 @@ SPEED, ACCEL = 0, 1     # Kalman filter states enum
 # stationary qualification parameters
 V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
 
+# Below V_EGO_STATIONARY the car stops for what the radar alone sees straight ahead. In a corner it does not drive straight ahead: on our drives
+# (Dec 2026, Model X) it braked in turns for things that stood 6 to 28 m beside its way, while real cars were within 1.5 m of it. Only for what
+# stands still and is this far beside the way the wheels point now. What the camera takes for the car ahead counts as before
+BESIDE_THE_WAY = 3.  # m from the middle of the car, so 2 m beside it. The front corners swing out up to 1 m
+ALWAYS_NEAR = 4.  # m from the bumper, closer than this everything counts
+STANDS_STILL = 1.  # m/s
+FRONT_OVERHANG = .9  # m, front axle to bumper
+
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
 
 
@@ -99,6 +107,13 @@ class Track:
       "radarTrackId": self.identifier,
     }
 
+  def beside_the_way(self, curvature: float, to_rear_axle: float) -> bool:
+    """curvature: 1/m, positive to the left, of the way the rear axle takes. to_rear_axle: m from there to the front bumper"""
+    if self.dRel < ALWAYS_NEAR or abs(self.vLead) >= STANDS_STILL or abs(curvature) < 1e-3:
+      return False
+    radius = 1 / curvature  # the way is a circle around a point this far to the left of the rear axle
+    return abs(math.hypot(self.dRel + to_rear_axle, self.yRel - radius) - abs(radius)) > BESIDE_THE_WAY
+
   def potential_low_speed_lead(self, v_ego: float):
     # stop for stuff in front of you and low speed, even without model confirmation
     # Radar points closer than 0.75, are almost always glitches on toyota radars
@@ -156,7 +171,7 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
              model_v_ego: float, lead_prob: float, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
-             low_speed_override: bool = True) -> dict[str, Any]:
+             low_speed_override: bool = True, curvature: float = 0.) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
     track = match_vision_to_track(v_ego, lead_msg, tracks)
@@ -171,7 +186,7 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
     lead_dict = get_RadarState_from_vision(lead_msg, v_ego, model_v_ego, lead_prob)
 
   if low_speed_override:
-    low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego)]
+    low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego) and not c.beside_the_way(curvature, CP.wheelbase + FRONT_OVERHANG)]
     if len(low_speed_tracks) > 0:
       closest_track = min(low_speed_tracks, key=lambda c: c.dRel)
 
@@ -202,6 +217,7 @@ class RadarD:
     self.lead_prob_filters = [FirstOrderFilter(0.0, 0.2, DT_MDL) for _ in range(2)]
 
     self.v_ego = 0.0
+    self.curvature = 0.0  # 1/m, positive to the left
     self.v_ego_hist = deque([0.0], maxlen=int(round(delay / DT_MDL))+1)
     self.last_v_ego_frame = -1
 
@@ -215,8 +231,13 @@ class RadarD:
 
     if sm.recv_frame['carState'] != self.last_v_ego_frame:
       self.v_ego = sm['carState'].vEgo
+      if self.CP.brand == "tesla" and self.CP.steerRatio > 0. and self.CP.wheelbase > 0.:
+        self.curvature = math.tan(math.radians(sm['carState'].steeringAngleDeg / self.CP.steerRatio)) / self.CP.wheelbase
       self.v_ego_hist.append(self.v_ego)
       self.last_v_ego_frame = sm.recv_frame['carState']
+
+    if not sm.alive['carState']:
+      self.curvature = 0.0  # not known: everything ahead counts
 
     ar_pts = {pt.trackId: [pt.dRel, pt.yRel, pt.vRel] for pt in rr.points}
 
@@ -258,7 +279,7 @@ class RadarD:
           self.lead_prob_filters[i].update(lead_prob)
 
       self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
-                                          self.CP, self.CP_SP, low_speed_override=True)
+                                          self.CP, self.CP_SP, low_speed_override=True, curvature=self.curvature)
       self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x,
                                           self.CP, self.CP_SP, low_speed_override=False)
 

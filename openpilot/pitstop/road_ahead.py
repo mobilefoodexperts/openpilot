@@ -11,6 +11,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 
+from .known_signs import KnownSigns
 from .mapd_tiles import LINKS, Road, TileStore, bearing, meters
 
 LOOK_AHEAD = 200.  # m
@@ -21,9 +22,12 @@ STRAIGHT = 40.  # deg, a smaller bend is the same road going on
 TURN_MAX = 140.  # deg, more is a turn back
 ARM_M = 15.  # a street's direction is taken this far from the crossing
 SAME_CROSSING_M = 25.  # a divided street crosses in two halves: the turn is at the first the car may enter
+M_PER_DEG = 111195.
 NEAR_DEG = 0.004  # about 300 to 440 m
 RELOAD_M = 150.
 MAX_NODES = 60
+SHAPE_AT = (12., 25.)  # m on
+SHAPE_SNAP, SHAPE_HEADING, ONLY_WAY = 15., 50., 75.
 SMALL_ROADS = (11, 12, 13)  # unclassified, residential, living street: one lane each way unless the map says more
 
 
@@ -36,6 +40,8 @@ class RoadAhead:
   one_way: bool = False
   left: list[float] = field(default_factory=list)  # m to the next streets on that side, nearest first
   right: list[float] = field(default_factory=list)
+  left_angles: list[float] = field(default_factory=list)  # deg from our street to each of them, minus is left
+  right_angles: list[float] = field(default_factory=list)
 
 
 def angle(a: float, b: float) -> float:
@@ -120,6 +126,58 @@ class RoadAheadFinder:
       j += way
     return bearing(start, road.points[j]) if j != i else None
 
+  def shape(self, lat: float, lon: float, heading: float) -> tuple[float, list[float]] | None:
+    """(m to the street, its direction here and further on seen from the car) for a check of the steering after a corner. None when the street is not
+    clear, or ends or splits within that distance: then the car has to turn, and nobody can say where."""
+    here = (lat, lon)
+    self._load(here)
+    kx, best, best_cost = math.cos(math.radians(lat)) * M_PER_DEG, None, math.inf
+    for r in self.roads:
+      if not (r.box[0] - 3e-4 < lat < r.box[2] + 3e-4 and r.box[1] - 4e-4 < lon < r.box[3] + 4e-4):
+        continue
+      for i in range(len(r.points) - 1):
+        a, b = r.points[i], r.points[i + 1]
+        ex, ey = (b[1] - a[1]) * kx, (b[0] - a[0]) * M_PER_DEG
+        px, py = (lon - a[1]) * kx, (lat - a[0]) * M_PER_DEG
+        length = math.hypot(ex, ey)
+        if length < .5:
+          continue
+        f = min(max((px * ex + py * ey) / length ** 2, 0.), 1.)
+        off, way = angle(heading, bearing(a, b)), 1
+        if abs(off) > 90. and not r.oneway:
+          off, way = angle(off, 180.), -1
+        dist = math.hypot(px - f * ex, py - f * ey)
+        if abs(off) < SHAPE_HEADING and dist < SHAPE_SNAP and dist + abs(off) / 6. < best_cost:
+          best, best_cost = (r, i, f, way, dist, off), dist + abs(off) / 6.
+    if best is None:
+      return None
+    road, i, f, way, dist, off = best
+    a, b = road.points[i], road.points[i + 1]
+    pos, j, came = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f), i + 1 if way > 0 else i, heading + off
+    points, gone = [off], 0.
+    for _ in range(MAX_NODES):
+      step = meters(pos, road.points[j])
+      came = bearing(pos, road.points[j]) if step > .3 else came
+      while len(points) <= len(SHAPE_AT) and gone + step >= SHAPE_AT[len(points) - 1]:
+        points.append(angle(heading, came))
+      if len(points) > len(SHAPE_AT):
+        return dist, points
+      gone, pos = gone + step, road.points[j]
+      if 0 <= j + way < len(road.points):
+        j += way
+        continue
+      on = []  # the same street in its next piece
+      for r, k in self.nodes.get(_key(pos), ()):
+        for w in (1, -1):
+          if (r is road and k == j) or not 0 <= k + w < len(r.points) or (w < 0 and r.oneway):
+            continue
+          on.append((abs(angle(came, bearing(r.points[k], r.points[k + w]))), r, k + w, w))
+      # alone it is the same street around a bend, beside others it has to go on rather straight
+      if not on or min(on, key=lambda x: x[0])[0] > (STRAIGHT if len(on) > 1 else ONLY_WAY):
+        return None
+      _, road, j, way = min(on, key=lambda x: x[0])
+    return None
+
   def look(self, lat: float, lon: float, heading: float) -> RoadAhead | None:
     """None without a road here."""
     here = (lat, lon)
@@ -132,6 +190,8 @@ class RoadAheadFinder:
     lanes, name = lanes_our_way(road), road.label
     left: list[float] = []
     right: list[float] = []
+    left_angles: list[float] = []
+    right_angles: list[float] = []
     came = bearing(road.points[i - way], road.points[i]) if 0 <= i - way < len(road.points) else heading
     for _ in range(MAX_NODES):
       if gone > LOOK_AHEAD:
@@ -151,6 +211,7 @@ class RoadAheadFinder:
         side = left if off < 0 else right
         if STRAIGHT < size < TURN_MAX and r.cls not in LINKS and (not side or gone - side[-1] > SAME_CROSSING_M):
           side.append(gone)
+          (left_angles if off < 0 else right_angles).append(off)
       if not onward:
         break
       _, _, r, k, w = min(onward, key=lambda a: a[0] - (15. if a[2] is road or (a[2].label and a[2].label == name) else 0.))
@@ -159,7 +220,7 @@ class RoadAheadFinder:
       road, i, way = r, k + w, w
       gone += step
     # left on a two way road of unknown width may be the oncoming side
-    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, snap[0].oneway, left, right)
+    return RoadAhead(name, lanes, not snap[0].oneway and lanes <= 1, not snap[0].oneway and lanes == 1, snap[0].oneway, left, right, left_angles, right_angles)
 
 
 def main():
@@ -167,6 +228,7 @@ def main():
   sm = messaging.SubMaster(["gpsLocation", "gpsLocationExternal"])
   pm = messaging.PubMaster(["roadAheadSP"])
   finder = RoadAheadFinder(TileStore(cache_tiles=4))
+  signs = KnownSigns()
   retry_at = 0.
   while True:
     sm.update(0)
@@ -179,9 +241,12 @@ def main():
     if gps is not None and gps.speed > 2. and 0. < accuracy < 10. and time.monotonic() > retry_at:
       try:
         road = finder.look(gps.latitude, gps.longitude, gps.bearingDeg)
+        shape = finder.shape(gps.latitude, gps.longitude, gps.bearingDeg)
+        signs.load()
+        sign = signs.ahead(gps.latitude, gps.longitude, gps.bearingDeg)
       except Exception:  # a damaged map square
         cloudlog.exception("road_ahead.look_failed")
-        road, retry_at = None, time.monotonic() + 60.
+        road, shape, retry_at = None, None, time.monotonic() + 60.
       if road is not None:
         msg.valid = True
         msg.roadAheadSP.lanes = min(road.lanes, 255)
@@ -190,6 +255,11 @@ def main():
         msg.roadAheadSP.oneWay = road.one_way
         msg.roadAheadSP.left = road.left[:3]
         msg.roadAheadSP.right = road.right[:3]
+        msg.roadAheadSP.leftAngles = road.left_angles[:3]
+        msg.roadAheadSP.rightAngles = road.right_angles[:3]
+        msg.roadAheadSP.streetOff = shape[0] if shape else -1.
+        msg.roadAheadSP.streetPoints = shape[1] if shape else []
+        msg.roadAheadSP.stopSign = sign
     pm.send("roadAheadSP", msg)
     rk.keep_time()
 

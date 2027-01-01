@@ -161,6 +161,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"PitStopLock", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"TeslaWifi", {PERSISTENT, BOOL, "0"}},
+    {"PauseWhenParked", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},
 
     // --- sunnypilot params --- //
@@ -280,8 +282,14 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"FollowBufferReduced", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneGuardEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"WideTurns", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"CornerGuard", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"LateTurnHelp", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"CornerMemory", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TurnGuardRails", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RouteTurns", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"TurnPlanFollow", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SetSpeedAssist", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"FinishStop", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
     // mapd
