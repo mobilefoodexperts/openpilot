@@ -10,6 +10,7 @@ Since Dec 29, 2026 `tesla`, `tesla-test` and `sunnypilot-dec-2026` give 0.1.81, 
 
 | Version | Date | Branch | What it is | Tried on the road |
 |---|---|---|---|---|
+| 0.1.103 | Jan 1, 2027 | `tesla-next` | 0.1.102, and a right blinker from 20 to 33 mph with only the curb beside the car no longer starts a lane change toward it. If a lane begins there within a second, the lane change goes ahead. It does not slow the car down by itself. Checked on 124 recorded blinkers. | No |
 | 0.1.102 | Dec 30, 2026 | `tesla-next` | 0.1.101, and "remember corners" knows a corner again about ten times faster (on the PC 0.06 s instead of 0.56 s), with the same verdicts on recorded drives. Not measured on the device yet. | No |
 | 0.1.101 | Dec 30, 2026 | `tesla-next`, `tesla-car` | 0.1.100, and "remember corners" keeps its notes for 40 m after a corner instead of 14 m. With the short ones no two lessons could ever agree. The whole chain from recognizing a corner to one agreed line now works on recorded drives. Still only watching, nothing steers by it. | No |
 | 0.1.100 | Dec 30, 2026 | `tesla-next` | 0.1.99, and the memory steering gets its way from at least two drives that agree before and after the corner (`corner_memory/agree.py`), otherwise none. Still **not connected to the car**. | No |

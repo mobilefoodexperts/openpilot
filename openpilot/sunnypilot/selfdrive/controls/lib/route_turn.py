@@ -39,6 +39,10 @@ TURN_MODIFIERS = {"left": LEFT, "sharp left": LEFT, "right": RIGHT, "sharp right
 TOP_SPEED = 20 * CV.MPH_TO_MS
 SURE_SPEED = 35 * CV.MPH_TO_MS  # up to here for that one
 SURE_DECEL = 1.5  # m/s^2, never more. A street that can't be reached with it at 20 mph is let go: the driver brakes for it
+# Right blinkers with nothing but the curb there were nearly all turns on our drives (Jan 1, 2027), and still the car started lane changes toward it
+CURB_FRAMES = 20  # a second of it before the blinker, and
+CURB_LOOK = 1.  # s after it. On Dec 2026 drives a new lane began just as the blinker came on: then the lane change goes ahead
+CURB_SPEED = 33 * CV.MPH_TO_MS  # as the blinker comes on. At 35 mph there was a real lane change with this view
 SURE_BEFORE = 15.  # m, the wheel turns in 10 to 18 m before the middle of the crossing
 TOP_SPEED_BACK = 1 * CV.MPH_TO_MS  # this much slower before it does something again, so it does not come and go around the limit
 
@@ -89,12 +93,14 @@ class RoadSides:
     self.outer = 0.  # and of the one after it
     self.line_at = LANE_WIDTH / 2  # m to that line
     self.missed = 0  # frames without a picture of the road
+    self.curb = 0  # frames in a row without a lane on the right
 
   def update(self, model) -> None:
     if len(model.roadEdges) != 2 or not len(model.roadEdges[1].y) or len(model.laneLineProbs) != 4:
       self.missed += 1
       if self.missed > 10:  # half a second: not known any more
         self.edge = None
+        self.curb = 0
       return
     self.missed = 0
     edge = float(model.roadEdges[1].y[0])
@@ -104,6 +110,7 @@ class RoadSides:
       self.line_at += k * (float(model.laneLines[2].y[0]) - self.line_at)
     self.line += k * (float(model.laneLineProbs[2]) - self.line)
     self.outer += k * (float(model.laneLineProbs[3]) - self.outer)
+    self.curb = self.curb + 1 if self.nothing_right and not self.lane_right else 0
 
   @property
   def nothing_right(self) -> bool:
@@ -141,6 +148,9 @@ class RouteTurn:
     self.fast = False
     self.signal = NONE  # the blinker, at any speed
     self.sure = False  # and it can only be for a turn
+    self.curb_t = -math.inf  # when this blinker came on
+    self.curb_opened = False  # in this step: there is a lane after all
+    self.curb = False  # to the right, where the camera sees no lane: no lane change, also over TOP_SPEED. It does not slow the car
     self.nearly = False  # under TOP_SPEED again, but not by TOP_SPEED_BACK yet
     # the route
     self.nav_t = -math.inf
@@ -234,6 +244,12 @@ class RouteTurn:
     if signal != self.signal:  # decided once: after that a lane change may have begun
       self.signal = signal
       self.sure = not gas and v_ego >= TOP_SPEED and self.only_a_turn(signal, v_ego, t)
+      self.curb = signal == RIGHT and TOP_SPEED <= v_ego < CURB_SPEED and self.sides.curb >= CURB_FRAMES
+      self.curb_t = t
+    # a missing picture is no lane
+    self.curb_opened = self.curb and t - self.curb_t < CURB_LOOK and self.sides.curb == 0 and self.sides.missed == 0
+    if self.curb_opened:
+      self.curb = False
     if v_ego > SURE_SPEED + 1.:
       self.sure = False
     self.fast = not self.sure and v_ego >= TOP_SPEED - (TOP_SPEED_BACK if self.fast else 0.)
@@ -367,6 +383,10 @@ class RouteTurn:
     """The blinker is on for a corner that is still too far away to tell the model about it. Or where the corner is gets looked at only a moment
     from now: told in between, the model turns in for it from 140 to 220 ft away."""
     return self.nearly or (self.blinker != NONE and not self.told and self.turn_at < math.inf)
+
+  @property
+  def no_lane_change(self) -> bool:
+    return self.hold or self.curb
 
   @property
   def active(self) -> bool:

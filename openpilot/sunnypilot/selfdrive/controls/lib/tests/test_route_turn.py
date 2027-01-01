@@ -684,6 +684,94 @@ class TestOnlyATurn(OpenpilotTestCase):
         assert at_turn < 19.5 and slowest > -1.6, (mph, blinker_at, at_turn, slowest)
 
 
+class TestCurb(OpenpilotTestCase):
+  """From 20 to 35 mph: to the right, with only the curb there for a second, never starts a lane change. It slows nothing."""
+  EMPTY = SimpleNamespace(roadEdges=[], laneLines=[], laneLineProbs=[])
+
+  @staticmethod
+  def picture(edge=2.6, line=.1, outer=.05):
+    y = lambda v: SimpleNamespace(y=[v])
+    return SimpleNamespace(roadEdges=[y(-6.), y(edge)], laneLines=[y(-5.), y(-1.8), y(1.8), y(5.)], laneLineProbs=[0., .9, line, outer])
+
+  def drive(self, picture, mph=28., side="right", before=40, then=None, after=30, lost=(), swap=None):
+    """The model and the blinker, through the real lane change code without a nudge."""
+    params = Params()
+    params.put("AutoLaneChangeTimer", AutoLaneChangeMode.NUDGELESS, block=True)
+    params.put_bool("RouteTurns", True, block=True)
+    helper, desires = DesireHelper(), set()
+    helper.route_turn.sm = FakeNav(1000.)
+    helper.route_turn.sm.update = lambda _: None
+    helper.route_turn.sm.updated["roadAheadSP"] = False
+    clock, update = [0.], helper.route_turn.update
+    helper.route_turn.update = lambda left, right, v, _, gas=False: update(left, right, v, clock[0], gas)
+    for i in range(before + 60):
+      on, now = i >= before, side if swap is None or i < before + swap else "left"
+      CS = SimpleNamespace(vEgo=mph * MPH, leftBlinker=on and now == "left", rightBlinker=on and now == "right", leftBlindspot=False,
+                           rightBlindspot=False, steeringPressed=False, steeringTorque=0, brakePressed=False)
+      helper.update(CS, True, 1.0, model=self.EMPTY if i - before in lost else then if then is not None and i > before + after else picture)
+      clock[0] += DT_MDL
+      desires.add(helper.desire)
+    return helper.route_turn, desires
+
+  def test_only_the_curb(self):
+    for mph in (21., 28., 32.):
+      turn, desires = self.drive(self.picture(), mph)
+      assert log.Desire.laneChangeRight not in desires and turn.no_lane_change, mph
+      assert not turn.sure and not turn.hold and not turn.active and not turn.too_early and turn.speed(mph * MPH) == math.inf, mph
+
+  def test_stays_when_the_curb_opens_at_the_crossing(self):
+    assert log.Desire.laneChangeRight not in self.drive(self.picture(), then=self.picture(9., .9, .9))[1]
+
+  def test_a_lane_that_begins_as_the_blinker_comes_on(self):
+    turn, desires = self.drive(self.picture(), then=self.picture(6.8, .9, .1), after=3)
+    assert log.Desire.laneChangeRight in desires and not turn.no_lane_change
+
+  def test_a_lane_that_begins_too_late(self):
+    for after in range(20, 26):  # the smoothing takes a few frames more
+      assert log.Desire.laneChangeRight not in self.drive(self.picture(), then=self.picture(9., .9, .9), after=after)[1], after
+
+  def test_exactly_one_second(self):
+    for at, kept in ((.95, False), (1.05, True)):
+      turn = RouteTurn()
+      turn.sides.curb = route_turn.CURB_FRAMES
+      turn.step(False, True, 12., 10.)
+      turn.step(False, True, 12., 10.9)
+      turn.sides.curb = 0
+      turn.step(False, True, 12., 10. + at)
+      assert turn.no_lane_change == kept and turn.curb_opened != kept
+      turn.step(False, True, 12., 10.1 + at)
+      assert not turn.curb_opened
+
+  def test_lost_pictures(self):
+    for lost in ((3,), (0,), range(2, 10), range(2, 20)):
+      assert log.Desire.laneChangeRight not in self.drive(self.picture(), lost=lost)[1], lost
+
+  def test_right_then_left_without_a_break(self):
+    with_it = self.drive(self.picture(), swap=6)[1]
+    assert log.Desire.laneChangeLeft not in with_it and log.Desire.laneChangeRight not in with_it
+
+  def test_everything_else_changes_lanes(self):
+    for kwargs in ({"picture": self.picture(6.8, .9, .1)}, {"picture": self.picture(3., .9, .9)}, {"picture": self.picture(), "mph": 33.5},
+                   {"picture": self.picture(), "mph": 65.}, {"picture": self.EMPTY}, {"picture": self.picture(), "before": 10}):
+      turn, desires = self.drive(**kwargs)
+      assert log.Desire.laneChangeRight in desires and not turn.no_lane_change, kwargs
+    assert log.Desire.laneChangeLeft in self.drive(self.picture(), side="left")[1]
+
+  def test_a_new_blinker_looks_again(self):
+    turn = RouteTurn()
+    turn.sides.curb = route_turn.CURB_FRAMES
+    turn.step(False, True, 12., 0.)
+    assert turn.no_lane_change
+    turn.step(False, True, 12., 1.05)  # settled: the curb may open now
+    turn.sides.curb = 0
+    turn.step(False, True, 12., 1.1)
+    assert turn.no_lane_change
+    turn.step(False, False, 12., 1.15)
+    assert not turn.no_lane_change
+    turn.step(False, True, 12., 1.2)
+    assert not turn.no_lane_change
+
+
 @pytest.mark.parametrize("mph,decel", [(25, .8), (30, 1.2), (35, 1.5), (28, .6)])
 def test_not_told_between_20_and_19(mph, decel):
   """Slowing down for a corner with the blinker on: the command must not come for a moment before RouteTurn looks at the corner again."""

@@ -121,7 +121,7 @@ class LongitudinalPlannerSP:
       self.events_sp.add(EventNameSP.routeTurnAheadLeft if left else EventNameSP.routeTurnAheadRight)
     if self.blinker_off.saying:
       self.events_sp.add(EventNameSP.turnBlinkerOff)
-    if self.route_turn.hold and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
+    if self.route_turn.no_lane_change and not self.route_turn.active and v_ego > LANE_CHANGE_SPEED_MIN and sm['carControl'].latActive:
       self.events_sp.add(EventNameSP.laneChangeHeld)
     return self.output_v_target, self.output_a_target
 

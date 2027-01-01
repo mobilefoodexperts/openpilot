@@ -66,13 +66,14 @@ class DesireHelper:
                            getattr(carstate, "gasPressed", False))
     if self.route_turn.too_early:  # the car slows down first, the model turns in as soon as it is told
       self.lane_turn_direction = TurnDirection.none
-    held = self.route_turn.hold and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
+    held = self.route_turn.no_lane_change and self.lane_change_state in (LaneChangeState.off, LaneChangeState.preLaneChange)
     if not lateral_active or held or self.lane_change_timer > LANE_CHANGE_TIME_MAX or self.alc.lane_change_set_timer == AutoLaneChangeMode.OFF:
       self.lane_change_state = LaneChangeState.off
       self.lane_change_direction = LaneChangeDirection.none
       self.lane_change_timer = 0.0
     else:
-      if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed:
+      came_on = not self.prev_one_blinker or self.route_turn.curb_opened  # there is a lane after all: as if it came on now
+      if self.lane_change_state == LaneChangeState.off and one_blinker and came_on and not below_lane_change_speed:
         self.lane_change_state = LaneChangeState.preLaneChange
         self.lane_change_timer = 0.0
         # Initialize lane change direction to prevent UI alert flicker
